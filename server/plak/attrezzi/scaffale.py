@@ -236,7 +236,7 @@ def elenco() -> list[dict[str, Any]]:
         try:
             out.append({k: v for k, v in leggi(nome).items() if k != "codice"})
         except PlakError as exc:      # rovinato a mano: si vede lo stesso, così si può sistemare o togliere
-            out.append({"nome": nome, "serie": nome in loro, "descrizione": "", "parametri": {}, "prova": {"ok": False, "messaggio": str(exc)}, "aggiornato": 0, "prima": False})
+            out.append({"nome": nome, "serie": nome in loro, "descrizione": "", "parametri": {}, "prova": {"ok": False, "messaggio": str(exc)}, "aggiornato": 0, "prima": False, "uses": 0, "failed": None})
     return out
 
 
@@ -258,7 +258,7 @@ def leggi(nome: str) -> dict[str, Any]:
             if any(isinstance(c, str) and c.isalpha() for c in p.get("choices", ())):
                 p["names"] = [t(key) for key in (f"{c}##choice" for c in p["choices"])]
         return {"nome": nome, "serie": True, **a, "descrizione": t(a["descrizione"]), "description_en": a["descrizione"], "prova": None,
-                "prima": False, "aggiornato": 0, "codice": codice}
+                "prima": False, "aggiornato": 0, **_memory(nome, codice), "codice": codice}
     casa = cartella() / nome
     try:
         codice = (casa / "attrezzo.py").read_text()
@@ -268,7 +268,7 @@ def leggi(nome: str) -> dict[str, Any]:
     prova = scheda.get("prova") if isinstance(scheda, dict) else None
     if not isinstance(prova, dict) or prova.get("impronta") != _impronta(codice):
         prova = None
-    return {"nome": nome, "serie": False, **analizza(codice), "prova": prova, "prima": (casa / "prima.py").is_file(), "aggiornato": _quando(nome), "codice": codice}
+    return {"nome": nome, "serie": False, **analizza(codice), "prova": prova, "prima": (casa / "prima.py").is_file(), "aggiornato": _quando(nome), **_memory(nome, codice), "codice": codice}
 
 
 # --- cambiare -------------------------------------------------------------------------------------
@@ -298,6 +298,47 @@ def salva(nome: str, codice: str) -> dict[str, Any]:
         write_atomic(casa / "attrezzo.py", codice.encode())
         _scheda(nome, vecchio["prova"] if vecchio and vecchio["codice"] == codice else None)
         return leggi(nome)
+
+
+def change(name: str, changes: dict[str, str]) -> dict[str, Any]:
+    """Corrects a personal tool without writing it all again: {exact old text: new text}, each found once. All of them or none."""
+    with _uno:
+        code = leggi(name)["codice"]
+        if not changes or not all(isinstance(old, str) and old and isinstance(new, str) for old, new in changes.items()):
+            raise PlakError(t("Say what to change: the exact text that is there, and the new one"))
+        for old, new in changes.items():
+            if (n := code.count(old)) != 1:
+                raise PlakError(t("In “{name}” this text is found {n} times, it must be once: {text}", name=name, n=n, text=old[:120]))
+            code = code.replace(old, new)
+        return salva(name, code)
+
+
+# --- what is remembered of each tool --------------------------------------------------------------
+
+def _used() -> dict[str, Any]:
+    data = read_json(cartella() / "uses.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def used(name: str, code: str, params: dict[str, Any], error: str = "") -> None:
+    """How a tool went on a real song. The last failure stays until the code changes, or it works with the same parameters."""
+    with _uno:
+        every = _used()
+        row = every[name] if isinstance(every.get(name), dict) else {}
+        row = {"n": int(row.get("n") or 0) + (not error), "last": time.time(), "failed": row.get("failed")}
+        if error:
+            row["failed"] = {"params": params, "error": error[:600], "code": _impronta(code)}
+        elif (row["failed"] or {}).get("params") == params:
+            row["failed"] = None
+        write_json(cartella() / "uses.json", {**every, name: row})
+
+
+def _memory(name: str, code: str) -> dict[str, Any]:
+    row = _used().get(name)
+    if not isinstance(row, dict):
+        return {"uses": 0, "failed": None}
+    failed = row.get("failed")
+    return {"uses": int(row.get("n") or 0), "failed": {k: failed[k] for k in ("params", "error")} if isinstance(failed, dict) and failed.get("code") == _impronta(code) else None}
 
 
 def indietro(nome: str) -> dict[str, Any]:

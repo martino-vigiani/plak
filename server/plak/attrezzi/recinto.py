@@ -287,7 +287,7 @@ class _Giro:
             self.cambi += 1
             if self.cambi > CAMBI:
                 raise PlakError(t("Too many history steps (at most {n}): pass all operations to “apply” at once", n=CAMBI))
-        if nome in ("play", "instruments"):
+        if nome in ("play", "instruments", "timeline"):
             self.plays += 1
             if self.plays > PLAYS:
                 raise PlakError(t("Too many notes played for one tool: at most {n} times", n=PLAYS))
@@ -415,6 +415,9 @@ FORME: dict[str, dict[str, Callable[[Any], bool]]] = {
     "separate": {"audio": _file},
     "trial": {"project": _testo},
     "discard": {"project": _testo},
+    "timeline": {"project": _testo, "every": lambda v: _testo(v) or _numero(v), "start": _numero, "end": lambda v: v is None or _numero(v),
+                 "tracks": lambda v: v is None or (isinstance(v, list) and len(v) <= 64 and all(map(_testo, v)))},
+    "frames": {},
     "variant": {"name": _testo},
     "tool": {"name": _testo, "params": lambda v: isinstance(v, dict) and len(v) <= 60},
 }

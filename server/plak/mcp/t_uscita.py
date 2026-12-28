@@ -65,12 +65,49 @@ def _images(raw: Any, wanted: str) -> list[Image]:
     return out
 
 
+ROWS = 72
+NOTES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
+
+
+def _steps(every: str, start: str, end: str, track: list[str] | None, project: str) -> str:
+    """The table of `every`: short cells, because there are many."""
+    pid = studio.project_id(project)
+    found = studio.project(pid)
+    grid = studio.grid(found)
+    first, last = grid.span(start, end, studio.ui().get("playhead"))
+    data = studio.demone.post(f"/api/projects/{pid}/timeline", {
+        "every": every, **({"start": first} if first is not None else {}), **({"end": last} if last is not None else {}),
+        **({"trackIds": [tracks.find(found, x, studio.selected())["id"] for x in track]} if track else {})}, timeout=320.0)
+    if len(data["steps"]) > ROWS:
+        raise ToolError(f"{len(data['steps'])} rows, at most {ROWS}: take a shorter stretch or a longer step, or compute on it with `o.timeline` in `run_code`.")
+    at = {name: i for i, name in enumerate(data["measures"])}
+    cell = lambda m, name: "·" if m[at[name]] <= -60 else f"{m[at[name]]:.0f}"
+
+    def note(m: list[float]) -> str:
+        pitch = int(m[at["pitch"]])
+        return f" {NOTES[pitch % 12]}{pitch // 12 - 1}" if pitch >= 0 and m[at["sure"]] > 0.2 and m[at["level"]] > -50 else ""
+
+    head = ["time", "bar", "section", "chord", "mix", "sub/low/mid/high", "hit", *(fmt.clean(x["name"], 18).replace("|", "/") for x in data["tracks"]), "words"]
+    rows, section = [], ""
+    for i, s in enumerate(data["steps"]):
+        m = data["mix"][i]
+        rows.append([f"{s['start']:.2f}", f"{s['bar']}.{s['beat']}" if s["beat"] else str(s["bar"]), fmt.clean(s["section"], 16) if s["section"] != section else "", fmt.clean(s["chord"], 8),
+                     cell(m, "level"), "/".join(cell(m, b) for b in ("sub", "low", "mid", "high")), f"{m[at['onset']]:.1f}",
+                     *(cell(x["data"][i], "level") + note(x["data"][i]) for x in data["tracks"]), fmt.clean(s["words"], 60)])
+        section = s["section"]
+    return "\n".join(["Levels in dB (RMS), · = silent; hit = how strong the strongest attack is; next to a level, the strongest note.", *("|".join(r).replace("\n", " ") for r in (head, *rows))])
+
+
 @tool("listen_back", read=True)
 async def ascolta(start: str = "", end: str = "", track: list[str] | None = None, compare_with: str = "",
-                  images: Literal["waves", "all", "none"] = "waves", project: str = "") -> list[Any]:
+                  images: Literal["waves", "all", "none"] = "waves", every: str = "", project: str = "") -> list[Any]:
     """Listens to the result: loudness, bands, out-of-key notes, rhythm, who plays and who is silent, problems with their remedy. After every change that can be heard, on the stretch touched. For the join between two voices: `check_transition`.
 
-    start/end: the part; empty = everything. track: only those. compare_with: “original” or a track. images: “waves” (who plays when), “all” adds spectrum and notes, only if you need them."""
+    start/end: the part; empty = everything. track: only those. compare_with: “original” or a track. images: “waves” (who plays when), “all” adds spectrum and notes, only if you need them.
+    every: instead of the report, the song instant by instant: one row per “bar”, “beat”, “1/2 beat” or number of seconds, with chord, words, bands, hits, and level and note of each track. For calculations on it, `o.timeline` in `run_code`."""
+    if every:
+        return [await anyio.to_thread.run_sync(lambda: _steps(every, start, end, track, project))]
+
     def run() -> tuple[dict[str, Any], str, str]:
         pid = studio.project_id(project)
         found = studio.project(pid)

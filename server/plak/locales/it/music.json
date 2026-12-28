@@ -338,5 +338,8 @@
  "Generated audio needs “uv” (https://docs.astral.sh/uv)": "L'audio generato ha bisogno di «uv» (https://docs.astral.sh/uv)",
  "Could not set up generated audio: {detail}": "L'audio generato non si è potuto preparare: {detail}",
  "The models are in a folder outside Plak's own: generated audio is not installed there": "I modelli stanno in una cartella fuori da quella di Plak: l'audio generato lì non si installa",
- "Getting it ready": "Lo preparo"
+ "Getting it ready": "Lo preparo",
+ "“{every}” isn’t a step: write “beat”, “1/2 beat”, “bar”, “section” or seconds": "«{every}» non è un passo: scrivi «beat», «1/2 beat», «bar», «section» o dei secondi",
+ "A step goes from 0.01 to 600 seconds": "Un passo va da 0,01 a 600 secondi",
+ "Too many steps: at most {n}. Take a shorter stretch or a longer step": "Troppi passi: al massimo {n}. Prendi un tratto più corto o un passo più lungo"
 }

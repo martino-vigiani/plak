@@ -150,5 +150,8 @@
   "The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “tracks”, “moment”, “stretch”, “song” with a text as default": "Il terzo elemento di «{name}» è [da, a] per un numero, un elenco di scelte, oppure «track», «tracks», «moment», «stretch», «song» con un testo come valore iniziale",
   "“{name}” must be between {low:g} and {high:g}, not {value}": "«{name}» deve stare fra {low:g} e {high:g}, non {value}",
   "“{name}” can be {choices}, not {value}": "«{name}» può essere {choices}, non {value}",
-  "Done##tool": "Fatto"
+  "Done##tool": "Fatto",
+  "Say what to change: the exact text that is there, and the new one": "Scrivi cosa cambiare: il testo esatto che c'è, e quello nuovo",
+  "In “{name}” this text is found {n} times, it must be once: {text}": "In «{name}» questo testo si trova {n} volte, deve essercene una: {text}",
+  "Ask for the timeline first": "Prima va chiesta la linea del tempo"
 }

@@ -35,9 +35,9 @@ def check(method: str, path: str, body: Any) -> None:
     kind, song = str(body.get("type")), body.get("projectId")
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     if method == "POST":
-        if (found := _SONG.fullmatch(path)) and (found[2] == "listen" or found[1] in _born or (MODE == "make" and found[2] == "fork" and not body.get("move"))):
+        if (found := _SONG.fullmatch(path)) and (found[2] in ("listen", "timeline") or found[1] in _born or (MODE == "make" and found[2] == "fork" and not body.get("move"))):
             return
-        if path == "/api/jobs" and (kind in ("words", "seam") or (kind == "attrezzo.codice" and not params.get("applica")) or (song in _born and kind not in NEVER)):
+        if path == "/api/jobs" and (kind in ("words", "seam") or (kind == "attrezzo.codice" and not params.get("applica")) or (kind == "attrezzo" and params.get("copy") is True) or (song in _born and kind not in NEVER)):
             return
         if path == "/api/saved/use" and song in _born:
             return

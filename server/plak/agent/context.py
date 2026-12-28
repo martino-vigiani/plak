@@ -102,6 +102,20 @@ def tagged(text: str, tags: list[dict[str, str]], project_id: str | None) -> tup
     return (f"<references>\n{chr(10).join(lines)}\n</references>" if lines else ""), good
 
 
+KIT = 40
+
+
+def kit() -> str:
+    """Claude's own tools, once at the start of a conversation: knowing they are there it uses them again, instead of writing them again. The most used first."""
+    from plak.attrezzi import scaffale
+
+    own = sorted((a for a in scaffale.elenco() if not a["serie"] and (a["prova"] or {}).get("ok")), key=lambda a: -a["uses"])
+    if not own:
+        return ""
+    more = f"\n({len(own) - KIT} more in “list”)" if len(own) > KIT else ""
+    return "<own_tools>\nMade by you in earlier work, ready with `custom_tools` “run” (parameters: “list” with `name`):\n" + "\n".join(f"{a['nome']}: {quoted(a['descrizione'], 90)}" for a in own[:KIT]) + more + "\n</own_tools>"
+
+
 def asked(project_id: str | None) -> str:
     """La richiesta che Claude si è fissato: resta davanti finché non ne fissa un'altra."""
     from plak.core.store import store

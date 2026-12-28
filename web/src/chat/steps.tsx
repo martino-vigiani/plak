@@ -15,7 +15,7 @@ const ENGLISH = "Checking check,Analyzing analyze,Reading read,Editing edit,Adju
   + "Exporting export,Asking ask,Looking look,Searching search,Importing import,Preparing prepare,Picking pick,Studying study,Bookmarking bookmark,Bringing bring,Removing remove,"
   + "Building build,Testing test,Deleting delete,Suggesting suggest,Noting note,Opening open,Moving move,Adding add,Turning turn,Cutting cut,Repeating repeat,Muting mute,Unmuting unmute,"
   + "Playing play,Pausing pause,Looping loop,Selecting select,Accompanying accompany,Transcribing transcribe,Separating separate,Splitting split,Controlling control,Restoring restore,"
-  + "Undoing undo,Duplicating duplicate,Creating create,Cleaning clean,Working work,Comparing compare,Choosing choose,Arranging arrange,Going go,Blending blend,Joining join";
+  + "Undoing undo,Duplicating duplicate,Creating create,Cleaning clean,Working work,Comparing compare,Choosing choose,Arranging arrange,Going go,Fixing fix,Trying try,Blending blend,Joining join";
 const VERBS: Record<string, string> = Object.fromEntries((language === "it" ? ITALIAN : ENGLISH).split(",").map((p) => p.split(" ") as [string, string]));
 /** Quoted names, in the Italian quotes and in the English ones. */
 const QUOTED = /«[^»]*»|“[^”]*”/g, QUOTES = /(?:«[^»]*»|“[^”]*”)(?:, (?:«[^»]*»|“[^”]*”))*/, WEB = new Set(["search_web", "read_web_page", "search_youtube"]), OWN = new Set(["custom_tools", "ask_user", ...WEB]);

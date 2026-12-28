@@ -30,7 +30,7 @@ class Ospite:
     """`lavoro`: il progetto che si può cambiare, con le prove e le varianti che ne nascono qui; gli altri si leggono e basta."""
 
     RICHIESTE = ("progetto", "trova", "secondi", "battuta", "movimenti", "audio", "parole", "frase", "ascolta", "intona", "altro", "applica", "nuovo_audio", "avanza",  # it
-                 "span", "bars", "notes", "instruments", "play", "check", "analyze", "transcribe", "separate", "trial", "discard", "variant", "tool")
+                 "span", "bars", "notes", "instruments", "play", "check", "analyze", "transcribe", "separate", "trial", "discard", "variant", "tool", "timeline", "frames")
 
     def __init__(self, store: Any, lavoro: str, avanza: Callable[[float, str], None] | None = None, autore: str = "claude",
                  annullato: Callable[[], bool] | None = None, alone: Callable[..., Any] | None = None) -> None:
@@ -41,6 +41,7 @@ class Ospite:
         self.deadline = float("inf")    # `recinto` sets it: no request may last longer than the tool itself
         self._drafts: dict[str, Any] = {}
         self._tried = 0
+        self._numbers: np.ndarray | None = None
         self._alone = alone or (lambda work, stop: work())
         self._avanza = avanza or (lambda *_: None)
         self._uno = threading.Lock()
@@ -283,6 +284,28 @@ class Ospite:
         for f in (*out["findings"], *(out["faults"] or [])):
             f["severity"] = SEVERITY.get(f["severity"], f["severity"])
         return out
+
+    def _timeline(self, project: str, every: str | float, start: float, end: float | None, tracks: list[str] | None) -> dict[str, Any]:
+        from plak.core import handlers
+        from plak.core.workers import WorkerCancelled
+        from plak.music import frames
+
+        handlers.settle(self.store, project, self.annullato, 60)
+        p: Project = self.store.get(project)
+        try:
+            found = frames.read(p, max(0.0, start), p.duration if end is None else min(end, p.duration), every,
+                                None if tracks is None else [self._trova(project, x) for x in tracks], cancelled=self._stop)
+        except WorkerCancelled:
+            raise self._stopped() from None
+        self._numbers = found["data"]
+        return {k: v for k, v in found.items() if k != "data"}
+
+    def _frames(self) -> np.ndarray:
+        """The measures of the last `timeline`: they travel as numbers, not as text."""
+        data, self._numbers = self._numbers, None
+        if data is None:
+            raise PlakError(t("Ask for the timeline first"))
+        return data
 
     def _model(self, name: str, missing: bool, work: Callable[[], Any]) -> Any:
         """A large model: never together with another one, never downloaded from here."""

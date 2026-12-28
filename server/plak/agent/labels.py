@@ -37,7 +37,7 @@ _OLD = {
 _VERBS = {
     "manage_saved": {"search": mark("Looking through saved items"), "study": mark("Studying the style"), "save": mark("Bookmarking it"),
                      "use": mark("Bringing that sound back"), "remove": mark("Removing the bookmark")},
-    "custom_tools": {"list": mark("Looking through the tools"), "read": mark("Studying a tool"), "create": mark("Building a tool"),
+    "custom_tools": {"list": mark("Looking through the tools"), "read": mark("Studying a tool"), "create": mark("Building a tool"), "edit": mark("Fixing a tool"),
                      "test": mark("Testing the tool"), "delete": mark("Deleting the tool"), "suggest": mark("Suggesting a new tool"),
                      "suggestions": mark("Looking at the suggestions")},
     "check_request": {"set": mark("Noting what you want"), "check": mark("Checking it’s what you asked for")},
@@ -167,6 +167,8 @@ def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] |
         which = clean(str(title or ""), 40)
         if done == "run" and which:
             return t("Running {name}", name=which)
+        if done == "try" and which:
+            return t("Trying {name} on a copy", name=which)
         return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "run_code":
         return t("Running my own code on the project") if arg(args, "apply", "applica") else t("Running my own code as a test")  # it

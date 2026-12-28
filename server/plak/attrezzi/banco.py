@@ -32,6 +32,9 @@ def _anche(**vecchi: str) -> Callable[[Callable], Callable]:
     return su
 
 
+MEASURES = ("level", "peak", "sub", "low", "mid", "high", "air", "width", "onset", "onset_at", "pitch", "sure")      # then the 12 of chroma: as in music/frames.py
+
+
 def innesta(vecchi: list[dict[str, float]], nuovi: list[dict[str, float]], base: float) -> list[dict[str, float]]:
     """Una curva messa dentro a un'altra: fuori dai tempi di `nuovi` resta com'era. `base`: quanto vale dove non c'è nessun punto."""
     nuovi = sorted(nuovi, key=lambda p: p["time"])
@@ -215,6 +218,22 @@ class Banco:
     def separate(self, audio: np.ndarray) -> dict[str, np.ndarray]:
         """Splits a sound (at most 3 minutes): {vocals, drums, bass, guitar, piano, other}. Together they give it back."""
         return dict(zip(STEMS, self._chiama("separate", audio=np.asarray(audio, np.float32))))
+
+    def timeline(self, every: str | float = "beat", start: float = 0.0, end: float | None = None, tracks: list[str] | None = None) -> dict[str, Any]:
+        """The song instant by instant, every measure on the same steps, ready to compare and combine. `every`: “beat”, “1/2 beat”, “1/4 beat”, “bar”, “2 bars”, “section” or seconds (0.01 and up).
+        {start, end, bar, beat, section, chord, words} one array each, one item per step; `mix` and `tracks[name]`: {level, peak, sub, low, mid, high, air} in dB, `width` 0-1 (0 mono),
+        `onset` strength of the hit and `onset_at` its second, `pitch` the strongest note (MIDI, nan if none) and `sure` 0-1, `chroma` [steps, 12] from C. `tracks`: only these; else the audible ones."""
+        found = self._chiama("timeline", project=self._id, every=every, start=float(start), end=None if end is None else float(end), tracks=tracks)
+        data, steps = self._chiama("frames"), found["steps"]
+
+        def columns(m: np.ndarray) -> dict[str, Any]:
+            return {**{name: m[:, i] for i, name in enumerate(MEASURES)}, "chroma": m[:, len(MEASURES):]}
+
+        out: dict[str, Any] = {k: np.array([s[k] for s in steps]) for k in ("start", "end", "bar", "beat", "section", "chord", "words")}
+        named: dict[str, Any] = {}
+        for track, m in zip(found["tracks"], data[1:]):
+            named[track["name"] if track["name"] not in named else track["id"]] = {"id": track["id"], "role": track["role"], **columns(m)}
+        return {**out, "mix": columns(data[0]), "tracks": named}
 
     # --- trials, variants, other tools ---
 

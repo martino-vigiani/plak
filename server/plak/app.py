@@ -126,9 +126,17 @@ class RetractBody(Body):
     label: str = Field(min_length=1, max_length=200)
 
 
+class TimelineBody(Body):
+    every: str = "beat"
+    start: FiniteFloat | None = Field(None, ge=0)
+    end: FiniteFloat | None = Field(None, gt=0)
+    track_ids: list[str] | None = None
+
+
 class ToolBody(Body):
     nome: str
     codice: str | None = None     # senza, torna l'ultima versione che funzionava
+    changes: dict[str, str] | None = None     # {what is there: what goes there}, instead of the whole code
 
 
 class IdeaBody(Body):
@@ -301,6 +309,22 @@ def listen(project_id: str, body: ListenBody):
     })
 
 
+@api.post("/projects/{project_id}/timeline")
+def timeline(project_id: str, body: TimelineBody):
+    """The song step by step, every measure on the same steps: what `listen_back` shows with `every`."""
+    import numpy as np
+
+    from plak.music import frames
+
+    core_handlers.settle(store, project_id, timeout=300)
+    project = store.get(project_id)
+    found = frames.read(project, body.start or 0.0, project.duration if body.end is None else min(body.end, project.duration), body.every, body.track_ids)
+    if len(found["steps"]) > 200:
+        raise PlakError(lang.t("Too many steps: at most {n}. Take a shorter stretch or a longer step", n=200))
+    data = np.where(np.isnan(found["data"]), -1, found["data"]).round(2)
+    return {"steps": found["steps"], "measures": frames.MEASURES, "mix": data[0].tolist(), "tracks": [{**x, "data": d.tolist()} for x, d in zip(found["tracks"], data[1:])]}
+
+
 @api.get("/projects/{project_id}/piece")
 def piece(project_id: str, start: FiniteFloat, end: FiniteFloat):
     """Un tratto breve del mix in wav: si fa sentire anche se sullo schermo c'è un altro progetto."""
@@ -391,6 +415,8 @@ def list_tools():
 
 @api.post("/attrezzi")
 def save_tool(body: ToolBody):
+    if body.changes is not None:
+        return JSONResponse(scaffale.change(body.nome, body.changes), 201)
     return JSONResponse(scaffale.indietro(body.nome) if body.codice is None else scaffale.salva(body.nome, body.codice), 201)
 
 

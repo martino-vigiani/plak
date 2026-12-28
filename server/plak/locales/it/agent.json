@@ -222,5 +222,7 @@
  "There are already {n} helpers: remove some first": "Ci sono già {n} aiutanti: prima ne va tolto qualcuno",
  "There is no helper “{name}”": "Non c’è nessun aiutante «{name}»",
  "Looking at the helpers": "Guardo gli aiutanti",
- "Preparing a helper": "Preparo un aiutante"
+ "Preparing a helper": "Preparo un aiutante",
+ "Fixing a tool": "Sistemo un attrezzo",
+ "Trying {name} on a copy": "Provo {name} su una copia"
 }

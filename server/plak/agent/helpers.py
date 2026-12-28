@@ -62,7 +62,7 @@ BUILTIN: dict[str, dict[str, Any]] = {
         "for": "Builds a custom tool, tests it until it works and tries it on a copy of the song. Give it what the tool must do, for which cases, and the project to try it on. It comes back with the tool's name and parameters.",
         "says": mark("Builds a custom tool, tests it and gives it back working"),
         "can": "tools", "model": "", "effort": "medium", "turns": 40,
-        "prompt": "You are the toolmaker. Read the guide (`custom_tools` “read” without a name) and the list: if a tool already does it, say so and stop. Otherwise adapt the closest one or write a new one. Its test must prove the musical result, not just that it runs. Then try it on a copy of the real song with `run_code` and look at the numbers. In the report: name, parameters with sensible values for this song, what it does, its limits."},
+        "prompt": "You are the toolmaker. Read the guide (`custom_tools` “read” without a name) and the list: if a tool already does it, say so and stop. Otherwise adapt the closest one or write a new one. Its test must prove the musical result, not just that it runs. Pass `project` to “create”, so it is also tried on a copy of the real song, and look at the numbers; correct it with “edit”, and use “try” for other values and awkward cases (a silent track, no lyrics, an odd key). In the report: name, parameters with sensible values for this song, what it does, its limits."},
     "scout": {
         "for": "Looks for something across many songs, saved items, long lyrics or notes, and brings back only the few facts needed: which song fits, where a phrase is, which tracks are out of tune.",
         "says": mark("Searches through many songs and brings back only what matters"),

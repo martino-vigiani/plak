@@ -19,33 +19,46 @@ STATES = {"nuova": "new", "vista": "seen", "mandata": "opened on GitHub by the u
 
 
 @tool("custom_tools", destructive=True)
-async def attrezzi(ctx: Context, action: Literal["list", "read", "create", "test", "run", "delete", "suggest", "suggestions"] = "list",
+async def attrezzi(ctx: Context, action: Literal["list", "read", "create", "edit", "test", "try", "run", "delete", "suggest", "suggestions"] = "list",
                    name: str = "", code: str = "", params: dict[str, Any] | None = None, project: str = "") -> str:
     """Ready-made tools, and the ones you make yourself: saved Python, to reuse. For example `solo_chops` (rhythmic stops, gate), `stutter_repeat`, `tape_stop`, `word_echo`, `reverse_in`, `make_vocal_space`, `fit_duration` (shortens or lengthens the song), `isolate_phrase`, `check_pitch`. For a small program to use only once: `run_code`.
 
-    run: runs it on the project with `params`. list: all of them, one line each; with `name` explains the parameters of that one: read it before “run”.
-    read: the code of `name`, to change it; without a name, the guide to writing one, to read before “create”. create: saves `code` and tests it; without code goes back to the last version that worked. test: runs its test. delete. suggestions: the ones already left.
+    run: runs it on the project with `params`; try: the same on a copy, thrown away. list: all of them, one line each; with `name` explains the parameters of that one: read it before “run”.
+    read: the code of `name`; without a name, the guide to writing one, to read before “create”. create: saves `code` and tests it; without code goes back to the last version that worked. edit: corrects a few lines, `params` = {exact text there: new text}, and tests it: never send the whole code again for a fix. With `project`, “create” and “edit” also try it on a copy of that song, “create” with `params`. test. delete. suggestions: the ones already left.
     suggest: if Plak lacks a feature, leaves it written: `name` = title, `params` = {what, missing, how, example, tool}. Only the user can send it to Plak's authors, as a public GitHub issue: no names of people or projects."""
     await anyio.to_thread.run_sync(studio.demone.ensure)
-    if action in ("create", "test"):
+    if action in ("create", "edit", "test"):
         def prepare() -> tuple[dict[str, Any], bool]:
             _need(name)
-            before = _one(name) if action == "test" else studio.demone.post("/api/attrezzi", {"nome": name, **({"codice": code} if code else {})})
+            before = _one(name) if action == "test" else studio.demone.post("/api/attrezzi", {"nome": name, **({"changes": params or {}} if action == "edit" else {"codice": code} if code else {})})
             return studio.start_job("attrezzo.prova", {"nome": name}), before["prima"]
 
         job, before = await anyio.to_thread.run_sync(prepare)
         job = await studio.follow(ctx, job["id"])
-        return esito(job, before) if job["status"] in ("done", "error", "cancelled") else pending(job)
-    if action == "run":
-        def begin() -> dict[str, Any]:
-            _need(name)
-            pid = studio.project_id(project)
-            studio.worked(pid)
-            return studio.start_job("attrezzo", {"nome": name, "parametri": params or {}}, pid)
-
-        job = await studio.follow(ctx, (await anyio.to_thread.run_sync(begin))["id"])
-        return esito(job) if job["status"] in ("done", "error", "cancelled") else pending(job)
+        if job["status"] not in ("done", "error", "cancelled"):
+            return pending(job)
+        said = esito(job, before)
+        if not project or not (job.get("result") or {}).get("ok"):
+            return said
+        try:
+            return f"“{name}” is saved and its test passes. On the song: {await _use(ctx, name, params if action == 'create' else None, project, True)}"
+        except ToolError as exc:
+            return f"“{name}” is saved and its test passes, but on a copy of the song it stopped: {exc}"
+    if action in ("run", "try"):
+        return await _use(ctx, name, params, project, action == "try")
     return await anyio.to_thread.run_sync(lambda: _now(action, name, params))
+
+
+async def _use(ctx: Context, name: str, params: dict[str, Any] | None, project: str, copy: bool) -> str:
+    def begin() -> dict[str, Any]:
+        _need(name)
+        pid = studio.project_id(project)
+        if not copy:
+            studio.worked(pid)
+        return studio.start_job("attrezzo", {"nome": name, "parametri": params or {}, **({"copy": True} if copy else {})}, pid)
+
+    job = await studio.follow(ctx, (await anyio.to_thread.run_sync(begin))["id"])
+    return esito(job) if job["status"] in ("done", "error", "cancelled") else pending(job)
 
 
 def _now(action: str, name: str, params: dict[str, Any] | None) -> str:
@@ -85,6 +98,10 @@ def _one(name: str) -> dict[str, Any]:
 
 def _brief(a: dict[str, Any]) -> str:
     state = "" if a["serie"] or (a["prova"] or {}).get("ok") else " · its test fails" if a["prova"] else " · not tested yet"
+    if a.get("failed"):
+        state += " · failed the last time"
+    elif a.get("uses", 0) > 2:
+        state += f" · used {a['uses']} times"
     return f"- {a['nome']}{f'({", ".join(a["parametri"])})' if a['parametri'] else ''}{state}: {fmt.clean(a.get('description_en') or a['descrizione'], 200)}"
 
 
@@ -92,7 +109,9 @@ def _detail(a: dict[str, Any]) -> str:
     """Con i parametri spiegati."""
     values = "; ".join(f"{k}={fmt.clean(repr(p['valore']), 40)}" + (f" ({about})" if (about := ", ".join(x for x in (fmt.clean(p["spiega"], 120), _accepts(p)) if x)) else "")  # it
                        for k, p in a["parametri"].items())
-    return _brief(a) + (f"\n  Parameters: {values}" if values else "")
+    failed = a.get("failed")
+    return (_brief(a) + (f"\n  Parameters: {values}" if values else "")
+            + (f"\n  The last time it stopped, with {fmt.clean(repr(failed['params']), 300)}: {fmt.clean(failed['error'], 400, quotes=True)}" if failed else ""))
 
 
 def _accepts(p: dict[str, Any]) -> str:
@@ -131,17 +150,20 @@ def esito(job: dict[str, Any], before: bool = False) -> str:
     if job["status"] == "cancelled":
         raise ToolError("The job was cancelled.")
     if job["status"] == "error":
-        raise ToolError(f"{fmt.clean(job.get('error'), 400, quotes=True)}\n{_text(job.get('detail'), 5000)}".strip())
+        fix = "\nIf it is one of yours and the fault is in the code, correct it now with “edit”." if job["type"] == "attrezzo" else ""
+        raise ToolError(f"{fmt.clean(job.get('error'), 400, quotes=True)}\n{_text(job.get('detail'), 5000)}".strip() + fix)
     if job["type"] == "attrezzo.codice":
         steps = done.get("passi") or 0
         changes = ("The project has not changed." if not steps else f"Done on the real project: {steps} steps in the history." if done.get("applicato")
                    else f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, run the same code with apply=true.") + _made(done)
+        if n := done.get("again"):
+            changes += f"\nThis is program number {n} almost alike: if it will be needed again make it a tool (`custom_tools` “create”), with what changes each time in PARAMETERS."
         return "\n".join(x for x in (_text(done.get("testo"), 8000), done.get("stampe") and f"Printed:\n{_text(done['stampe'], 4000)}", changes) if x)
     if job["type"] == "attrezzo.prova":
         if done.get("ok"):
             return f"“{done['attrezzo']}” is saved and its test passes." + (f"\n{_text(done['messaggio'], 2000)}" if done.get("messaggio") else "") + "\nIt can now be used with action “run”."
         back = "\nThe previous version worked: “create” without code brings it back." if before else ""
-        return f"“{done['attrezzo']}” is saved but its test does NOT pass. Fix it and create it again.\n{_text(done.get('messaggio'), 5000)}{back}"
+        return f"“{done['attrezzo']}” is saved but its test does NOT pass. Correct the lines that are wrong with “edit”.\n{_text(done.get('messaggio'), 5000)}{back}"
     steps = done.get("passi") or 0
-    changes = ("The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them). Now `listen_back`.") + _made(done)
+    changes = (f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, “run” with the same `params`." if done.get("copy") else "The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them). Now `listen_back`.") + _made(done)
     return "\n".join(x for x in (_text(done.get("testo"), 8000), done.get("stampe") and f"Printed: {_text(done['stampe'], 2000)}", changes) if x)

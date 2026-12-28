@@ -17,7 +17,7 @@ from ..core import events
 from ..core.lang import t
 from ..core.store import store as projects
 from . import claude, images, quota, store
-from .context import quoted
+from .context import kit, quoted
 from .trace import Trace
 from .translate import MESSAGES, Translator, Unsafe
 
@@ -297,7 +297,7 @@ class Chat:
         errors = asyncio.create_task(process.stderr.read())
         try:
             # Il testo dell'utente passa solo da stdin: mai nella riga di comando.
-            words = "\n\n".join(x for x in (context, _carried(data), text) if x)
+            words = "\n\n".join(x for x in (context, "" if data.get("sessionId") else await asyncio.to_thread(kit), _carried(data), text) if x)
             process.stdin.write(images.turn(words, shown))
             with suppress(BrokenPipeError, ConnectionResetError):  # se è uscito subito, il perché sta in stderr
                 await process.stdin.drain()
