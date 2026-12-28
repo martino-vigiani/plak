@@ -979,6 +979,8 @@ def test_a_queue_is_called_a_queue():
 
 def test_edits_at_sung_words(fake, pair):
     fake.lyrics[pair[0]] = [_verse("con uno che ti taglia un dito", 4), _verse("aspettano tutti che esco", 10)]
+    for v in fake.lyrics[pair[0]]:
+        v["trackId"] = fake.projects[pair[0]].tracks[0].id
     ok("read_lyrics", project=pair[0])
     ok("edit_clips", track="voce", action="split", start="taglia un dito", end="after taglia un dito", project=pair[0])
     clips = fake.projects[pair[0]].tracks[0].clips
