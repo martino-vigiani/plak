@@ -60,6 +60,21 @@ Per esempio:
 
 Si annulla tutto, anche ciò che fa Claude. Con `?` si vedono le scorciatoie. Il resto è nel [manuale](server/plak/mcp/USAGE.md), in inglese.
 
+## Prestazioni
+
+Misurate su un MacBook Air M5 con 32 GB, con una canzone di 2:50 e i modelli già scaricati:
+
+| | |
+|---|---|
+| Divisione nelle tracce principali | 26 s |
+| Riconoscimento degli altri strumenti | 13 s |
+| Tempo, tonalità e accordi | 7 s |
+| **Canzone intera, pronta da modificare** | **46 s** |
+| Memoria mentre lavora | circa 2 GB |
+| Da fermo | circa 100 MB, 0% di CPU |
+
+I modelli che dividono e analizzano la canzone girano sulla GPU del Mac con [MLX](https://github.com/ml-explore/mlx), e il motore audio è scritto in Rust.
+
 ## Da sapere
 
 - L'interfaccia parte in inglese: per averla in italiano, `···` → Language, oppure `plak language it`. Claude risponde nella lingua in cui gli si scrive.

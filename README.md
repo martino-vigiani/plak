@@ -60,6 +60,21 @@ Things you can ask:
 
 Everything can be undone, including what Claude does. Press `?` in the app for the shortcuts. The rest is in the [manual](server/plak/mcp/USAGE.md).
 
+## Performance
+
+Measured on a MacBook Air M5 with 32 GB, on a song of 2:50, once the models are downloaded:
+
+| | |
+|---|---|
+| Splitting it into the main tracks | 26 s |
+| Recognizing the other instruments | 13 s |
+| Tempo, key and chords | 7 s |
+| **Whole song, ready to edit** | **46 s** |
+| Memory while it works | about 2 GB |
+| When idle | about 100 MB, 0% CPU |
+
+The models that split and analyze the song run on the Mac's GPU with [MLX](https://github.com/ml-explore/mlx), and the audio engine is written in Rust.
+
 ## Good to know
 
 - The interface is in English or Italian: `···` → Language. Claude answers in the language you write in.
