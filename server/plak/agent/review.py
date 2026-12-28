@@ -69,7 +69,7 @@ class Review:
         if now != self.heard:
             out.append("You changed the song after you last listened. Listen to the part you changed; if something is wrong, fix it.")
         elif left:
-            out.append("Your last check still found:\n" + "\n".join(f"- {x}" for x in left) + "\nWhat they asked for on purpose stays. The rest: fix it, or say it in the answer in plain words.")
+            out.append("Your last check still found:\n" + "\n".join(f"- {x}" for x in left) + "\nIf it is what they asked for, leave it and don't mention it. If not: fix it, or say it in the answer in plain words.")
         if not out:
             return ""
         self.sent = True
