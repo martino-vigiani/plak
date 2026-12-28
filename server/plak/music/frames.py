@@ -198,7 +198,6 @@ def timeline(project: dict[str, Any], start: float, end: float, every: str | flo
         alone = p.model_copy(update={"tracks": [y.model_copy(update={"mute": False, "solo": False}) if y.id == x.id else y for y in p.tracks]})
         return measure(mixdown.render(alone, start, end, track_ids=[x.id], apply_master=False), marks, x.role not in UNPITCHED)
 
-    import scipy.fft  # noqa: F401  # before the threads
 
     with ThreadPoolExecutor(max(1, min(4, paths.threads()))) as pool:
         data = list(pool.map(one, [None, *chosen]))

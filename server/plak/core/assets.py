@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import scipy  # noqa: F401  # here, on the main thread: two threads importing its parts for the first time break it until restart
 
 from . import paths
 from . import files
@@ -111,8 +112,6 @@ def compute_peaks(a: np.ndarray, pool: ThreadPoolExecutor | None = None) -> byte
     n = max(1, -(-len(a) // size))
     step = _BLOCK // size
     ranges = [(s, min(step, n - s)) for s in range(0, n, step)]
-    # Loaded before splitting the work: its first import from several threads at once can fail, and then scipy stays broken until restart.
-    import scipy.fft  # noqa: F401
 
     run = pool.map if pool else map
     parts = list(run(lambda r: _base_level(a, *r), ranges))
@@ -183,7 +182,6 @@ def loudness(a: np.ndarray, pool: ThreadPoolExecutor | None = None) -> float | N
     hop = SAMPLE_RATE // 10
     if len(a) < hop * 4:
         return None
-    import scipy.signal  # noqa: F401  # before the threads, as above
 
     run = pool.map if pool else map
     steps = sum(run(lambda c: _channel_power(a[:, c], hop), (0, 1)))
