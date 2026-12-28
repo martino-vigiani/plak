@@ -704,7 +704,8 @@ def test_a_compacted_conversation_is_told_again(fake):
     t.session_id, t.settings = "s", claude.settings(False)
     data = {"sessionId": "s", "messages": [], "told": claude.settings(False)}
     make()[0]._close("prj_a", data, t, "haiku", False, 1)
-    assert "told" not in data
+    assert claude.news(claude.settings(True), data["told"]).startswith("<settings>Internet: on. Helpers: yours to start. Interface:")      # the summary may still say it is off
+    assert claude.news(claude.settings(True), None).count("Internet") == 0
 
 
 def test_an_answer_sent_back_is_not_the_final_one(fake, monkeypatch):
@@ -721,6 +722,37 @@ def test_an_answer_sent_back_is_not_the_final_one(fake, monkeypatch):
     assert [m["role"] for m in kept] == ["user", "assistant"] and kept[-1]["answer"] == events[-1]["answer"]      # the note is not something the user said
 
 
+def test_what_the_user_changes_meanwhile_is_not_claudes(fake, monkeypatch):
+    from plak.core.models import Track
+    from plak.core.store import store as projects
+
+    projects._entries.clear()
+    monkeypatch.setenv("FAKE_SCENARIO", "again")
+    pid = projects.create("Song", tracks=[Track(name="Bass", kind="audio").model_dump()]).id
+
+    def edit(author):
+        projects.apply(pid, [{"op": "effect.add", "target": projects.get(pid).tracks[0].id, "effect": {"type": "reverb", "params": {}}}], author=author)
+
+    for author, answer in (("utente", "Ora respira."), ("claude", "Second: <plak_check>")):
+        chat, events = make()
+        started = chat._deliver
+
+        async def deliver(name):        # the process is on, nothing is answered yet
+            edit(author)
+            await started(name)
+
+        chat._deliver = deliver
+        run(talk(chat, "where does the chorus start?", pid))
+        assert events[-1]["answer"].startswith(answer), author
+    projects._entries.clear()
+
+
+def test_a_claude_too_old_says_how_to_update(monkeypatch):
+    monkeypatch.setenv("PLAK_LANG", "en")
+    code, text = classify("error: unknown option '--system-prompt-snapshot'")
+    assert code == "old" and "claude update" in text
+
+
 def test_the_prompt_does_not_grow():
     """It is read at every message: a new rule takes the place of another."""
     assert len(claude.system()) <= 9200
@@ -731,6 +763,8 @@ def test_says_why_something_is_not_heard():
         return {"id": f"trk_{name}", "name": name, "clips": [{"duration": 10, "muted": m} for m in muted], **kw}
 
     assert context.silent([track("Voce", (False, True)), track("Basso")]) == ""
+    mix = track("Original", role="mix", mute=True)
+    assert context.silent([mix, track("Voce", (False,))]) == "" and "Original" in context.silent([mix])      # an import always leaves it like that
     text = context.silent([track("Voce", (True,) * 9 + (False,)), track("Abe", solo=True), *(track(f"T{i}", mute=True) for i in range(8))])
     assert "soloed (only this is heard): “Abe”" in text and "nearly all its clips muted: “Voce”" in text and "“T5” and 2 more" in text
 

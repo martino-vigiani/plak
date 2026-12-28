@@ -21,6 +21,7 @@
  "Chat stopped: claude started with tools that aren’t Plak’s.": "Chat fermata: claude è partito con strumenti che non sono di Plak.",
  "It’s taking too long, so I stopped the request. What’s already done stays (you can undo it).": "Ci sta mettendo troppo: ho fermato la richiesta. Quello già fatto resta (si può annullare).",
  "Can’t find the “claude” program on this Mac: install Claude Code and try again.": "Non trovo il programma «claude» su questo Mac: installa Claude Code e riprova.",
+ "Claude Code on this Mac is too old for Plak. In Terminal, type “claude update”, then try again.": "Claude Code su questo Mac è troppo vecchio per Plak. Nel Terminale scrivi «claude update», poi riprova.",
  "Plak’s tools didn’t start. Try again.": "Gli strumenti di Plak non si sono avviati. Riprova.",
  "Created a fork “{name}”": "Creato un fork «{name}»",
  "Created the project “{name}”": "Creato il progetto «{name}»",

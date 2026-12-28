@@ -27,7 +27,8 @@ def silent(tracks: list[dict[str, Any]]) -> str:
     def those(found: list[dict[str, Any]]) -> str:
         return ", ".join(f"“{quoted(x['name'], 40)}”" for x in found[:MARKS]) + (f" and {len(found) - MARKS} more" if len(found) > MARKS else "")
 
-    solo, off = [x for x in tracks if x.get("solo")], [x for x in tracks if x.get("mute")]
+    # The original mix lies muted under its separated tracks from the import on: it says nothing.
+    solo, off = [x for x in tracks if x.get("solo")], [x for x in tracks if x.get("mute") and (x.get("role") != "mix" or len(tracks) == 1)]
     empty = [x for x in tracks if not x.get("mute") and sum(c["duration"] for c in x.get("clips", []) if c.get("muted")) > 0.8 * sum(c["duration"] for c in x.get("clips", []))]
     parts = [f"{what} {those(found)}" for what, found in (("soloed (only this is heard):", solo), ("muted:", off), ("with nearly all its clips muted:", empty)) if found]
     return f"Tracks {'; '.join(parts)}." if parts else ""

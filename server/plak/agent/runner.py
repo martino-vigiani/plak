@@ -249,8 +249,8 @@ class Chat:
         if translator.session_id:
             data.pop("fork", None)
             data.pop("carry", None)
-            if translator.compacted:        # the summary may have lost them
-                data.pop("told", None)
+            if translator.compacted:        # what the summary kept of them is anyone's guess: all told again
+                data["told"] = {}
             elif translator.settings and not translator.error:
                 data["told"] = translator.settings
         message: dict[str, Any] = {
@@ -267,7 +267,7 @@ class Chat:
             message["project"] = there  # i minuti che cita sono di questo progetto, anche se poi si guarda un'altra variante
         data["messages"].append(message)
         store.save(project_id, data)
-        done: dict[str, Any] = {"kind": "done", "text": translator.text, "answer": message["answer"], "model": model, "seconds": seconds, "project": there}
+        done: dict[str, Any] = {"kind": "done", "text": translator.text, "answer": message["answer"], "model": model, "seconds": seconds, "project": there, **({"restored": True} if translator.restored else {})}
         if moved:
             store.adopt(made, project_id)
             done["projectId"] = made
