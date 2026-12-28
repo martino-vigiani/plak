@@ -3,10 +3,12 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"at": ("", "where the stutter ends, usually the start of a chorus: “bar 9”"),
-              "slice": ("1/8", "length of each repeat: 1/4, 1/8, 1/16, 1/32"),
-              "repeats": (4, "how many times, 2 to 32"),
-              "tracks": ("all", "“all” or a single one: “drums”, “vocals”")}
+PARAMETERS = {
+    "at": ("", "where the stutter ends, usually the start of a chorus", "moment"),
+    "slice": ("1/8", "length of each repeat", ["1/4", "1/8", "1/16", "1/32"]),
+    "repeats": (4, "how many times", [2, 32]),
+    "tracks": ("all", "track", "track"),
+}
 ALIASES = {"punto": "at", "fetta": "slice", "ripetizioni": "repeats", "tracce": "tracks"}  # it
 SR = 48_000
 
@@ -53,27 +55,27 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
         ops.append({"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "clips": [
             {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.new_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
     if not toccate:
-        raise ValueError("Nothing plays there: pick another point or another track")
+        raise ValueError(o.say("Nothing plays there: pick another point or another track"))
     o.apply(ops, lang.t("{name} at bar {bar}", name=nome, bar=o.bar(a)))
     return toccate
 
 
 def run(o, at, slice, repeats, tracks):
     if not at:
-        raise ValueError("Give `at`: where the stutter must end, for example “bar 9”")
+        raise ValueError(o.say("Give `at`: where the stutter must end, for example “bar 9”"))
     try:
         num, den = (int(v) for v in str(slice).split("/"))
         lunga = 60 / o.project["bpm"] * 4 * num / den
         assert lunga >= 0.02
     except (ValueError, ZeroDivisionError, AssertionError):
-        raise ValueError("`slice` is written as a note fraction: 1/4, 1/8, 1/16, 1/32") from None
+        raise ValueError(o.say("`slice` is written as a note fraction: 1/4, 1/8, 1/16, 1/32")) from None
     a, quante = o.seconds(at), int(min(32, max(2, repeats)))
     dur = o.project["duration"]
     da = a - quante * lunga
     if a > dur + 0.01:
-        raise ValueError(f"The point is past the end of the song ({dur:.1f} s)")
+        raise ValueError(o.say("The point is past the end of the song ({length:.1f} s)", length=dur))
     if da < 0:
-        raise ValueError(f"The point is too close to the start: at most {int(a // lunga)} repeats of {slice} fit")
+        raise ValueError(o.say("The point is too close to the start: at most {n} repeats of {slice} fit", n=int(a // lunga), slice=slice))
     a = min(a, dur)
 
     def ripeti(x):
@@ -86,8 +88,8 @@ def run(o, at, slice, repeats, tracks):
 
     quali = o.tracks() if tracks in ("", "all", "tutte") else [o.track(tracks)]  # it
     toccate = _sostituisci(o, quali, da, a, ripeti, lang.t("Stutter"))
-    return (f"Stutter of {quante} × {slice} from bar {o.bar(da)} to {o.bar(a)} ({da:.2f}–{a:.2f} s) "
-            f"on {', '.join(toccate)}. Listen from one bar before.")
+    return o.say("Stutter of {n} × {slice} from bar {first} to {last} ({start:.2f}–{end:.2f} s) on {tracks}. Listen from one bar before.",
+                 n=quante, slice=slice, first=o.bar(da), last=o.bar(a), start=da, end=a, tracks=", ".join(toccate))
 
 
 def test(o):

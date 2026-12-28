@@ -3,8 +3,10 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"duration": ("", "the length you want: “2:30” or seconds"),
-              "preview": (False, "true = only says what it would do, without touching anything")}
+PARAMETERS = {
+    "duration": ("", "length wanted, such as 2:30"),
+    "preview": (False, "only say what would change"),
+}
 ALIASES = {"durata": "duration", "anteprima": "preview"}  # it
 SR = 48_000
 INCROCIO, ANTICIPO = 0.02, 0.012
@@ -156,19 +158,19 @@ def run(o, duration, preview):
     p = o.project
     dur = p["duration"]
     if dur <= 0:
-        raise ValueError("The project is empty: import a song first")
+        raise ValueError(o.say("The project is empty: import a song first"))
     if not str(duration).strip():
-        raise ValueError("Give the length you want, for example “2:30” or 150 seconds")
+        raise ValueError(o.say("Give the length you want, for example “2:30” or 150 seconds"))
     meta = o.seconds(duration)
     d = _battute(o)
     n = int(np.sum(d[1:] <= dur + 0.05))
     passo = float(np.median(np.diff(d)))
     if n < 4:
-        raise ValueError("The song is too short to work in bars: it needs at least four")
+        raise ValueError(o.say("The song is too short to work in bars: it needs at least four"))
     if abs(meta - dur) <= passo / 2:
-        raise ValueError(f"The song already lasts {_t(dur)}: it won’t move by less than half a bar ({passo / 2:.1f} s)")
+        raise ValueError(o.say("The song already lasts {length}: it won’t move by less than half a bar ({half:.1f} s)", length=_t(dur), half=passo / 2))
     if meta < passo * 3:
-        raise ValueError(f"It can’t be that short: at least {_t(passo * 3)} are needed")
+        raise ValueError(o.say("It can’t be that short: at least {least} are needed", least=_t(passo * 3)))
     x = np.concatenate([o.audio(None, da, min(dur, da + 30)).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)])
     s = _somiglianze(x, d, n)
     parole = [w for riga in o.lyrics() for w in riga["words"]]
@@ -180,7 +182,7 @@ def run(o, duration, preview):
     fiacche = (forza < 0.25 * np.percentile(forza, 65)).astype(float)
     scelte = _scegli(s, d[: n + 1], rotte, canto, fiacche, abs(meta - dur), allunga)
     if not scelte:
-        raise ValueError("No whole bars to use: try a length further from the current one")
+        raise ValueError(o.say("No whole bars to use: try a length further from the current one"))
     taglio = lambda t: max(0.0, float(t) - ANTICIPO)
     pezzi, pos = [], 0.0
     for i, k, volte, _ in scelte:
@@ -199,18 +201,19 @@ def run(o, duration, preview):
                 pezzi[k] = (_aggiusta(x, pezzi[k - 1][1], a), b)
     pezzi = [(a, b) for a, b in pezzi if b - a > 0.02]
     nuova = sum(b - a for a, b in pezzi)
-    verbo = "repeating" if allunga else "removing"
-    cosa = "; ".join(f"bars {i + 1}–{i + k} ({_t(d[i])}–{_t(d[i + k])}){f' {volte} times' if volte > 1 else ''}, "
-                     f"join {simile:.0%} alike" for i, k, volte, simile in scelte)
+    cosa = "; ".join(o.say("bars {a}–{b} ({from_}–{to}) {n} times, join {alike:.0%} alike", a=i + 1, b=i + k, from_=_t(d[i]), to=_t(d[i + k]), n=volte, alike=simile) if volte > 1
+                     else o.say("bars {a}–{b} ({from_}–{to}), join {alike:.0%} alike", a=i + 1, b=i + k, from_=_t(d[i]), to=_t(d[i + k]), alike=simile) for i, k, volte, simile in scelte)
     giunte = np.cumsum([b - a for a, b in pezzi])[:-1]
     stacchi = [float(g) for g, prima, dopo in zip(giunte, pezzi, pezzi[1:]) if abs(dopo[0] - prima[1]) > 1e-6]
-    testo = f"From {_t(dur)} to {_t(nuova)}: {verbo} {cosa}. Joins in the new song at {', '.join(_t(g) for g in stacchi)}."
+    dati = {"old": _t(dur), "new": _t(nuova), "what": cosa, "joins": ", ".join(_t(g) for g in stacchi)}
+    testo = (o.say("From {old} to {new}: repeating {what}. Joins in the new song at {joins}.", **dati) if allunga
+             else o.say("From {old} to {new}: removing {what}. Joins in the new song at {joins}.", **dati))
     if preview:
-        return "This is what I would do (nothing changed). " + testo
+        return o.say("This is what I would do (nothing changed).") + " " + testo
     if min(simile for *_, simile in scelte) < 0.75:
-        testo += " Where the likeness is under 75% the join may be heard: check it."
+        testo += " " + o.say("Where the likeness is under 75% the join may be heard: check it.")
     o.apply(_rimonta(o, pezzi), lang.t("Lengthened to {time}", time=_t(nuova)) if allunga else lang.t("Shortened to {time}", time=_t(nuova)))
-    return testo + " Listen to a couple of bars around each join."
+    return testo + " " + o.say("Listen to a couple of bars around each join.")
 
 
 def test(o):

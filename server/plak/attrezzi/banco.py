@@ -166,7 +166,8 @@ class Banco:
         return a, b
 
     def bars(self) -> list[dict[str, Any]]:
-        """The real bars: [{n, start, end, beats: [seconds], chord, chords: [{name, start, end}], section}]. `chord` is the longest one, "" if unknown."""
+        """The real bars: [{n, start, end, beats: [seconds], chord, chords: [{name, start, end, root, bass, tones}], section}].
+        `chord` is the longest one, "" if unknown; root, bass and tones are pitch classes, 0 = C."""
         return self._chiama("bars", project=self._id)
 
     # --- notes and instruments ---

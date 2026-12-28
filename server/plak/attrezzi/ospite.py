@@ -140,6 +140,8 @@ class Ospite:
         # «Pablo» è il brano, non il remix che lo ha nel titolo: prima il nome esatto, poi un altro progetto, non una variante, col nome più corto
         near = sorted((r for r in rows if name in r["name"].casefold()),
                       key=lambda r: (r["name"].casefold() != name, r["id"] == self.lavoro, bool(r.get("parent")), len(r["name"])))
+        if quale in self._drafts:       # one this same tool has just made
+            return quale
         found = [r["id"] for r in rows if r["id"] == quale] or [r["id"] for r in near]
         if not found:
             raise PlakError(t("There is no project “{name}”", name=quale[:60]))
@@ -192,11 +194,16 @@ class Ospite:
         return [a, b]
 
     def _bars(self, project: str) -> list[dict[str, Any]]:
+        from plak.music.theory import loose_chord
+
         grid, beats = self._griglia(project), self._movimenti(project)
         p, out = grid.project, []
+        said = {c["name"]: loose_chord(c["name"]) for c in p["chords"]}
+        read = {name: {"root": h.root, "bass": h.bass, "tones": sorted({(h.root + i) % 12 for i in h.intervals})} if h else {"root": None, "bass": None, "tones": []}
+                for name, h in said.items()}
         while len(out) < 3000 and (start := grid.bar_start(len(out) + 1)) < p["duration"] - 0.02:
             end = grid.bar_start(len(out) + 2)
-            chords = [{"name": c["name"], "start": max(start, c["start"]), "end": min(end, c["end"])}
+            chords = [{"name": c["name"], "start": max(start, c["start"]), "end": min(end, c["end"]), **read[c["name"]]}
                       for c in p["chords"] if min(end, c["end"]) - max(start, c["start"]) > 0.02]
             middle = (start + end) / 2
             out.append({"n": len(out) + 1, "start": start, "end": end, "beats": [b for b in beats if start - 0.02 <= b < end - 0.02], "chords": chords,

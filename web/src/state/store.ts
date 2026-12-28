@@ -68,6 +68,8 @@ export interface State {
   quotaAt: number;
 
   dialog: "commands" | "shortcuts" | "attrezzi" | "ideas" | "space" | "models" | "export" | "sheet" | "look" | null; // it
+  /** The tool to open in the Tools window, chosen from the search. */
+  tool: string | null;
   /** la traccia di cui si vede lo spartito, o il lavoro che ne sta ricavando le note */
   sheet: string | null;
   theme: Theme;
@@ -84,7 +86,7 @@ export const useStore = create<State>()(() => ({
   track: null, clips: [], selection: null, loop: null, looping: false, panel: null, roll: null,
   playing: false, buffering: false, engineError: null, follow: saved("follow", "1") === "1", snap: saved("snap", "1") === "1",
   chat: [], chatBusy: false, waiting: [], chatOpen: false, room: null, shots: [], look: null, model: saved("model", ""), effort: saved("effort", "medium"), web: saved<string>("web", "1") !== "0", aiAt: 0, quotaAt: 0,
-  dialog: null, sheet: null, theme: saved<Theme>("theme", "auto"), dark: false, toasts: [], touched: {}, arrived: {},
+  dialog: null, tool: null, sheet: null, theme: saved<Theme>("theme", "auto"), dark: false, toasts: [], touched: {}, arrived: {},
 }));
 
 export const get = useStore.getState;

@@ -203,6 +203,7 @@
  "This change builds on others undone before it: start from the first of those": "Questa modifica poggia su altre annullate prima: si parte dalla prima di quelle",
  "Moved to “{name}”": "Spostato in «{name}»",
  "Project “{id}” does not exist": "Il progetto «{id}» non esiste",
+ "Those changes are no longer in the history": "Quelle modifiche non sono più nello storico",
  "This change is no longer in the history": "Questa modifica non è più nello storico",
  "Audio “{id}” does not exist": "L'audio «{id}» non esiste",
  "Audio “{id}” does not exist in project “{project}”": "L'audio «{id}» non esiste nel progetto «{project}»",

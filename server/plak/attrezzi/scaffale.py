@@ -21,7 +21,7 @@ from plak.core.lang import t
 SERIE = Path(__file__).resolve().parent / "serie"
 NOME = re.compile(r"[a-z0-9_-]{2,40}", re.A)               # quelli che si leggono: anche con i trattini di prima
 NUOVO = re.compile(r"(?=.{2,40}$)[a-z][a-z0-9]*(_[a-z0-9]+)*", re.A)
-KINDS = ("track", "moment", "stretch")
+KINDS = ("track", "moment", "stretch", "song")
 SECONDS = (1, 600)
 LUNGO = 60_000
 QUANTI = 200
@@ -134,7 +134,7 @@ def _parametri(albero: ast.Module) -> tuple[str, dict[str, dict[str, Any]]]:
         for nome, (valore, spiega, *more) in grezzi.items():
             if not (isinstance(nome, str) and nome.isidentifier() and isinstance(spiega, str) and _semplice(valore)) or len(more) > 1:
                 raise ValueError
-            out[nome] = {"valore": valore, "spiega": spiega[:200], **(_limits(nome, valore, more[0]) if more else {})}  # it
+            out[nome] = {"valore": valore, "spiega": spiega[:200], **(_limits(nome, valore, more[0]) if more else _known(nome, valore))}  # it
         return tabella, out
     except PlakError:
         raise
@@ -143,8 +143,13 @@ def _parametri(albero: ast.Module) -> tuple[str, dict[str, dict[str, Any]]]:
         raise PlakError(t("{table} must be written out in full: {example}, with numbers, text, true or false, lists", table=tabella, example=esempio)) from None
 
 
+def _known(name: str, value: Any) -> dict[str, Any]:
+    """Tools written before the third element: a text called “track” is a track, and the form shows it as one."""
+    return {"kind": "track"} if name in ("track", "traccia") and isinstance(value, str) else {}  # it
+
+
 def _limits(name: str, value: Any, limits: Any) -> dict[str, Any]:
-    """The third element of a parameter: `[0, 12]` two numbers from-to, `["1/8", "1/16"]` the only ones that count, or "track", "moment", "stretch" of the song."""
+    """The third element of a parameter: `[0, 12]` two numbers from-to, `["1/8", "1/16"]` the only ones that count, or what it is: "track", "moment", "stretch" of this song, or another "song"."""
     numbers = isinstance(limits, list) and bool(limits) and all(type(x) in (int, float) for x in limits)
     if isinstance(limits, str) and limits in KINDS and isinstance(value, str):
         return {"kind": limits}
@@ -153,7 +158,7 @@ def _limits(name: str, value: Any, limits: Any) -> dict[str, Any]:
     elif isinstance(limits, list) and len(limits) > 1 and (numbers or all(isinstance(x, str) for x in limits)):
         found = {"choices": limits}
     else:
-        raise PlakError(t("The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “moment”, “stretch” with a text as default", name=name))
+        raise PlakError(t("The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “moment”, “stretch”, “song” with a text as default", name=name))
     _within(name, value, found)
     return found
 
@@ -250,6 +255,8 @@ def leggi(nome: str) -> dict[str, Any]:
         # la riga che si legge in Attrezzi è nella lingua di chi usa Plak; a Claude va quella inglese
         for p in a["parametri"].values():
             p["label"] = t(p["spiega"])     # what the form shows; `spiega` stays English, for Claude
+            if any(isinstance(c, str) and c.isalpha() for c in p.get("choices", ())):
+                p["names"] = [t(key) for key in (f"{c}##choice" for c in p["choices"])]
         return {"nome": nome, "serie": True, **a, "descrizione": t(a["descrizione"]), "description_en": a["descrizione"], "prova": None,
                 "prima": False, "aggiornato": 0, "codice": codice}
     casa = cartella() / nome

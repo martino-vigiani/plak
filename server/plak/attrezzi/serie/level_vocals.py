@@ -3,9 +3,11 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"track": ("vocals", "the track to even out"),
-              "amount": (0.7, "how much of the difference to remove, 0 to 1"),
-              "max_db": (6.0, "largest correction in dB")}
+PARAMETERS = {
+    "track": ("vocals", "track to even out", "track"),
+    "amount": (0.7, "how much of the difference to remove (1 = all)", [0, 1]),
+    "max_db": (6.0, "largest correction, in dB", [0.5, 24]),
+}
 ALIASES = {"traccia": "track", "quanto": "amount", "massimo": "max_db"}  # it
 SR = 48_000
 
@@ -34,7 +36,7 @@ def run(o, track, amount, max_db):
     potenza, picco = np.concatenate(potenze or [np.zeros(1)]), np.concatenate(picchi or [np.zeros(1)])
     db = 10 * np.log10(potenza + 1e-12)
     if not (db > -55).any():
-        raise ValueError(f"“{t['name']}” is silent: there is nothing to even out")
+        raise ValueError(o.say("“{name}” is silent: there is nothing to even out", name=t["name"]))
     soglia = max(float(np.percentile(db[db > -55], 95)) - 24, -52)
     versi = o.lyrics(t["id"])
     frasi = [(v["start"], v["end"], v["text"]) for v in versi]
@@ -54,7 +56,7 @@ def run(o, track, amount, max_db):
         if vive.size >= 10:
             misure.append((a, b, detto, 10 * np.log10(vive.mean()), float(picco[dentro].max())))
     if len(misure) < 2:
-        raise ValueError("Comparing needs at least a couple of sung phrases: there are fewer here")
+        raise ValueError(o.say("Comparing needs at least a couple of sung phrases: there are fewer here"))
     livelli = np.array([m[3] for m in misure])
     meta = float(np.median(livelli))
     zone, note = [], []
@@ -63,15 +65,15 @@ def run(o, track, amount, max_db):
         d = min(d, max(0.0, -1.0 - 20 * np.log10(cima + 1e-12))) if d > 0 else d
         if abs(d) >= 1.0:
             zone.append((max(0.0, a - 0.02), min(dur, b + 0.03), round(d, 2)))
-            note.append((abs(d), f"bar {o.bar(a)} {d:+.1f} dB" + (f" “{detto[:30]}”" if detto else "")))
+            note.append((abs(d), o.say("bar {bar}", bar=o.bar(a)) + f" {d:+.1f} dB" + (f" “{detto[:30]}”" if detto else "")))
     if not zone:
-        return f"The {len(misure)} phrases of “{t['name']}” are already even (spread {livelli.std():.1f} dB): nothing to do"
+        return o.say("The {n} phrases of “{name}” are already even (spread {spread:.1f} dB): nothing to do", n=len(misure), name=t["name"], spread=livelli.std())
     punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.06, 0.06)
     o.apply([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], lang.t("Evened out phrases on “{name}”", name=t["name"]))
     corretti = [m[3] + next((z[2] for z in zone if abs(z[0] - max(0.0, m[0] - 0.02)) < 1e-6), 0.0) for m in misure]
     grandi = ", ".join(n for _, n in sorted(note, reverse=True)[:5])
-    return (f"Adjusted {len(zone)} of {len(misure)} phrases on “{t['name']}”: the spread goes from {livelli.std():.1f} to "
-            f"{np.std(corretti):.1f} dB. Biggest corrections: {grandi}.")
+    return o.say("Adjusted {n} of {all} phrases on “{name}”: the spread goes from {before:.1f} to {after:.1f} dB. Biggest corrections: {list}.",
+                 n=len(zone), all=len(misure), name=t["name"], before=livelli.std(), after=np.std(corretti), list=grandi)
 
 
 def test(o):

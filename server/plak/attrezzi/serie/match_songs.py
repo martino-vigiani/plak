@@ -1,6 +1,8 @@
 """Does another song fit? Tempo, key, and how many semitones to shift it."""
 
-PARAMETERS = {"other": ("", "name or id of the other project")}
+PARAMETERS = {
+    "other": ("", "other song", "song"),
+}
 ALIASES = {"altro": "other"}  # it
 NOTE = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8, "Ab": 8,
         "A": 9, "A#": 10, "Bb": 10, "B": 11}
@@ -15,19 +17,17 @@ def _tono(testo):
     return NOTE[pezzi[0]], len(pezzi) > 1 and pezzi[1].lower().startswith("min")
 
 
-def _detta(k):
-    return f"{NOMI[k[0]]} {'minor' if k[1] else 'major'}"
-
-
-def confronta(mio, suo):
+def confronta(mio, suo, say=lambda testo, **valori: testo.partition("##")[0].format(**valori)):
     """Il confronto fra due progetti (i dizionari dell'API)."""
+    detta = lambda k: say("unknown key") if not k else say("{note} minor", note=NOMI[k[0]]) if k[1] else say("{note} major", note=NOMI[k[0]])
     rapporto, piega = min(((mio["bpm"] / (suo["bpm"] * f), f) for f in (0.5, 1.0, 2.0)), key=lambda x: abs(x[0] - 1))
     stiro = (rapporto - 1) * 100
     bpm = lambda v: f"{round(v, 1):g}"
-    righe = [f"“{suo['name']}”: {bpm(suo['bpm'])} bpm, {_detta(_tono(suo['key'])) if _tono(suo['key']) else 'unknown key'}. "
-             f"Here: {bpm(mio['bpm'])} bpm, {_detta(_tono(mio['key'])) if _tono(mio['key']) else 'unknown key'}."]
-    conta = {0.5: " (counted in half time)", 2.0: " (counted in double time)", 1.0: ""}[piega]
-    righe.append(f"Tempo: {'the same' if abs(stiro) < 0.3 else f'take it from {bpm(suo['bpm'])} to {bpm(mio['bpm'] / piega)} bpm ({stiro:+.1f}%)'}{conta}.")
+    righe = [say("“{other}”: {bpm} bpm, {key}. Here: {here} bpm, {here_key}.", other=suo["name"], bpm=bpm(suo["bpm"]), key=detta(_tono(suo["key"])),
+                 here=bpm(mio["bpm"]), here_key=detta(_tono(mio["key"])))]
+    conta = {0.5: " " + say("(counted in half time)"), 2.0: " " + say("(counted in double time)"), 1.0: ""}[piega]
+    tempo = say("Tempo: the same") if abs(stiro) < 0.3 else say("Tempo: take it from {old} to {new} bpm ({by:+.1f}%)", old=bpm(suo["bpm"]), new=bpm(mio["bpm"] / piega), by=stiro)
+    righe.append(f"{tempo}{conta}.")
     a, b = _tono(mio["key"]), _tono(suo["key"])
     semitoni = None
     if a and b:
@@ -36,29 +36,29 @@ def confronta(mio, suo):
         pari = salto(relativa(a))
         vicini = [(salto((relativa(a) + q) % 12), q) for q in (7, -7)]
         semitoni = pari
-        righe.append(f"Key: {'they already fit' if pari == 0 else f'shift it by {pari:+d} semitones to share the same notes'}.")
+        righe.append(say("Key: they already fit.") if pari == 0 else say("Key: shift it by {by:+d} semitones to share the same notes.", by=pari))
         meglio = min(vicini, key=lambda x: abs(x[0]))
         if abs(meglio[0]) < abs(pari) - 1:
-            righe.append(f"Or {meglio[0]:+d} semitones (a neighboring key, almost every note shared).")
+            righe.append(say("Or {by:+d} semitones (a neighboring key, almost every note shared).", by=meglio[0]))
             semitoni = meglio[0] if abs(pari) > 3 else pari
     else:
-        righe.append("No key detected in one of the two: run `analyze_song` on that project.")
+        righe.append(say("No key detected in one of the two: run `analyze_song` on that project."))
     peso = max(abs(stiro) / 6, abs(semitoni or 0) / 2)
-    righe.append("Verdict: " + ("they fit well." if peso <= 1 else "doable, with a bit of trickery." if peso <= 2
-                                else "forced, the voice would change a lot: better a transition than an overlay."))
+    righe.append(say("Verdict: they fit well.") if peso <= 1 else say("Verdict: doable, with a bit of trickery.") if peso <= 2
+                 else say("Verdict: forced, the voice would change a lot: better a transition than an overlay."))
     if semitoni is not None:
-        righe.append(f"To combine them: remix_songs with second=“{suo['name']}”, semitones={semitoni}.")
+        righe.append(say("To combine them: remix_songs with second=“{other}”, semitones={by}.", other=suo["name"], by=semitoni))
     return " ".join(righe)
 
 
 def run(o, other):
     if not other:
-        raise ValueError("Give `other`: the name of the other project")
+        raise ValueError(o.say("Give `other`: the name of the other project"))
     suo = o.other(other).project
     mio = o.project
     if suo["id"] == mio["id"]:
-        raise ValueError("That is this project: give the name of another song")
-    return confronta(mio, suo)
+        raise ValueError(o.say("That is this project: give the name of another song"))
+    return confronta(mio, suo, o.say)
 
 
 def test(o):

@@ -1,9 +1,11 @@
 """Near-identical stretches of one song: useful for shortening or lengthening it."""
 import numpy as np
 
-PARAMETERS = {"minimum": (4, "shortest length in bars"),
-              "similarity": (0.9, "from 0.7 (related) to 0.97 (practically copies)"),
-              "vocals": (True, "false = compare the backing only: finds stretches with the same music but different words")}
+PARAMETERS = {
+    "minimum": (4, "shortest length, in bars", [1, 64]),
+    "similarity": (0.9, "likeness, from 0.7 (related) to 0.97 (practically copies)", [0.5, 1]),
+    "vocals": (True, "compare the vocals too, not only the backing"),
+}
 ALIASES = {"minimo": "minimum", "somiglianza": "similarity", "voce": "vocals"}  # it
 SR = 48_000
 
@@ -37,11 +39,11 @@ def _impronte(o, quali, d, intere):
 def run(o, minimum, similarity, vocals):
     n = max(1, int(minimum))
     if o.project["duration"] <= 0:
-        raise ValueError("The project is empty: import a song first")
+        raise ValueError(o.say("The project is empty: import a song first"))
     d = _battute(o)
     intere = int(np.sum(d[1:] <= o.project["duration"] + 0.05))
     if intere < 2 * n:
-        raise ValueError(f"The song has {intere} bars: comparing stretches of {n} needs at least {2 * n}")
+        raise ValueError(o.say("The song has {has} bars: comparing stretches of {n} needs at least {least}", has=intere, n=n, least=2 * n))
     base = [] if vocals else [t["id"] for t in o.tracks() if t["role"] not in ("vocals", "mix")]
     f = _impronte(o, base or [None], d, intere)
     s = np.array([1 - np.abs(f - r).mean(1) / 20 for r in f])
@@ -63,10 +65,10 @@ def run(o, minimum, similarity, vocals):
         if len(scelti) == 6:
             break
     if not scelti:
-        return f"No stretch of at least {n} bars repeats above {similarity:.0%}: try a lower similarity"
-    righe = [f"bars {a + 1}–{a + m} ≈ {a + k + 1}–{a + k + m} ({v:.0%})" for m, v, a, k in scelti]
-    cosa = "the backing (vocals left out)" if base else "everything"
-    return f"Similar stretches (compared: {cosa}), longest first:\n" + "\n".join(righe)
+        return o.say("No stretch of at least {n} bars repeats above {similarity:.0%}: try a lower similarity", n=n, similarity=similarity)
+    righe = [o.say("bars {a}–{b} ≈ {c}–{d} ({alike:.0%})", a=a + 1, b=a + m, c=a + k + 1, d=a + k + m, alike=v) for m, v, a, k in scelti]
+    testa = o.say("Similar stretches of the backing (vocals left out), longest first:") if base else o.say("Similar stretches, longest first:")
+    return "\n".join([testa, *righe])
 
 
 def test(o):

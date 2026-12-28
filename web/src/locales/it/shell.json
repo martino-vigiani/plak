@@ -623,5 +623,20 @@
   "Downloading a model": "Scarico un modello",
   "Model ready": "Modello pronto",
   "This one is optional: it downloads only if you ask. Everything else works without it.": "Questo è facoltativo: si scarica solo se lo chiedi. Tutto il resto funziona anche senza.",
-  "To have it back you download it again from here: {size}.": "Per riaverlo si scarica di nuovo da qui: {size}."
+  "To have it back you download it again from here: {size}.": "Per riaverlo si scarica di nuovo da qui: {size}.",
+  "Undid {name}": "Annullato {name}",
+  "Whole song": "Tutto il brano",
+  "None##moment": "Nessuno",
+  "All tracks": "Tutte le tracce",
+  "Choose": "Scegli",
+  "Progress": "Avanzamento",
+  "Done: the song has not changed.": "Fatto: il brano non è cambiato.",
+  "Undone: the song is as it was before.": "Annullato: il brano è come prima.",
+  "Run again": "Riavvia",
+  "Run##tool": "Avvia",
+  "Selection, {time}": "Selezione, {time}",
+  "Start of the selection, {time}": "Inizio della selezione, {time}",
+  "Playhead, {time}": "Cursore, {time}",
+  "Sections": "Sezioni",
+  "Close {name}": "Chiudi {name}"
 }

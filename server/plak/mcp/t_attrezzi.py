@@ -90,8 +90,20 @@ def _brief(a: dict[str, Any]) -> str:
 
 def _detail(a: dict[str, Any]) -> str:
     """Con i parametri spiegati."""
-    values = ", ".join(f"{k}={fmt.clean(repr(p['valore']), 40)}" + (f" ({fmt.clean(p['spiega'], 90)})" if p["spiega"] else "") for k, p in a["parametri"].items())  # it
+    values = "; ".join(f"{k}={fmt.clean(repr(p['valore']), 40)}" + (f" ({about})" if (about := ", ".join(x for x in (fmt.clean(p["spiega"], 120), _accepts(p)) if x)) else "")  # it
+                       for k, p in a["parametri"].items())
     return _brief(a) + (f"\n  Parameters: {values}" if values else "")
+
+
+def _accepts(p: dict[str, Any]) -> str:
+    """What a parameter takes, beyond its explanation: a range, a choice, a track, a point or a stretch of the song."""
+    if p.get("choices"):
+        return "one of " + ", ".join(fmt.clean(str(c), 40) for c in p["choices"])
+    if p.get("range"):
+        return "{:g} to {:g}".format(*p["range"])
+    start = p["valore"]  # it
+    return {"track": "a track" + (", “all” = every one" if start == "all" else "" if start else ", empty = every one"),
+            "moment": "a time: “bar 9”, “chorus”, “1:23”", "stretch": "a stretch: “bar 9 - bar 12”, “chorus 2”; empty = the whole song", "song": "another project, name or id"}.get(p.get("kind") or "", "")
 
 
 def _list() -> str:
@@ -108,6 +120,11 @@ def _text(text: Any, limit: int) -> str:
     return out if len(out) <= limit else f"{out[:limit]}… (cut: it was {len(out)} characters, have it return only what you need)"
 
 
+def _made(done: dict[str, Any]) -> str:
+    """The variants a tool left: the user compares them, this song has not changed."""
+    return "".join(f"\nMade the variant “{fmt.clean(v['name'], 80)}” (project {v['id']}): this song is as it was." for v in done.get("variants") or [])
+
+
 def esito(job: dict[str, Any], before: bool = False) -> str:
     """Il risultato di un lavoro degli attrezzi, usato anche da `wait_for_job`."""
     done = job.get("result") or {}
@@ -118,7 +135,7 @@ def esito(job: dict[str, Any], before: bool = False) -> str:
     if job["type"] == "attrezzo.codice":
         steps = done.get("passi") or 0
         changes = ("The project has not changed." if not steps else f"Done on the real project: {steps} steps in the history." if done.get("applicato")
-                   else f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, run the same code with apply=true.")
+                   else f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, run the same code with apply=true.") + _made(done)
         return "\n".join(x for x in (_text(done.get("testo"), 8000), done.get("stampe") and f"Printed:\n{_text(done['stampe'], 4000)}", changes) if x)
     if job["type"] == "attrezzo.prova":
         if done.get("ok"):
@@ -126,5 +143,5 @@ def esito(job: dict[str, Any], before: bool = False) -> str:
         back = "\nThe previous version worked: “create” without code brings it back." if before else ""
         return f"“{done['attrezzo']}” is saved but its test does NOT pass. Fix it and create it again.\n{_text(done.get('messaggio'), 5000)}{back}"
     steps = done.get("passi") or 0
-    changes = "The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them). Now `listen_back`."
+    changes = ("The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them). Now `listen_back`.") + _made(done)
     return "\n".join(x for x in (_text(done.get("testo"), 8000), done.get("stampe") and f"Printed: {_text(done['stampe'], 2000)}", changes) if x)

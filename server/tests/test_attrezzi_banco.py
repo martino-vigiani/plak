@@ -55,7 +55,7 @@ def tool(name, body, head="", params="o"):
 def test_bars_with_chords_and_section(o):
     bars = o.bars()
     assert [b["chord"] for b in bars] == ["Am", "F", "C", "G"] * 2 and [b["n"] for b in bars] == list(range(1, 9))
-    assert bars[4] == {"n": 5, "start": 8.0, "end": 10.0, "beats": [8.0, 8.5, 9.0, 9.5], "chord": "Am", "chords": [{"name": "Am", "start": 8.0, "end": 10.0}],
+    assert bars[4] == {"n": 5, "start": 8.0, "end": 10.0, "beats": [8.0, 8.5, 9.0, 9.5], "chord": "Am", "chords": [{"name": "Am", "start": 8.0, "end": 10.0, "root": 9, "bass": 9, "tones": [0, 4, 9]}],
                        "section": o.project["sections"][1]["label"]}
 
 

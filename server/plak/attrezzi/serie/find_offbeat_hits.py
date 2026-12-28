@@ -2,10 +2,12 @@
 import numpy as np
 from scipy.signal import find_peaks
 
-PARAMETERS = {"track": ("drums", "the percussive track to check"),
-              "threshold": (25.0, "milliseconds beyond which a hit is off"),
-              "start": ("", "start, empty = the whole song"),
-              "end": ("", "end, empty = to the end")}
+PARAMETERS = {
+    "track": ("drums", "drums to check", "track"),
+    "threshold": (25.0, "milliseconds beyond which a hit is off", [5, 100]),
+    "start": ("", "start", "moment"),
+    "end": ("", "end", "moment"),
+}
 ALIASES = {"traccia": "track", "soglia": "threshold", "da": "start", "a": "end"}  # it
 SR = 48_000
 
@@ -39,7 +41,7 @@ def run(o, track, threshold, start, end):
     primo = o.seconds(start) if start else 0.0
     ultimo = min(dur, o.seconds(end)) if end else dur
     if ultimo - primo < 1:
-        raise ValueError("The span is too short or outside the song: check `start` and `end`")
+        raise ValueError(o.say("The span is too short or outside the song: check `start` and `end`"))
     colpi = _colpi(o, t["id"], primo, ultimo)
     movimenti = o.beats()
     if len(movimenti) > 1:
@@ -47,7 +49,7 @@ def run(o, track, threshold, start, end):
         movimenti = np.r_[movimenti, movimenti[-1] + passo * np.arange(1, 4)]
         movimenti = np.r_[movimenti[0] - passo * np.arange(int(movimenti[0] / passo) + 1, 0, -1), movimenti]
     if len(colpi) < 8 or len(movimenti) < 4:
-        raise ValueError(f"“{t['name']}” has too few clear hits to judge: widen the span or change track")
+        raise ValueError(o.say("“{name}” has too few clear hits to judge: widen the span or change track", name=t["name"]))
 
     def scarti(parti):
         griglia = np.concatenate([u + (v - u) * np.arange(parti) / parti for u, v in zip(movimenti, movimenti[1:])])
@@ -58,7 +60,7 @@ def run(o, track, threshold, start, end):
     # sedicesimi, o terzine se spiegano molto meglio i colpi
     quarti, terzine = scarti(4), scarti(6)
     errore = lambda v, parti: float(np.median(np.abs(v - np.median(v)))) * parti
-    d, nome = (terzine, "triplet") if errore(terzine, 6) < 0.6 * errore(quarti, 4) else (quarti, "sixteenth")
+    d, nome = (terzine, o.say("triplet##grid")) if errore(terzine, 6) < 0.6 * errore(quarti, 4) else (quarti, o.say("sixteenth##grid"))
     fisso = float(np.median(d))
     resto = d - fisso
     fuori = np.abs(resto) > threshold
@@ -71,17 +73,18 @@ def run(o, track, threshold, start, end):
         battuta = int(o.bar(s).split(".")[0])
         if abs(v) > abs(peggiori.get(battuta, 0)):
             peggiori[battuta] = v
-    testo = (f"“{t['name']}”: {len(colpi)} hits on the {nome} grid. Constant delay {fisso:+.0f} ms, "
-             f"typical jitter {np.median(np.abs(resto)):.0f} ms, off by more than {threshold:g} ms: {fuori.sum()} ({fuori.mean():.0%}).")
+    testo = o.say("“{name}”: {n} hits on the {grid} grid. Constant delay {delay:+.0f} ms, typical jitter {jitter:.0f} ms, off by more than {threshold:g} ms: {off} ({share:.0%}).",
+                  name=t["name"], n=len(colpi), grid=nome, delay=fisso, jitter=np.median(np.abs(resto)), threshold=threshold, off=fuori.sum(), share=fuori.mean())
     if rullate.sum():
-        testo += f" Another {rullate.sum()} are accurate but on thirty-seconds or triplets (rolls)."
+        testo += " " + o.say("Another {n} are accurate but on thirty-seconds or triplets (rolls).", n=rullate.sum())
     if peggiori:
         righe = sorted(peggiori.items(), key=lambda x: -abs(x[1]))[:8]
-        testo += " Worst bars: " + ", ".join(f"{b} ({v:+.0f} ms)" for b, v in righe) + "."
+        testo += " " + o.say("Worst bars: {list}.", list=", ".join(f"{b} ({v:+.0f} ms)" for b, v in righe))
     if abs(fisso) > 15:
-        testo += f" The whole track is {'late' if fisso > 0 else 'early'}: move the clips by {-fisso / 1000:+.3f} s."
+        testo += " " + (o.say("The whole track is late: move the clips by {by:+.3f} s.", by=-fisso / 1000) if fisso > 0
+                        else o.say("The whole track is early: move the clips by {by:+.3f} s.", by=-fisso / 1000))
     elif fuori.mean() < 0.05:
-        testo += " It’s on time."
+        testo += " " + o.say("It’s on time.")
     return testo
 
 

@@ -140,6 +140,25 @@ li > .roads:last-child { padding-bottom: 0; }
 .kit .what .net { display: flex; align-items: center; gap: 6px; }
 .kit .what b small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--ink-2); }
 .kit .what p { color: var(--ink-2); text-wrap: pretty; }
+.kit li:has(> .unfold) { flex-wrap: wrap; scroll-margin-top: 0; }
+.kit li > .unfold { flex: 0 0 100%; margin-top: -8px; }
+.use { display: grid; gap: 16px; padding: 14px 0 10px; }
+.use fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; transition: opacity 160ms ease; }
+.use fieldset:disabled { opacity: 0.5; }
+.use fieldset:empty { display: none; }
+.use .entry { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 4px 24px; align-items: center; min-height: 36px; }
+.use .entry.switch { grid-template-columns: minmax(0, 1fr) auto; }
+.use .entry > span { text-wrap: pretty; }
+.use .entry small { display: block; font-size: 12px; color: var(--ink-2); }
+.use .entry .field { width: 100%; }
+.use .amount { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: center; }
+.use .amount .num { text-align: right; }
+.use .going { display: grid; gap: 8px; }
+.use .said { max-height: 320px; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; border-radius: 12px; background: var(--hover); user-select: text; -webkit-user-select: text; }
+.use .said p { overflow-wrap: anywhere; text-wrap: pretty; }
+.use .said p + p { margin-top: 4px; }
+.use .said .marks { width: max-content; margin-top: 0; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre; }
+.use .acts { flex-wrap: wrap; gap: 8px; margin: 0; }
 .kit .gone { color: var(--ink-2); }
 .kit .gone .cut { flex: 1; }
 .kit .wishes { position: relative; }
@@ -195,5 +214,6 @@ li > .roads:last-child { padding-bottom: 0; }
   .kit .tbody { margin-inline: -16px; padding-inline: 16px; }
   .kit .btn, .kit .ico { min-height: 40px; }
   .kit li .ico { width: 40px; }
+  .use .entry:not(.switch) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .offline { transition-property: opacity; } .paste .btn { transition-property: opacity, background-color; } }

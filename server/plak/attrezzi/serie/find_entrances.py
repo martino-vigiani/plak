@@ -1,8 +1,10 @@
 """Where each instrument comes in and drops out, in bars and times."""
 import numpy as np
 
-PARAMETERS = {"track": ("", "a single track, empty = every track you can hear"),
-              "pause": (1.0, "bars of silence below which it doesn't count as dropping out")}
+PARAMETERS = {
+    "track": ("", "track to look at", "track"),
+    "pause": (1.0, "bars of silence that count as dropping out", [0.25, 16]),
+}
 ALIASES = {"traccia": "track", "pausa": "pause"}  # it
 SR = 48_000
 
@@ -39,7 +41,7 @@ def run(o, track, pause):
     scelte = [o.track(track)] if track else o.tracks()
     scelte = [t for t in scelte if t["role"] != "mix"] or scelte
     if not scelte or p["duration"] <= 0:
-        raise ValueError("The project is empty: import a song or add a track first")
+        raise ValueError(o.say("The project is empty: import a song or add a track first"))
     movimento = 60 / p["bpm"]
     righe = []
     for i, t in enumerate(scelte):
@@ -51,11 +53,11 @@ def run(o, track, pause):
             soglia = max(np.percentile(vivi, 95) - 28, -52)
             tratti = _tratti(db > soglia, 0.01, pause * movimento * p["timeSignature"][0], movimento / 2)
         if not tratti:
-            righe.append(f"{t['name']}: silent")
+            righe.append(o.say("{name}: silent", name=t["name"]))
             continue
         pezzi = [f"{o.bar(a)}→{o.bar(b)} ({_t(a)}–{_t(b)})" for a, b in tratti[:10]]
-        righe.append(f"{t['name']}: " + ", ".join(pezzi) + (f", and {len(tratti) - 10} more" if len(tratti) > 10 else ""))
-    return "In→out in bars (out is the point where it stops).\n" + "\n".join(righe)
+        righe.append(f"{t['name']}: " + ", ".join(pezzi) + (o.say(", and {n} more", n=len(tratti) - 10) if len(tratti) > 10 else ""))
+    return o.say("In→out in bars (out is the point where it stops).") + "\n" + "\n".join(righe)
 
 
 def test(o):

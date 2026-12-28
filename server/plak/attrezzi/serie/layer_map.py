@@ -1,11 +1,12 @@
 """Who plays on each beat, track by track: entries, gaps and layers."""
 import numpy as np
 
-PARAMETERS = {"start": ("", "start (“bar 9”, “chorus 3”), empty = from the beginning"),
-              "end": ("", "end, empty = to the end; at most 32 bars at a time")}
+PARAMETERS = {
+    "start": ("", "start (32 bars at a time)", "moment"),
+    "end": ("", "end", "moment"),
+}
 ALIASES = {"da": "start", "a": "end"}  # it
 SR, PASSO, FONDO = 48_000, 4.0, -60.0       # dB per cifra; sotto non si sente niente
-LEGENDA = f"9 = loudest, each digit down is {PASSO:g} dB less, “·” = silent"
 
 
 def livelli(x, bordi):
@@ -29,7 +30,7 @@ def run(o, start, end):
     p = o.project
     per, m = p["timeSignature"][0], o.beats()
     if len(m) < 2 or p["duration"] <= 0:
-        raise ValueError("The project is empty or its tempo is unknown")
+        raise ValueError(o.say("The project is empty or its tempo is unknown"))
     prima, ultima = int(float(o.bar(o.seconds(start) if start else 0.0))), int(float(o.bar(min(p["duration"], o.seconds(end) if end else p["duration"]) - 0.05)))
     tagliata, ultima = ultima - prima >= 32, min(ultima, prima + 31)
     inizi = [o.seconds(f"bar {b}") for b in range(prima, ultima + 2)]
@@ -44,12 +45,13 @@ def run(o, start, end):
                 entrate.setdefault(f"{prima + i // per}{f'.{i % per + 1}' if i % per else ''}", []).append(t["name"])
         if t["role"] in ("drums", "bass"):
             basi.append(suona)
-    testo = [f"One mark per beat, “|” at each bar, from bar {prima} to {ultima} ({LEGENDA}):", *disegna(righe, per)]
-    testo.append("Coming in: " + "; ".join(f"bar {b} {', '.join(n)}" for b, n in entrate.items()) if entrate else "Nothing new comes in after the start.")
+    testo = [o.say("One mark per beat, “|” at each bar, from bar {first} to {last} (9 = loudest, each digit down is {step:g} dB less, “·” = silent):", first=prima, last=ultima, step=PASSO), *disegna(righe, per)]
+    testo.append(o.say("Coming in: {list}", list="; ".join(o.say("bar {bar}", bar=b) + " " + ", ".join(n) for b, n in entrate.items())) if entrate
+                 else o.say("Nothing new comes in after the start."))
     vuoti = [i for i in range(len(bordi) - 1) if basi and not any(s[i] for s in basi) and any(s[j] for s in basi for j in range(max(0, i - 4), i))]
     if vuoti:
-        testo.append("Drums and bass drop out at: " + ", ".join(f"{prima + i // per}.{i % per + 1}" for i in vuoti[:16]) + ".")
-    return "\n".join(testo) + ("\nAt most 32 bars at a time: get the rest with another `start`." if tagliata else "")
+        testo.append(o.say("Drums and bass drop out at: {list}.", list=", ".join(f"{prima + i // per}.{i % per + 1}" for i in vuoti[:16])))
+    return "\n".join(testo) + ("\n" + o.say("At most 32 bars at a time: get the rest with another `start`.") if tagliata else "")
 
 
 def test(o):

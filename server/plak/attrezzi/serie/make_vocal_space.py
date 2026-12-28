@@ -3,10 +3,12 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"amount": (4.0, "how many dB to dip (2 gentle, 6 strong)"),
-              "vocals": ("vocals", "the track that drives it"),
-              "backing": ("", "tracks to dip, comma separated, empty = every instrument except drums and bass"),
-              "mids_only": (True, "true = dips only around 2 kHz; false = lowers the whole volume")}
+PARAMETERS = {
+    "amount": (4.0, "how many dB to dip (2 gentle, 6 strong)", [0.5, 24]),
+    "vocals": ("vocals", "voice that drives it", "track"),
+    "backing": ("", "tracks to dip, comma separated (empty = every instrument except drums and bass)"),
+    "mids_only": (True, "dip only around 2 kHz, not the whole volume"),
+}
 ALIASES = {"quanto": "amount", "voce": "vocals", "basi": "backing", "solo_medie": "mids_only"}  # it
 SR = 48_000
 BASI = ("other", "piano", "guitar", "keys", "synth", "pad", "strings", "brass", "winds", "lead")
@@ -28,7 +30,7 @@ def run(o, amount, vocals, backing, mids_only):
     quali = [o.track(n.strip()) for n in backing.split(",") if n.strip()] if backing else o.tracks(*BASI)
     quali = [t for t in quali if t["id"] != v["id"]]
     if not quali:
-        raise ValueError("There are no instruments to dip: separate the song first or name them in `backing`")
+        raise ValueError(o.say("There are no instruments to dip: separate the song first or name them in `backing`"))
     dur = o.project["duration"]
     pezzi = []
     for da in np.arange(0.0, dur - 0.01, 30.0):
@@ -37,7 +39,7 @@ def run(o, amount, vocals, backing, mids_only):
         pezzi.append((x[: m * 480] ** 2).reshape(m, 960).mean(1))
     db = 10 * np.log10(np.concatenate(pezzi or [np.zeros(1)]) + 1e-12)
     if not (db > -50).any():
-        raise ValueError(f"“{v['name']}” is silent: there is no singing to make room for")
+        raise ValueError(o.say("“{name}” is silent: there is no singing to make room for", name=v["name"]))
     canta = db > max(float(np.percentile(db[db > -50], 95)) - 24, -50)
     bordi = np.flatnonzero(np.diff(np.r_[0, canta.astype(np.int8), 0])).reshape(-1, 2) * 0.01
     zone = []
@@ -49,7 +51,7 @@ def run(o, amount, vocals, backing, mids_only):
     giu = -min(24.0, abs(float(amount)))
     zone = [(max(0.0, float(a) - 0.02), min(dur, float(b)), giu) for a, b in zone if b - a >= 0.15]
     if not zone:
-        raise ValueError("The singing is only tiny fragments: check that this is the right track")
+        raise ValueError(o.say("The singing is only tiny fragments: check that this is the right track"))
     ops = []
     for t in quali:
         if mids_only:
@@ -65,9 +67,9 @@ def run(o, amount, vocals, backing, mids_only):
         ops.append({"op": "automation.set", "trackId": t["id"], "param": param, "points": punti})
     o.apply(ops, lang.t("Room for the vocals ({db} dB)", db=f"{giu:g}"))
     totale = sum(b - a for a, b, _ in zone)
-    come = "dipping around 2 kHz" if mids_only else "lowering the volume"
-    return (f"Made room for “{v['name']}” by {come}: {-giu:g} dB on {', '.join(t['name'] for t in quali)}, "
-            f"only in the {len(zone)} sung stretches ({totale:.0f} s of {dur:.0f}).")
+    dati = {"name": v["name"], "db": -giu, "tracks": ", ".join(t["name"] for t in quali), "n": len(zone), "long": totale, "all": dur}
+    return (o.say("Made room for “{name}” by dipping around 2 kHz: {db:g} dB on {tracks}, only in the {n} sung stretches ({long:.0f} s of {all:.0f}).", **dati) if mids_only
+            else o.say("Made room for “{name}” by lowering the volume: {db:g} dB on {tracks}, only in the {n} sung stretches ({long:.0f} s of {all:.0f}).", **dati))
 
 
 def test(o):

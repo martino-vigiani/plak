@@ -120,6 +120,11 @@ class AnswerBody(Body):
     choice: int
 
 
+class RetractBody(Body):
+    revisions: list[int] = Field(min_length=1, max_length=1000)
+    label: str = Field(min_length=1, max_length=200)
+
+
 class ToolBody(Body):
     nome: str
     codice: str | None = None     # senza, torna l'ultima versione che funzionava
@@ -211,6 +216,14 @@ def apply_ops(project_id: str, body: OpsBody):
 @api.post("/projects/{project_id}/undo")
 def undo(project_id: str):
     store.undo(project_id)
+    return _raw(store.get_json(project_id))
+
+
+@api.post("/projects/{project_id}/retract")
+def retract(project_id: str, body: RetractBody):
+    """Takes back only these changes, wherever they are in the history: what came after them stays."""
+    if not store.retract(project_id, body.revisions, body.label):
+        raise PlakError(t("Those changes are no longer in the history"))
     return _raw(store.get_json(project_id))
 
 

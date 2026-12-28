@@ -4,8 +4,10 @@ from scipy.signal import resample_poly
 
 from plak.core import lang
 
-PARAMETERS = {"track": ("vocals", "the sung track"),
-              "db": (12.0, "how many dB to lower the breaths (6 a little, 18 a lot)")}
+PARAMETERS = {
+    "track": ("vocals", "sung track", "track"),
+    "db": (12.0, "how many dB to lower the breaths (6 a little, 18 a lot)", [1, 60]),
+}
 ALIASES = {"traccia": "track", "di": "db"}  # it
 SR = 48_000
 
@@ -40,11 +42,11 @@ def run(o, track, db):
     parti = [o.audio(t["id"], da, min(dur, da + 30), dry=True).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)]
     x = resample_poly(np.concatenate(parti or [np.zeros(1)]), 1, 3)
     if len(x) < 8000 or np.abs(x).max() < 1e-3:
-        raise ValueError(f"“{t['name']}” is silent: there are no breaths to lower")
+        raise ValueError(o.say("“{name}” is silent: there are no breaths to lower", name=t["name"]))
     volume, per = _misura(x)
     cantate = volume[(per > 0.7) & (volume > -50)]
     if cantate.size < 20:
-        raise ValueError(f"No singing recognized on “{t['name']}”: this tool works on separated vocals")
+        raise ValueError(o.say("No singing recognized on “{name}”: this tool works on separated vocals", name=t["name"]))
     rif = float(np.percentile(cantate, 75))
     fiato = (volume < rif - 9) & (volume > max(rif - 42, -62)) & (per < 0.5)
     bordi = np.flatnonzero(np.diff(np.r_[0, fiato.astype(np.int8), 0])).reshape(-1, 2)
@@ -63,13 +65,13 @@ def run(o, track, db):
         if 0.12 <= (b - a) * 0.01 <= 1.0 and not dentro:
             zone.append((float(s), float(min(e, dur)), -abs(float(db))))
     if not zone:
-        return f"No breaths stand out from the singing on “{t['name']}”: nothing changed"
+        return o.say("No breaths stand out from the singing on “{name}”: nothing changed", name=t["name"])
     livello = float(np.mean([volume[int(a * 100): int(b * 100)].mean() for a, b, _ in zone]))
     punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.025, 0.025)
     o.apply([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], lang.t("Lowered breaths on “{name}”", name=t["name"]))
     dove = ", ".join(o.bar(a) for a, _, _ in zone[:6])
-    return (f"Lowered {len(zone)} breaths on “{t['name']}” by {abs(float(db)):g} dB (they were at {livello:.0f} dB, the singing at {rif:.0f}); "
-            f"the first at bar {dove}. Running the tool twice lowers them twice.")
+    return o.say("Lowered {n} breaths on “{name}” by {db:g} dB (they were at {level:.0f} dB, the singing at {singing:.0f}); the first at bar {bars}. Running the tool twice lowers them twice.",
+                 n=len(zone), name=t["name"], db=abs(float(db)), level=livello, singing=rif, bars=dove)
 
 
 def test(o):
