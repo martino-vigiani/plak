@@ -284,10 +284,22 @@ class Exam:
             words = self._long(*self._span(e))
             hit = next(iter(hear.match(words, e["testo"], 1)), None)
             ok = bool(hit and hit["like"] >= hear.SAME)
+            if ok and (lost := self._drowned(hit, e["testo"])):
+                return False, lost
             return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("what plays there: “{text}”", text=" ".join(w["text"] for w in words)[:300])
         hit = hear.phrase(self.p, e["testo"], None, self.cancelled, self.listen)
         ok = hit["exact"] and hit["like"] >= hear.SAME
+        if ok and (lost := self._drowned(hit, e["testo"])):
+            return False, lost
         return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("it should be at {time}, but played back it cannot be made out", time=_clock(hit["start"]))
+
+    def _drowned(self, hit: dict[str, Any], text: str) -> str:
+        """The words are sung, but under their echo and reverb they cannot be made out. The dry voice would never tell."""
+        if not any(f.enabled and f.type in ("reverb", "delay", "crush", "chorus", "saturation") for t in hear.voices(self.p) for f in t.effects):
+            return ""
+        words = hear.sung(self.p, hit["start"] - 0.5, hit["end"] + 1, None, self.cancelled, self.listen, wet=True)
+        near = next(iter(hear.match(words, text, 1)), None)
+        return "" if near and near["like"] >= hear.SAME else lang.t("at {time} it is sung, but with the voice’s effects it comes across as “{heard}”", time=_clock(hit["start"]), heard=" ".join(w["text"] for w in words)[:200])
 
     def _non_si_sente(self, e: dict[str, Any]) -> tuple[bool, str]:
         spans = [self._span(e)] if "da" in e or "a" in e else [(h["start"] - 1, h["end"] + 1) for h in hear.places(self.p, e["testo"], None, 6) if h["like"] >= 0.75]  # it

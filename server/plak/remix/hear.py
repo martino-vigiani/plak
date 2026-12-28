@@ -47,8 +47,8 @@ def tongue(tracks: list[Track]) -> str:
 
 
 def sung(p: Project, start: float, end: float, track_id: str | None = None, cancelled: Callable[[], bool] | None = None,
-         listen: Callable[..., dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Riascolta le voci a secco fra `start` e `end`: [{text, start, end, sure}] in secondi del progetto."""
+         listen: Callable[..., dict[str, Any]] | None = None, wet: bool = False) -> list[dict[str, Any]]:
+    """Riascolta le voci a secco fra `start` e `end`: [{text, start, end, sure}] in secondi del progetto. `wet`: with their effects, as they are heard."""
     from plak.core import mixdown
 
     start, end = max(0.0, start), min(end, p.duration)
@@ -56,7 +56,7 @@ def sung(p: Project, start: float, end: float, track_id: str | None = None, canc
         raise HearError(lang.t("Too much at once: {seconds} seconds at most", seconds=f"{LONGEST:g}"))
     if end - start < 0.1 or not (tracks := voices(p, track_id)):
         return []
-    dry = [t.model_copy(update={"effects": [], "mute": False, "solo": False, "automation": {k: v for k, v in t.automation.items() if k == "gainDb"}}) for t in tracks]
+    dry = [t.model_copy(update={"mute": False, "solo": False, **({} if wet else {"effects": [], "automation": {k: v for k, v in t.automation.items() if k == "gainDb"}})}) for t in tracks]
     p, ear, language = p.model_copy(update={"tracks": dry}), listen or recognise, tongue(tracks)
 
     def hear(more: float, whole: bool) -> list[dict[str, Any]]:

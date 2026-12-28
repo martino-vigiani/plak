@@ -180,5 +180,5 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
         exam.plan(data["expects"], rows)
     data = {**data, "rows": rows, "checked": time.time(), "action": action}
     asked.save(ctx.project_id, data)
-    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows), "early": early,
+    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows), "early": early, "born": bool(since and ctx.store.get(ctx.project_id).created > since),
             "held": [{**r, "was": h["was"]} for h, r in zip(held, promised)] if held else [{"text": asked.tell(h["expect"])} for h in data.get("held", [])]}

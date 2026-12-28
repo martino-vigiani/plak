@@ -196,3 +196,23 @@ def test_a_stretch_heard_badly_is_tried_again(store, sung):  # noqa: F811
         return got if len(calls) > 1 else {**got, "words": [{**w, "text": "zzz"} for w in got["words"]]}
 
     assert clean and set(clean) <= {w["text"] for w in hear.sung(store.get(b.p.id), 0, 4, listen=first_time_wrong)} and len(calls) == 2
+
+
+def test_words_under_their_reverb(store, sung, monkeypatch):  # noqa: F811
+    """`heard` is about what comes out: a voice clear when dry and drowned by its reverb does not pass."""
+    from plak.remix import hear
+    b, listen = sung
+    real, wets = hear.sung, []
+
+    def drowned(p, start, end, track_id=None, cancelled=None, listen=None, wet=False):
+        wets.append(wet)
+        return [{"text": "mmm", "start": start, "end": end, "sure": 0.1}] if wet else real(p, start, end, track_id, cancelled, listen)
+
+    monkeypatch.setattr(lyrics, "recognise", listen)
+    monkeypatch.setattr(hear, "sung", drowned)
+    wish = {"tipo": "si_sente", "testo": "tutti che"}
+    look = lambda: asked.Exam(store.get(b.p.id), mixdown.render).look(wish)  # noqa: E731
+    assert look()["ok"] and True not in wets
+    store.apply(b.p.id, [{"op": "effect.add", "target": by(store.get(b.p.id), "Voce · Uno").id, "effect": {"type": "reverb", "params": {"mix": 1}}}])
+    seen = look()
+    assert not seen["ok"] and "mmm" in seen["saw"] and wets[-1]

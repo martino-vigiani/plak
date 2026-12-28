@@ -226,7 +226,7 @@ def _asked(r: dict[str, Any], pid: str) -> str:
                              ("keep", "To keep, compared at the end with the song as it was when the user wrote:", "="), ("broken", "Cannot be measured as written: correct them and set again, unless they are about something you are still to make.", "✗")):
         if part[key]:
             lines += [title, *(f"= {fmt.clean(x['text'], 200)}" if key == "keep" else row(x, sign) for x in part[key])]
-    if not part["reach"] and not part["broken"]:
+    if not part["reach"] and not part["broken"] and not r.get("born"):       # in a song made for this request the work is done already
         lines.append("Warning: nothing here is still to achieve, so a “check” would pass with no work done. Add what will be different when they have what they asked for.")
     elif part["reach"] and all(x["sound"] for x in part["reach"]):
         lines.append("Warning: “plays” only proves there is sound. Add what makes it what they asked for: where it is silent, how loud against the rest, which notes or chords.")

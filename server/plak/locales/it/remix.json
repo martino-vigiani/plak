@@ -374,5 +374,6 @@
   "move the clips closer or cover the gap with a tail": "avvicinare le clip o coprire il vuoto con una coda",
   "{fault}, right where “{voice}” starts singing": "{fault}, proprio dove comincia a cantare «{voice}»",
   "extend the bass that is ending, or start the other one where it is already playing": "allungare il basso che finisce, o far partire l'altro da un punto in cui suona già",
-  "the words are there, but played back they are misread even now: a ✗ later would prove nothing. To protect them use `same` on that voice": "le parole ci sono, ma riascoltate si leggono male già adesso: un ✗ dopo non proverebbe niente. Per proteggerle si usa `same` su quella voce"
+  "the words are there, but played back they are misread even now: a ✗ later would prove nothing. To protect them use `same` on that voice": "le parole ci sono, ma riascoltate si leggono male già adesso: un ✗ dopo non proverebbe niente. Per proteggerle si usa `same` su quella voce",
+  "at {time} it is sung, but with the voice’s effects it comes across as “{heard}”": "a {time} è cantata, ma con gli effetti della voce si capisce «{heard}»"
 }

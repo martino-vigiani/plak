@@ -64,6 +64,13 @@ def test_what_happens_next_door_does_not_count():
     assert kept.changes(song(), new, 8, 16, played) == [] and kept.changes(song(), new, 4, 8, played) != []
 
 
+def test_a_new_part_that_starts_a_hair_early_is_next_door():
+    new = song()
+    early = Track(name="Hits", kind="midi", instrument="x", clips=[Clip(start=7.97, duration=4, notes=notes((36, 0, 0.3)))])
+    new = new.model_copy(update={"tracks": [*new.tracks, early]})
+    assert kept.changes(song(), new, 0, 8, played) == [] and kept.changes(song(), new, 0, 9, played) != []
+
+
 def test_recordings_effects_and_new_tracks(store):  # noqa: F811
     p = store.create("X", bpm=120)
     t = np.arange(8 * SR) / SR

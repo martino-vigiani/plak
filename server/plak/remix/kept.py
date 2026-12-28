@@ -13,7 +13,7 @@ from plak.core.models import SAMPLE_RATE, Clip, Project, Track
 
 TICK = 0.004        # s: under this two notes start together
 RING = 0.25         # s: a note that began earlier counts if it holds this long inside the stretch
-EDGE = 0.1          # s: a crossfade over the border belongs to whoever is next door
+EDGE = 0.1          # s: a crossfade over the border, or a hit just before it, belongs to whoever is next door
 DB = 0.05
 
 
@@ -87,7 +87,12 @@ def _track(old: Project, x: Track | None, new: Project, y: Track | None, a: floa
 
 
 def _plays(t: Track, a: float, b: float) -> bool:
-    return any(n.start < b and n.end > a + (0 if n.start >= a - TICK else RING) for n in _notes(t)) if t.kind == "midi" else any(q.start < b and q.end > a for q in _pieces(t))
+    return bool(_inside(_notes(t), a, b)) if t.kind == "midi" else any(q.start < b - EDGE and q.end > a + EDGE for q in _pieces(t))
+
+
+def _inside(notes: list[Note], a: float, b: float) -> list[Note]:
+    last = b - (EDGE / 2 if b - a > 1 else TICK)
+    return [n for n in notes if n.start < last and n.end > a and (n.start >= a - TICK or n.end > a + RING)]
 
 
 # --- notes and clips ---
@@ -121,8 +126,7 @@ def _music(x: Track, y: Track, a: float, b: float) -> list[str]:
         return [lang.t("notes turned into audio, or the other way round##change")]
     if y.kind == "midi":
         one, two = _notes(x), _notes(y)
-        inside = [[n for n in side if n.start < b - TICK and n.end > a and (n.start >= a - TICK or n.end > a + RING)] for side in (one, two)]
-        lost = sorted([*_odd(inside[0], two, a, b), *_odd(inside[1], one, a, b)], key=lambda n: n.start)
+        lost = sorted([*_odd(_inside(one, a, b), two, a, b), *_odd(_inside(two, a, b), one, a, b)], key=lambda n: n.start)
         if lost:
             out.append(lang.t("notes, the first at {time}##change", time=clock(max(a, lost[0].start))))
     else:
