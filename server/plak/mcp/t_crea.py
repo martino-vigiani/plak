@@ -34,7 +34,7 @@ def strumenti(query: str = "", family: str = "") -> str:
                 + ". Search with `query` or `family`.")
     found = instruments.search(items, query) if query else items
     if not found:
-        return f"Nothing for {fmt.quote(query)}. Try the family (no arguments lists them)."
+        return f"Nothing for {fmt.quote(query or family)}. Try the family (no arguments lists them)."
     more = f"\n… and {len(found) - 24} more" if len(found) > 24 else ""
     return instruments.lines(found[:24]) + more
 

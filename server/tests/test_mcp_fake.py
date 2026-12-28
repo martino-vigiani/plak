@@ -672,6 +672,7 @@ def test_esporta_e_guida(fake, song):
 def test_strumenti(fake):
     assert "organ.church.plenum" in ok("find_instruments", query="organo")
     assert "Basses (1)" in ok("find_instruments")
+    assert all("bass.electric.finger" in ok("find_instruments", family=x) for x in ("Basses", "bassi", "bass"))
 
 
 # --- difese della chat ----------------------------------------------------------
