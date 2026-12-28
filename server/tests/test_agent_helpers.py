@@ -60,6 +60,16 @@ def test_what_claude_receives(home):
     assert not file.exists()
 
 
+def test_claude_never_writes_over_the_users_own(home):
+    helpers.save(**OWN | {"name": "by_claude"}, author="claude")
+    helpers.save(**OWN | {"name": "by_claude", "description": "Better"}, author="claude")
+    helpers.save(**OWN)
+    with pytest.raises(PlakError):
+        helpers.save(**OWN | {"instructions": "Something else"}, author="claude")
+    made = helpers.agents({}, True, {})
+    assert "written by Claude for the user" in made["by_claude"]["prompt"] and "written by the user" in made["bass_player"]["prompt"]
+
+
 def test_alone_or_only_when_asked():
     assert claude.AUTO in claude.system(True) and claude.ASKED not in claude.system(True)
     assert claude.ASKED in claude.system(False, auto=False) and claude.AUTO not in claude.system(True, auto=False)

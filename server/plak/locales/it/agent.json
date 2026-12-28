@@ -227,5 +227,6 @@
  "Trying {name} on a copy": "Provo {name} su una copia",
  "Showing you on the page": "Te lo mostro sulla pagina",
  "Pressing it on the page": "Lo premo sulla pagina",
- "Looking at the page": "Guardo la pagina"
+ "Looking at the page": "Guardo la pagina",
+ "“{name}” was written by the user: only they change it. Use another name": "«{name}» l'ha scritto l'utente: lo cambia solo lui. Serve un altro nome"
 }

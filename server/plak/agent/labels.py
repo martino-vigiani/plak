@@ -174,7 +174,7 @@ def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] |
     if name == "run_code":
         return t("Running my own code on the project") if arg(args, "apply", "applica") else t("Running my own code as a test")  # it
     if name == "use_screen":
-        steps = [s for s in arg(args, "steps") or [] if isinstance(s, dict)]
+        steps = [s for s in args.get("steps") or [] if isinstance(s, dict)]
         if steps and any(s.get("do") in ("click", "type", "set") for s in steps):
             return t("Pressing it on the page")
         return t(_FIXED[name]) if steps else t("Looking at the page")

@@ -273,12 +273,14 @@ class Ospite:
         start, end = max(0.0, start), min(end, p.duration)
         if end - start < 0.5:
             raise PlakError(t("The point is outside the song"))
+        if (end - start) * SAMPLE_RATE > LONGEST:
+            raise PlakError(t("Too much audio at once: at most 20 minutes"))
         heard = self._worker("plak.core.mixdown:listen", {"project": p.json_dict(), "start": start, "end": end})
         out = {"start": start, "end": end, "metrics": heard["metrics"], "faults": None,
                "findings": [{k: f[k] for k in ("severity", "code", "message", "start", "end")} for f in heard["findings"]]}
         if end - start <= CHECKED:
             half = (end - start) / 2
-            middle = start + half if at is None else at
+            middle = start + half if at is None else max(start, min(at, end))
             faults = seam.inspect(p, middle, max(middle - start, end - middle), mixdown.render)["faults"]
             out["faults"] = [{k: f[k] for k in ("severity", "kind", "text", "start", "end")} for f in faults if f["end"] > start and f["start"] < end]
         for f in (*out["findings"], *(out["faults"] or [])):
