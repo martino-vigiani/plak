@@ -179,8 +179,10 @@ def test_a_tool_is_deleted_only_by_name(chat, said, yes):
     assert guard.may_discard("trim-silences") is yes
 
 
-@pytest.mark.parametrize("said, kept", [(["fammi un aiutante che ascolta il basso"], True), (["make me a helper for drums", "yes"], True),
-                                        (["di cosa parla questa canzone?"], False), ([], False)])
+@pytest.mark.parametrize("said, kept", [
+    (["fammi un aiutante che ascolta il basso e non tocca mai la voce"], True), (["make me a helper for drums", "yes"], True), (["cambia il mio aiutante bassista"], True),
+    (["vorrei un agente severo sul mix"], True), (["non creare aiutanti"], False), (["don't make a helper"], False), (["usa un aiutante per il parere"], False),
+    (["fammi un aiutante", "di cosa parla questa canzone?"], False), (["di cosa parla questa canzone?"], False), ([], False)])
 def test_un_aiutante_resta_solo_se_chiesto(chat, said, kept):
     chat(*said)
     assert guard.may_keep_helper() is kept

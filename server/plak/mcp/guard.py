@@ -58,7 +58,10 @@ _FROM = re.compile(r"[\s,»\"”']*(?:da(?:i|l|gli)?|from|out of)\s+(?:(?:miei|m
                    r"(?:salvati|segnalibri|preferiti|saved(?: items| ones| sounds| list)?|bookmarks|favorites)\b" + _AFTER.format(why=""), re.I)  # it
 _TOOL = re.compile(r"(?:custom )?(?:attrezzo|tool)\b\s*(?:(?:chiamato|called|named)\b\s*)?[«\"“']?", re.I)  # it
 _TOOL_AFTER = re.compile(r"(?:[\"”'»]+\s*|\s+)(?:custom )?tool\b", re.I)
-_HELPER = re.compile(r"\b(?:aiutant[ei]|assistent[ei]|sub-?agent[ei]?|agent[ei]|helpers?|assistants?|(?:sub-?)?agents?)\b", re.I)  # it
+# “Make me a helper that…”: the verb, then the helper, in the same sentence. What comes after is its character, and may well say “never”.
+_HELPER = re.compile(r"\b(?:fa(?:mmi|tti|i|cci|re)?|crea\w*|scriv\w+|prepar\w+|costru\w+|salva\w*|aggiung\w+|cambia\w*|modific\w+|corregg\w+|aggiorna\w*|vo(?:glio|rrei)|"  # it
+                     r"make|create|write|build|prepare|save|add|change|edit|update|fix|want|need|i['’]?d like)\b[^.!?\n]{0,40}?"
+                     r"\b(?:aiutant[ei]|assistent[ei]|sub-?agent[ei]?|agent[ei]|helpers?|assistants?|(?:sub-?)?agents?)\b", re.I)  # it
 _NO = re.compile(r"\b(?:no|non|mai|senza|evit\w+|tien\w+|not|never|don|dont|cannot|can['’]t|cant|doesn|doesnt|didn|didnt|won['’]t|wont|shouldn|shouldnt|"  # it
                  r"isn|isnt|without|avoid\w*|keep\w*|unless)\b", re.I)
 
@@ -198,9 +201,12 @@ def may_discard(name: str) -> bool:
 
 
 def may_keep_helper() -> bool:
-    """A helper stays for every conversation to come: only if one of the user's last messages speaks of one."""
+    """A helper stays for every conversation to come: only if the user's last message asks for one, or the one before it that a “yes” confirms."""
     messages = _messages()
-    return messages is None or any(_HELPER.search(m) for m in messages[-4:])
+    if messages is None:
+        return True
+    text = messages[-2] if len(messages) > 1 and _YES.fullmatch(messages[-1]) else messages[-1] if messages else ""
+    return bool((asked := _HELPER.search(text)) and not _NO.search(text[:asked.end()]))
 
 
 def youtube_id(url: str) -> str | None:
