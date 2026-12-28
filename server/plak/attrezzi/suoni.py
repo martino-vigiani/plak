@@ -720,8 +720,8 @@ forte = loudness
 
 @_anche(nome="name", da="start", sotto="below", ruolo="role", voce_libera="duck")
 def place(o, name: str, audio, start: str | float = 0.0, below: float = 7.0, role: str = "other", duck: float = 2.0) -> str:
-    """Scrive il suono in una traccia nuova, `below` LU sotto a ciò che suona in quel tratto, e dice com'è venuto.
-    `duck`: di quanti dB si scansa mentre la voce canta (0 = mai). Una parte in primo piano: 3-4; un accompagnamento: 6-9; un tappeto: 10-12."""
+    """Writes the sound in a new track, `below` LU under what plays in that stretch, and says how it came out.
+    `below`: 3-4 up front, 6-9 accompaniment, 10-12 bed. `duck`: how many dB it gives way while the voice sings (0 = never)."""
     x = np.asarray(audio, float)
     if x.ndim == 1:
         x = np.stack([x, x], 1)

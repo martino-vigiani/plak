@@ -3,33 +3,34 @@
 Typical form (in bars): intro 4-8, verse 8 or 16, pre-chorus 4, chorus 8, verse, chorus, bridge 8, chorus, outro 4.
 For a beat: intro 4, A 8, B 8, A 8, B 8, outro 4.
 
-Energy is built by taking away: the intro has two or three elements; the verse leaves room for the vocals; the chorus has everything and lifts (octave up, cymbals, doublings); the bridge changes chords or rhythm.
+Energy is built by contrast: the intro has two or three elements, the verse leaves room for the vocals, the bridge changes chords or rhythm. A chorus lifts because it is brighter, denser and higher (octave up, cymbals, doublings), much less because it is louder.
 
-Every 4-8 bars something changes:
-- drum fill in the last bar, crash on the first hit of the new section;
-- break: 1 or 2 beats of silence before the chorus (`edit_clips` action `mute`);
-- an element comes in or goes out (hi-hat, pad, countermelody);
-- the bass varies the last bar; the chords change inversion.
+At most three independent ideas at once; further layers double or answer one of them. Every 4-8 bars something changes: a fill in the last bar and a crash on the next downbeat, an element in or out, another inversion.
 
-## A huge request (“insane”, “1000x”, “crazy good”, “epic”)
+**When a voice comes in, the backing stays.** In its first four bars drums and bass play from the first beat, and the whole backing is no more than 2-3 dB under the bar before. **Gaps**: one or two beats, with the voice still going or right before a return, never under an entrance. A hole anywhere else is a mistake: fill it, or say it is there.
 
-It is not a touch-up: it is a whole arrangement, in a variant, and it shows in the number of ideas. First use `manage_saved` to look for the saved sets: they say what the user loves and how it is done. Then decide the story, and only after that the sounds.
+## A huge request (“insane”, “1000x”, “epic”)
 
-1. **One single moment to remember**, usually halfway through the last chorus, not at its start. For one beat the whole backing goes silent and the voice stays on words that call for the return (`read_lyrics`), with the tail of choir and strings in the air. On the downbeat everything comes back, with impact, cymbal and bell, and **from there something comes in that has never been heard in the song**: a high melody, the octave above, an extra high note in the choir. The hit comes from the void; if the chorus already starts with everything, there is nothing left to give afterwards.
-2. **Six to ten layers, each with a job**: one holds (choir, long chords), one runs (staccato strings in sixteenths, accents that shift the rhythm), one sings high (violins), one adds weight (the voice an octave down, at -7 dB), one marks the points (bell, hits), one prepares (a tremolo that grows, a riser), one colors the verse (pizzicato). Three parts that come in together and stay the same to the end are a pad, not an arrangement.
-3. **A staircase**: every chorus has more layers than the one before, the verse breathes, before every chorus something rises or empties out. If the first part of the song stays as it was, the start has at least one sign of what will come.
-4. **Sampled instruments for everything that has notes**: `find_instruments` “choir”, “strings”, “bells”, then `write_part` or a custom tool that writes the parts together. The computed ones in `sounds` for risers, impacts, tremolos and whatever the catalog lacks.
-5. **The ending is its own**: few parts, the last word echoing, the last chord right on the true bass.
-6. **Bring them forward.** In the first draft the new layers are almost always too shy, even by 10 dB: turn them up, then take bass out of the backing and 2 dB off the master so the hits have room.
-7. **Check with the map**: `custom_tools` `run` `layer_map` on the last chorus and on the others. The entries must be staggered, the void must be visible and after the void a new row must appear. If not, it is not finished.
+Not a touch-up: a whole arrangement, in a variant. First `manage_saved`: the saved sets say what the user loves and how it is done. Then the story, and only then the sounds. Whatever the shape:
+
+- **one moment to remember**, and something in it never heard before in the song;
+- **every layer has a job**: hold, run, sing high, add weight, mark the points, prepare. Three parts that enter together and stay the same are a pad, not an arrangement;
+- the choruses are a staircase, the verse breathes, the ending is its own (few parts, the last chord on the true bass). If the first part stays as it was, its start has one sign of what will come;
+- sampled instruments for what has notes (`find_instruments` “choir”, “strings”, “bells”), `sounds` for risers, impacts, tremolos;
+- **bring them forward**: new layers come out too shy. If the hits have no room, 2 dB off the master;
+- **check with the map**: `custom_tools` `run` `layer_map`. Entries are staggered, and the moment you chose is visible.
+
+Three shapes, to choose from by what the song lacks:
+
+1. **The void** (the user loved this one). Halfway through the last chorus the backing goes silent for one beat; the voice stays on words that call for the return (`read_lyrics`), over the tail of choir and strings. On the downbeat everything is back with impact, cymbal and bell, plus a new high melody or the octave above. Around it: a held choir, staccato strings in sixteenths, violins on top, a tremolo or riser before each chorus, pizzicato in the verse.
+2. **The climb**, for a song that never moves. No drop: from the second verse one thing every 4 bars and none leaves, the register opens upwards, the drums go from a pulse to full. The peak is the last chorus, all together for the only time.
+3. **The bare one**, for a song already full. The last chorus starts with the voice and one instrument, close and dry, for 4 bars; the others return one by one, in a new rhythm. It wins by what is missing.
 
 ## A tension effect (gate, chops, “club effect”, risers)
 
-It is there to make what comes next hit harder: if you choose the spot, it is the last bar before a chorus, never the intro. Look for where piano and bass stop and the voice stays. If there is nothing to make pulse there, add a bright held sound (full organ, synth) on the chords of that spot and chop that: `solo_chops` with `only`=that track, `tighten` and `rise` 6-8, with the filter opening from 700 to 9,000 Hz. It ends abruptly on the downbeat, when the drums come back. The voice is not touched.
+It makes what comes next hit harder: the last bar before a chorus, never the intro. Look for where piano and bass stop and the voice stays. If nothing there can pulse, add a bright held sound (full organ, synth) on those chords and chop that: `solo_chops` with `only`=that track, `tighten` and `rise` 6-8, filter from 700 to 9,000 Hz. It ends abruptly on the downbeat, with the drums. The voice is not touched.
 
 ## Details
 
-Human feel: different velocities (accents on the downbeats, hi-hats alternating loud/soft), ghost notes on the snare, a touch of swing for hip hop and lo-fi.
-Register: bass 28-50 (MIDI), chords 52-72, melody 67-84. Two instruments in the same register cover each other.
-
-To arrange a loop: `create_beat` or the parts, then `edit_clips` (`duplicate` to repeat, `mute`/`delete` to bring in and take out), `write_part` for the fills, and `listen_back` section by section.
+Human feel is force, not timing: accents on the beat, offbeats lighter, ghost notes on the snare. On the grid is fine; swing 52-58 for hip hop and lo-fi.
+Register (MIDI): bass 28-50, chords 52-72, an instrumental tune 67-84. A second instrument in the register of the voice covers it. Below 48 only octaves and fifths.
