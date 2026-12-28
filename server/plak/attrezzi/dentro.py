@@ -97,6 +97,34 @@ def _al_volo(codice: str, o, np):
     return run(o) if getattr(getattr(run, "__code__", None), "co_varnames", ())[:1] == ("o",) else None
 
 
+def _use(running: list[str]):
+    """How `o.tool` runs another tool: in this same process, so with the same limits and nothing more to reach."""
+    def use(o, name: str, code: str, params: dict) -> str:
+        from plak.core.lang import t
+
+        if name in running:
+            raise ValueError(t("“{name}” ends up using itself", name=name))
+        if len(running) > 3:
+            raise ValueError(t("Too many tools inside one another"))
+        running.append(name)
+        file = f"{name}.py"
+        try:
+            module = types.ModuleType(name)
+            exec(compile(code, file, "exec"), module.__dict__)
+            said = next(f for n in FUNZIONI["esegui"] if callable(f := module.__dict__.get(n)))(o, **params)  # it
+            return said if isinstance(said, str) else "" if said is None else json.dumps(said, ensure_ascii=False, default=str)
+        except (ValueError, ErrorePlak) as exc:
+            raise ErrorePlak(f"“{name}”: {exc}") from exc
+        except Exception as exc:
+            tb, line = exc.__traceback__, 0
+            while tb:
+                line, tb = tb.tb_lineno if tb.tb_frame.f_code.co_filename == file else line, tb.tb_next
+            raise RuntimeError(t("“{name}” stopped at line {line}: {error}", name=name, line=line, error=f"{type(exc).__name__}: {exc}")) from exc
+        finally:
+            running.pop()
+    return use
+
+
 def main() -> None:
     qui, pacchetti, tuo, secondi = os.path.dirname(__file__), *sys.argv[1:3], int(sys.argv[3])
     sys.path.insert(0, pacchetti)
@@ -148,7 +176,7 @@ def main() -> None:
 
     ordine = leggi()
     try:
-        o = banco.Banco(chiama, ordine["progetto"])  # it
+        o = banco.Banco(chiama, ordine["progetto"], _use([ordine["name"]]), ordine["person"])  # it
         if ordine["azione"] == "codice":
             detto = _al_volo(ordine["codice"], o, np)
         else:

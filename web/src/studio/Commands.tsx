@@ -5,6 +5,7 @@ import * as act from "../state/actions.ts";
 import { send } from "../state/chat.ts";
 import { goToMark, leave } from "../state/marks.ts";
 import { clock } from "../model/format.ts";
+import { api, type Tool } from "../state/api.ts";
 import { get, set, trackById, useStore } from "../state/store.ts";
 import { fork, goUp, openProject, redo, refreshProjects, undo } from "../state/sync.ts";
 import { view } from "../timeline/view.ts";
@@ -15,7 +16,7 @@ import { branchOff } from "./TopBar.tsx";
 
 interface Cmd { name: string; group: string; keys?: string; words?: string; run: () => void }
 
-function commands(): Cmd[] {
+function commands(tools: Tool[]): Cmd[] {
   const { project: p, track, projects, projectId, looping, dark } = get();
   const list: Cmd[] = [];
   const chosen = trackById(p, track);
@@ -50,6 +51,7 @@ function commands(): Cmd[] {
     for (const m of p.markers) list.push({ name: m.text || t("Marker"), group: t("Go to"), keys: clock(m.start), words: "punto segnaposto marker point", // it
        run: () => goToMark(m) });
   }
+  if (p) for (const x of tools) list.push({ name: x.nome, group: t("Tools"), words: `${x.nome.replaceAll("_", " ")} ${x.descrizione}`, run: () => setTimeout(() => set({ dialog: "attrezzi", tool: x.nome })) }); // it
   const mother = projects?.find((x) => x.id === p?.parent?.id);
   if (mother) list.push({ name: t("Back to “{name}”", { name: mother.name }), group: t("Song"), words: "variante main principale indietro variant back", // it
      run: () => goUp(mother) });
@@ -75,8 +77,9 @@ export default function Commands() {
   const ref = useRef<HTMLDialogElement>(null), listRef = useRef<HTMLUListElement>(null);
   const [q, setQ] = useState(""), [i, setI] = useState(0);
   const projects = useStore((s) => s.projects), project = useStore((s) => s.project);
-  useEffect(() => { ref.current?.showModal(); void refreshProjects(); }, []);
-  const all = useMemo(commands, [projects, project]);
+  const [tools, setTools] = useState<Tool[]>([]);
+  useEffect(() => { ref.current?.showModal(); void refreshProjects(); if (get().project) void api.tools().then(setTools, () => {}); }, []);
+  const all = useMemo(() => commands(tools), [projects, project, tools]);
   const found = useMemo(() => {
     const words = plain(q).split(/\s+/).filter(Boolean);
     const hits = all.map((c) => {

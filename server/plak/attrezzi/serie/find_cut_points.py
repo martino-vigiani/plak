@@ -1,8 +1,10 @@
 """Where you can cut without breaking a word or a note."""
 import numpy as np
 
-PARAMETERS = {"near": ("", "the point you want (“bar 9”, “1:23”), empty = the whole song"),
-              "count": (5, "how many points to suggest near it")}
+PARAMETERS = {
+    "near": ("", "point to cut near", "moment"),
+    "count": (5, "how many points to suggest", [1, 20]),
+}
 ALIASES = {"vicino": "near", "quanti": "count"}  # it
 SR = 48_000
 TONALI = ("bass", "other", "piano", "guitar", "keys", "synth", "pad", "strings", "brass", "winds", "lead")
@@ -37,7 +39,7 @@ def run(o, near, count):
     altre = o.tracks(*TONALI) or o.tracks("mix")
     ritmo = o.tracks("drums", "kick", "snare")
     if dur <= 0 or not (voci or altre or ritmo):
-        raise ValueError("There is no audio to search: import a song first")
+        raise ValueError(o.say("There is no audio to search: import a song first"))
     v, n, b = (_potenze(o, x) for x in (voci, altre, ritmo))
     rv, rn = _rif(v), _rif(n)
     parole = [w for riga in o.lyrics() for w in riga["words"]]
@@ -59,36 +61,36 @@ def run(o, near, count):
         dentro, canta = sporco(t)
         perche, voto = [], 0.0
         if dentro:
-            voto, perche = voto + 2, [f"in the middle of “{dentro}”"]
+            voto, perche = voto + 2, [o.say("in the middle of “{word}”", word=dentro)]
         if canta > 0.3:
-            voto, perche = voto + canta, perche or ["the voice is holding"]
+            voto, perche = voto + canta, perche or [o.say("the voice is holding")]
         prima, dopo = _db(n, t - 0.09, t - 0.02), _db(n, t + 0.01, t + 0.08)
         if rn and min(prima, dopo) > rn - 10 and dopo - prima < 2.5:
-            voto, perche = voto + 0.6, perche + ["a held note runs across"]
+            voto, perche = voto + 0.6, perche + [o.say("a held note runs across")]
         if _db(b, t, t + 0.05 + battito - t) - _db(b, t - 0.07, t - 0.02) > 6:
             voto -= 0.25
         etichetta = o.bar(battito)
         inizio = "." not in etichetta and abs(battito - o.seconds(f"bar {etichetta}")) < 0.1
         voti.append((voto, inizio, float(t), etichetta, ", ".join(perche)))
     if not voti:
-        raise ValueError("There are no beats near that point: give a point inside the song")
-    dove = lambda x: f"bar {x[3]} (at {x[2]:.2f} s)"
+        raise ValueError(o.say("There are no beats near that point: give a point inside the song"))
+    dove = lambda x: o.say("bar {bar} (at {time:.2f} s)", bar=x[3], time=x[2])
     if punto is not None:
         buoni = sorted((x for x in voti if x[0] < 0.7), key=lambda x: (abs(x[2] - punto) - 0.3 * x[1], x[0]))[: max(1, count)]
         if buoni:
-            testo = f"Clean cuts near {o.bar(punto)}: {', '.join(map(dove, buoni))}."
+            testo = o.say("Clean cuts near {bar}: {list}.", bar=o.bar(punto), list=", ".join(map(dove, buoni)))
         else:
             meno = sorted(voti, key=lambda x: (round(x[0], 1), abs(x[2] - punto)))[: max(1, count)]
-            testo = (f"No cut is clean near {o.bar(punto)}. The least bad: "
-                     + "; ".join(f"{dove(x)}, {x[4]}" for x in meno) + ". Better to cut only the instruments and leave the vocals whole.")
+            testo = o.say("No cut is clean near {bar}. The least bad: {list}. Better to cut only the instruments and leave the vocals whole.",
+                          bar=o.bar(punto), list="; ".join(f"{dove(x)}, {x[4]}" for x in meno))
         male = sorted((x for x in voti if x[0] >= 0.7), key=lambda x: abs(x[2] - punto))[:4]
-        return testo + (f"\nAvoid: {'; '.join(f'{x[3]} {x[4]}' for x in male)}." if male and buoni else "")
+        return testo + ("\n" + o.say("Avoid: {list}.", list="; ".join(f"{x[3]} {x[4]}" for x in male)) if male and buoni else "")
     inizi = [x for x in voti if x[1]]
     puliti = [x for x in inizi if x[0] < 0.7]
-    elenco = ", ".join(f"{x[3]} ({x[2]:.2f} s)" for x in puliti[:40]) or "none"
-    testo = f"Bar starts that cut clean, with the exact time: {elenco}."
+    elenco = ", ".join(f"{x[3]} ({x[2]:.2f} s)" for x in puliti[:40]) or o.say("none##cuts")
+    testo = o.say("Bar starts that cut clean, with the exact time: {list}.", list=elenco)
     sporchi = sorted((x for x in inizi if x[0] >= 0.7), key=lambda x: -x[0])[:6]
-    return testo + (f"\nThe worst: {'; '.join(f'{x[3]} {x[4]}' for x in sporchi)}." if sporchi else "")
+    return testo + ("\n" + o.say("The worst: {list}.", list="; ".join(f"{x[3]} {x[4]}" for x in sporchi)) if sporchi else "")
 
 
 def test(o):

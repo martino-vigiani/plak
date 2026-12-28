@@ -4,14 +4,14 @@ import numpy as np
 from plak.core import lang
 
 PARAMETERS = {
-    "start": ("bar 5", "where they begin"),
-    "end": ("bar 7", "where they end: from there everything is back"),
-    "keep": ("vocals", "what you always hear: one or more tracks, comma separated"),
-    "only": ("", "only these tracks are chopped (the “gate” on an organ); empty = everything except `keep`"),
-    "step": ("1/8", "how long each chop lasts: 1/4, 1/8, 1/16, 1/32, 1/8t"),
-    "pattern": ("x.", "repeats: x = on, . = off (“x..x..x.”)"),
-    "tighten": (False, "speeds up: second half at half the step, last quarter halved again"),
-    "rise": (0.0, "how many dB quieter it starts, to reach the usual volume"),
+    "start": ("bar 5", "start", "moment"),
+    "end": ("bar 7", "end: from there everything is back", "moment"),
+    "keep": ("vocals", "what you always hear", "tracks"),
+    "only": ("", "chop only these tracks (none = everything else)", "tracks"),
+    "step": ("1/8", "length of each chop", ["1/4", "1/8", "1/16", "1/32", "1/4t", "1/8t", "1/16t"]),
+    "pattern": ("x.", "pattern, x = on and . = off (“x..x..x.”)"),
+    "tighten": (False, "speed up towards the end"),
+    "rise": (0.0, "how many dB quieter it starts, to reach the usual volume", [0, 60]),
 }
 ALIASES = {"da": "start", "a": "end", "resta": "keep", "cosa": "only", "passo": "step", "schema": "pattern", "stringe": "tighten", "cresce": "rise"}  # it
 ZITTO, SCATTO = -100.0, 0.006
@@ -21,21 +21,21 @@ def run(o, start, end, keep, only, step, pattern, tighten, rise):
     inizio, fine = o.seconds(start), min(o.seconds(end), o.project["duration"])
     segni = [s for s in str(pattern).lower() if s in "x."]
     if not segni or "." not in segni:
-        raise ValueError("`pattern` is written with x and dots, for example “x.”: the dot is where it cuts out")
+        raise ValueError(o.say("`pattern` is written with x and dots, for example “x.”: the dot is where it cuts out"))
     try:
         sotto = str(step).lower()
         quanto = 4 / int(sotto.rstrip("t").split("/")[1]) * (2 / 3 if sotto.endswith("t") else 1)
     except (IndexError, ValueError, ZeroDivisionError):
-        raise ValueError(f"`step` {step!r} isn’t understood: 1/4, 1/8, 1/16 or 1/8t") from None
+        raise ValueError(o.say("`step` {step!r} isn’t understood: 1/4, 1/8, 1/16 or 1/8t", step=step)) from None
     griglia = o.beats()
     if len(griglia) < 2 or fine <= inizio:
-        raise ValueError("There is nothing to chop in that span")
+        raise ValueError(o.say("There is nothing to chop in that span"))
     n = np.arange(len(griglia), dtype=float)
     lungo = float(np.median(np.diff(griglia)))
     griglia, n = np.append(griglia, griglia[-1] + lungo * np.arange(1, 9)), np.append(n, n[-1] + np.arange(1, 9))
     primo, ultimo = np.interp([inizio, fine], griglia, n)
     if ultimo - primo < quanto * 2:
-        raise ValueError("The span is too short for these chops: it needs at least two steps")
+        raise ValueError(o.say("The span is too short for these chops: it needs at least two steps"))
     tagli, qui = [], primo
     while qui < ultimo - 1e-6:
         fatto = (qui - primo) / (ultimo - primo)
@@ -48,7 +48,7 @@ def run(o, start, end, keep, only, step, pattern, tighten, rise):
     fermi = set() if scelte else quali(keep)
     altre = [t for t in o.tracks() if (t["id"] in scelte if scelte else t["id"] not in fermi)]
     if not altre:
-        raise ValueError("There is nothing else to cut")
+        raise ValueError(o.say("There is nothing else to cut"))
     ops = []
     for t in altre:
         curva = t["automation"].get("gainDb") or [{"time": 0.0, "value": t["gainDb"]}]
@@ -59,7 +59,10 @@ def run(o, start, end, keep, only, step, pattern, tighten, rise):
                 punti.append((float(x), com_era(x) - rise * (fine - x) / (fine - inizio) if si else ZITTO))
         ops.append(o.curve(t["id"], punti))
     o.apply(ops, lang.t("Rhythmic chops from bar {first} to {last}", first=o.bar(inizio), last=o.bar(fine)))
-    return f"{acceso.count(False)} chops from bar {o.bar(inizio)} to {o.bar(fine)}, step {step}{', tightening' if tighten else ''}: {'chopped' if scelte else 'kept'} {', '.join(t['name'] for t in o.tracks() if t['id'] in (scelte or fermi))}."
+    dati = {"n": acceso.count(False), "first": o.bar(inizio), "last": o.bar(fine), "step": f"{step}{o.say(', tightening') if tighten else ''}",
+            "tracks": ", ".join(t["name"] for t in o.tracks() if t["id"] in (scelte or fermi))}
+    return (o.say("{n} chops from bar {first} to {last}, step {step}: chopped {tracks}.", **dati) if scelte
+            else o.say("{n} chops from bar {first} to {last}, step {step}: kept {tracks}.", **dati))
 
 
 def test(o):

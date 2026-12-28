@@ -7,24 +7,26 @@ from scipy.signal import butter, sosfilt
 
 from plak.core import lang
 
-PARAMETERS = {"at": ("", "a moment in the line (“bar 9”, “1:23”): the echo goes on its last word"),
-              "word": ("", "instead or in addition: the exact word"),
-              "every": ("1/4", "distance between echoes: 1/4, 1/8, 3/16, 1/2"),
-              "repeats": (4, "how many echoes, 1 to 12"),
-              "feedback": (0.6, "how much is left at each repeat, 0.2 to 0.9"),
-              "track": ("vocals", "the sung track")}
+PARAMETERS = {
+    "at": ("", "moment in the line: the echo goes on its last word", "moment"),
+    "word": ("", "exact word, instead of the last one"),
+    "every": ("1/4", "distance between echoes", ["1/2", "1/4", "3/16", "1/8", "1/16"]),
+    "repeats": (4, "how many echoes", [1, 12]),
+    "feedback": (0.6, "how much is left at each repeat", [0.2, 0.9]),
+    "track": ("vocals", "sung track", "track"),
+}
 ALIASES = {"punto": "at", "parola": "word", "ogni": "every", "ripetizioni": "repeats", "forza": "feedback", "traccia": "track"}  # it
 SR = 48_000
 
 
-def _scegli(versi, parola, punto):
+def _scegli(o, versi, parola, punto):
     """(inizio, fine, testo) della parola, dai versi noti."""
     piano = lambda s: re.sub(r"\W+", "", s.lower())
     if parola:
         trovate = [(k == len(v["words"]) - 1, -abs(w["start"] - (punto or 0.0)), w) for v in versi for k, w in enumerate(v["words"])
                    if SequenceMatcher(None, piano(parola), piano(w["text"])).ratio() >= 0.75]
         if not trovate:
-            raise ValueError(f"The word “{parola[:30]}” isn’t among the known ones: check it with `read_lyrics`")
+            raise ValueError(o.say("The word “{word}” isn’t among the known ones: check it with `read_lyrics`", word=parola[:30]))
         w = max(trovate, key=lambda x: (x[1], x[0]) if punto is not None else (x[0], x[1]))[2]
     else:
         primi = [v for v in versi if v["start"] <= punto + 0.3]
@@ -38,28 +40,28 @@ def run(o, at, word, every, repeats, feedback, track):
     dur = o.project["duration"]
     quando = o.seconds(at) if at else None
     if quando is None and not word:
-        raise ValueError("Point to the line with `at` (for example “bar 9”) or give the `word`")
+        raise ValueError(o.say("Point to the line with `at` (for example “bar 9”) or give the `word`"))
     if quando is not None and quando > dur + 0.01:
-        raise ValueError(f"The point is past the end of the song ({dur:.1f} s)")
+        raise ValueError(o.say("The point is past the end of the song ({length:.1f} s)", length=dur))
     try:
         num, den = (int(v) for v in str(every).split("/"))
         passo = 60 / o.project["bpm"] * 4 * num / den
         assert passo > 0.02
     except (ValueError, ZeroDivisionError, AssertionError):
-        raise ValueError("`every` is written as a note fraction: 1/4, 1/8, 3/16, 1/2") from None
+        raise ValueError(o.say("`every` is written as a note fraction: 1/4, 1/8, 3/16, 1/2")) from None
     versi = o.lyrics(t["id"])
     if versi:
-        s, e, detta = _scegli(versi, word, quando)
+        s, e, detta = _scegli(o, versi, word, quando)
     else:
         if quando is None:
-            raise ValueError("The words of this track are unknown: set `at` at the end of the word")
+            raise ValueError(o.say("The words of this track are unknown: set `at` at the end of the word"))
         da = max(0.0, quando - 2.0)
         x = o.audio(t["id"], da, min(dur, quando + 0.2), dry=True)
         m = len(x) // 480
         forti = np.abs(x[: m * 480]).reshape(m, -1).max(1) if m else np.zeros(1)
         vivi = np.flatnonzero(forti > max(0.01, forti.max() * 0.1))
         if not vivi.size:
-            raise ValueError("The track is silent before that point: put `at` right after the word")
+            raise ValueError(o.say("The track is silent before that point: put `at` right after the word"))
         e = da + (vivi[-1] + 1) * 0.01
         buchi = np.flatnonzero(np.diff(vivi) > 8)
         s = max(e - 0.6, da + vivi[buchi[-1] + 1 if buchi.size else 0] * 0.01)
@@ -67,7 +69,7 @@ def run(o, at, word, every, repeats, feedback, track):
     s, e = max(0.0, s - 0.02), min(dur, e + 0.06)
     x = np.array(o.audio(t["id"], s, e, dry=True), np.float64) if e - s > 0.03 else np.zeros((0, 2))
     if np.abs(x).max(initial=0) < 1e-3:
-        raise ValueError("The vocals are silent there: pick another point")
+        raise ValueError(o.say("The vocals are silent there: pick another point"))
     fi, fo = int(0.01 * SR), min(int(0.06 * SR), len(x) // 2)
     x[:fi] *= np.linspace(0, 1, fi)[:, None]
     x[len(x) - fo:] *= np.linspace(1, 0, fo)[:, None]
@@ -90,9 +92,9 @@ def run(o, at, word, every, repeats, feedback, track):
     fine = inizio + len(out) / SR
     dopo = o.audio(t["id"], e, min(dur, fine)) if min(dur, fine) - e > 0.05 else np.zeros((0, 2))
     coperto = float(np.mean(np.abs(dopo[: len(dopo) // 960 * 960]).reshape(-1, 1920).max(1) > 0.03)) if len(dopo) >= 960 else 0.0
-    nota = " The vocals come back in there: if they clash, use fewer repeats or less feedback." if coperto > 0.4 else " The vocals leave room there."
-    return (f"Echo on “{detta}” (bar {o.bar(s)}, {s:.2f} s): {quante} repeats every {passo:.2f} s, "
-            f"up to bar {o.bar(fine)}, on the track “{nome}”.{nota}")
+    nota = o.say("The vocals come back in there: if they clash, use fewer repeats or less feedback.") if coperto > 0.4 else o.say("The vocals leave room there.")
+    return o.say("Echo on “{word}” (bar {bar}, {start:.2f} s): {n} repeats every {step:.2f} s, up to bar {last}, on the track “{new}”.",
+                 word=detta, bar=o.bar(s), start=s, n=quante, step=passo, last=o.bar(fine), new=nome) + " " + nota
 
 
 def test(o):

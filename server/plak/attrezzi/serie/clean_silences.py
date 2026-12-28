@@ -3,9 +3,11 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"track": ("vocals", "the track to clean"),
-              "pause": (0.4, "seconds: pauses shorter than this stay as they are"),
-              "margin": (0.12, "seconds left untouched before and after the singing")}
+PARAMETERS = {
+    "track": ("vocals", "track to clean", "track"),
+    "pause": (0.4, "shortest pause to clean, in seconds", [0.1, 3]),
+    "margin": (0.12, "seconds left untouched around the singing", [0, 1]),
+}
 ALIASES = {"traccia": "track", "pausa": "pause", "margine": "margin"}  # it
 SR = 48_000
 
@@ -32,7 +34,7 @@ def run(o, track, pause, margin):
     potenza = np.concatenate(pezzi or [np.zeros(1)])
     db = 10 * np.log10(potenza + 1e-12)
     if not (db > -55).any():
-        raise ValueError(f"“{t['name']}” is silent: there is nothing to clean")
+        raise ValueError(o.say("“{name}” is silent: there is nothing to clean", name=t["name"]))
     riferimento = float(np.percentile(db[db > -55], 95))
     canto = db > max(riferimento - 30, -55)
     for w in (w for v in o.lyrics(t["id"]) for w in v["words"]):   # le parole note non si toccano mai
@@ -51,16 +53,16 @@ def run(o, track, pause, margin):
         if b - a > 0.08:
             zone.append((float(a), float(b), -200.0))
     if not zone:
-        return f"“{t['name']}” has no pauses of at least {pausa:g} s: nothing to clean"
+        return o.say("“{name}” has no pauses of at least {pause:g} s: nothing to clean", name=t["name"], pause=pausa)
     dentro = np.concatenate([potenza[int(a * 100): int(b * 100)] for a, b, _ in zone])
     prima = 10 * np.log10(dentro.mean() + 1e-12) if dentro.size else -120.0
     if prima < -90:
-        return f"The {len(zone)} pauses on “{t['name']}” are already silent"
+        return o.say("The {n} pauses on “{name}” are already silent", n=len(zone), name=t["name"])
     punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.05, 0.015)
     o.apply([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], lang.t("Cleaned pauses on “{name}”", name=t["name"]))
     totale = sum(b - a for a, b, _ in zone)
-    return (f"Silenced {len(zone)} pauses on “{t['name']}” ({totale:.1f} s in all, the noise there was at {prima:.0f} dB). "
-            f"The first at bar {o.bar(zone[0][0])}, the last at bar {o.bar(zone[-1][0])}.")
+    return o.say("Silenced {n} pauses on “{name}” ({long:.1f} s in all, the noise there was at {noise:.0f} dB). The first at bar {first}, the last at bar {last}.",
+                 n=len(zone), name=t["name"], long=totale, noise=prima, first=o.bar(zone[0][0]), last=o.bar(zone[-1][0]))
 
 
 def test(o):

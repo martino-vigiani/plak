@@ -1,9 +1,11 @@
 """The N-bar loop that repeats best, with how well its two edges match."""
 import numpy as np
 
-PARAMETERS = {"bars": (4, "loop length"),
-              "start": ("", "search only from here (“bar 9”, “chorus”), empty = the whole song"),
-              "end": ("", "search up to here, empty = to the end")}
+PARAMETERS = {
+    "bars": (4, "loop length, in bars", [1, 64]),
+    "start": ("", "start", "moment"),
+    "end": ("", "end", "moment"),
+}
 ALIASES = {"battute": "bars", "da": "start", "a": "end"}  # it
 SR = 48_000
 
@@ -45,16 +47,16 @@ def _simili(a, b, pavimento):
 def run(o, bars, start, end):
     dur, n = o.project["duration"], int(bars)
     if n < 1:
-        raise ValueError("A loop must last at least one bar")
+        raise ValueError(o.say("A loop must last at least one bar"))
     if dur <= 0:
-        raise ValueError("The project is empty: import a song first")
+        raise ValueError(o.say("The project is empty: import a song first"))
     d = _battute(o)
     intere = int(np.sum(d[1:] <= dur + 0.05))
     primo = o.seconds(start) if start else 0.0
     ultimo = o.seconds(end) if end else dur
     inizi = [i for i in range(intere - n + 1) if d[i] >= primo - 0.1 and d[i + n] <= ultimo + 0.1]
     if not inizi:
-        raise ValueError(f"{n} whole bars don’t fit there: widen `start`/`end` or shorten the loop")
+        raise ValueError(o.say("{n} whole bars don’t fit there: widen `start`/`end` or shorten the loop", n=n))
     x = _mix(o)
     impronte = [_impronta(x, d[i], d[i + 1]) for i in range(intere)]
     parole = [w for riga in o.lyrics() for w in riga["words"]]
@@ -78,7 +80,7 @@ def run(o, bars, start, end):
         voto = 0.5 * bordi + 0.5 * (bordi if ripete is None else ripete) - 0.08 * rotte
         voti.append((voto, -i, i, bordi, ripete, rotte))
     if not voti:
-        raise ValueError("That span is almost silent: pick another one")
+        raise ValueError(o.say("That span is almost silent: pick another one"))
     scelti = []
     for v in sorted(voti, reverse=True):
         if all(abs(v[2] - w[2]) >= n for w in scelti):
@@ -87,10 +89,10 @@ def run(o, bars, start, end):
             break
     righe = []
     for _, _, i, bordi, ripete, rotte in scelti:
-        nota = f", it repeats {ripete:.0%} alike" if ripete is not None else ""
-        nota += ", careful: an edge falls on a word" if rotte else ""
-        righe.append(f"bars {i + 1}–{i + n} (from {d[i]:.2f} to {d[i + n]:.2f} s): edges {bordi:.0%} alike{nota}")
-    return f"{n}-bar loops, best first.\n" + "\n".join(righe)
+        nota = o.say(", it repeats {alike:.0%} alike", alike=ripete) if ripete is not None else ""
+        nota += o.say(", careful: an edge falls on a word") if rotte else ""
+        righe.append(o.say("bars {a}–{b} (from {start:.2f} to {end:.2f} s): edges {alike:.0%} alike", a=i + 1, b=i + n, start=d[i], end=d[i + n], alike=bordi) + nota)
+    return o.say("{n}-bar loops, best first.", n=n) + "\n" + "\n".join(righe)
 
 
 def test(o):

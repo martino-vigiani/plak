@@ -7,11 +7,13 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"phrase": ("", "the words of the phrase, even from memory; empty if you use `start` and `end`"),
-              "start": ("", "start (or, with `phrase`, where to look near)"),
-              "end": ("", "end"),
-              "track": ("vocals", "the track to take it from"),
-              "remove": (True, "true = the phrase goes silent on the original; false = it stays and a copy is made")}
+PARAMETERS = {
+    "phrase": ("", "words of the phrase, even from memory (or leave them out and give the stretch)"),
+    "start": ("", "start (with `phrase`: where to look near)", "moment"),
+    "end": ("", "end", "moment"),
+    "track": ("vocals", "track to take it from", "track"),
+    "remove": (True, "silence it on the original track"),
+}
 ALIASES = {"frase": "phrase", "da": "start", "a": "end", "traccia": "track", "togli": "remove"}  # it
 SR = 48_000
 
@@ -21,7 +23,7 @@ def _piano(testo):
     return re.sub(r"[^a-z0-9 ]+", " ", t).split()
 
 
-def _trova(parole, frase, vicino):
+def _trova(o, parole, frase, vicino):
     """Il tratto di parole che somiglia di più alla frase."""
     voluta = _piano(frase)
     voti = []
@@ -31,7 +33,7 @@ def _trova(parole, frase, vicino):
             voto = SequenceMatcher(None, " ".join(voluta), detto, autojunk=False).ratio()
             voti.append((round(voto, 2), -abs(parole[i]["start"] - vicino), -i, i, n))
     if not voti or max(voti)[0] < 0.6:
-        raise ValueError(f"“{frase[:40]}” isn’t among the words: check with `read_lyrics` or use `start` and `end`")
+        raise ValueError(o.say("“{phrase}” isn’t among the words: check with `read_lyrics` or use `start` and `end`", phrase=frase[:40]))
     _, _, _, i, n = max(voti)
     return i, i + n - 1
 
@@ -51,8 +53,8 @@ def run(o, phrase, start, end, track, remove):
     if phrase:
         parole = [w for v in o.lyrics(t["id"]) for w in v["words"]]
         if not parole:
-            raise ValueError("The words of this track are unknown: use `read_lyrics`, or pass `start` and `end`")
-        i, k = _trova(parole, phrase, o.seconds(start) if start else 0.0)
+            raise ValueError(o.say("The words of this track are unknown: use `read_lyrics`, or pass `start` and `end`"))
+        i, k = _trova(o, parole, phrase, o.seconds(start) if start else 0.0)
         s, e = parole[i]["start"], parole[k]["end"]
         t0 = max(0.0, s - 0.3)
         x = o.audio(t["id"], t0, min(dur, e + 0.4), dry=True)
@@ -65,12 +67,12 @@ def run(o, phrase, start, end, track, remove):
         s, e = o.seconds(start), min(dur, o.seconds(end))
         nome = f"{o.bar(s)}–{o.bar(e)}"
     else:
-        raise ValueError("Which phrase? Give its words in `phrase`, or `start` and `end`")
+        raise ValueError(o.say("Which phrase? Give its words in `phrase`, or `start` and `end`"))
     if e - s < 0.05 or s >= dur:
-        raise ValueError("The span is empty or outside the song: check `start` and `end`")
+        raise ValueError(o.say("The span is empty or outside the song: check `start` and `end`"))
     x = np.array(o.audio(t["id"], s, e, dry=True))
     if np.abs(x).max(initial=0) < 1e-4:
-        raise ValueError(f"“{t['name']}” is silent in that span: pick other times")
+        raise ValueError(o.say("“{name}” is silent in that span: pick other times", name=t["name"]))
     fi, fo = min(int(0.008 * SR), len(x) // 2), min(int(0.02 * SR), len(x) // 2)
     x[:fi] *= np.linspace(0, 1, fi)[:, None]
     x[len(x) - fo:] *= np.linspace(1, 0, fo)[:, None]
@@ -87,8 +89,9 @@ def run(o, phrase, start, end, track, remove):
         ops.append({"op": "automation.set", "trackId": t["id"], "param": "gainDb",
                     "points": [{"time": v, "value": float(np.clip(w, -100, 24))} for v, w in zip(tt, vecchi + via)]})
     o.apply(ops, lang.t("Isolated the phrase “{words}”", words=nome[:40]))
-    return (f"Phrase “{nome}” (bar {o.bar(s)}, {s:.2f}–{e:.2f} s) on the track “{nuova['name']}”"
-            + (f"; “{t['name']}” is now silent there." if remove else "; the original is still there."))
+    dati = {"phrase": nome, "bar": o.bar(s), "start": s, "end": e, "new": nuova["name"], "name": t["name"]}
+    return (o.say("Phrase “{phrase}” (bar {bar}, {start:.2f}–{end:.2f} s) on the track “{new}”; “{name}” is now silent there.", **dati) if remove
+            else o.say("Phrase “{phrase}” (bar {bar}, {start:.2f}–{end:.2f} s) on the track “{new}”; the original is still there.", **dati))
 
 
 def test(o):

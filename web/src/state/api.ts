@@ -38,7 +38,9 @@ export interface Listening { metrics: { lufs: number | null; truePeakDb: number 
 export interface Ask { id: string; projectId: string; question: string; start: number; end: number; point: number; options: string[]; time: number }
 
 /** Un piccolo programma di Claude: di serie, o fatto su misura e provato. */
-export interface Tool { nome: string; serie: boolean; descrizione: string; prova: { ok: boolean; messaggio: string } | null }
+/** A parameter of a tool: where it starts, what it says of itself, and what it accepts. `label` and `names` are in the user's language. */
+export interface Param { valore: string | number | boolean | null | unknown[]; spiega: string; label?: string; range?: [number, number]; choices?: (string | number)[]; names?: string[]; kind?: "track" | "tracks" | "moment" | "stretch" | "song" }
+export interface Tool { nome: string; serie: boolean; descrizione: string; parametri: Record<string, Param>; prova: { ok: boolean; messaggio: string } | null }
 /** Someone Claude hands a task to. `can`: gives an opinion, or works on a variant of its own (the built-in ones may do other things). */
 export interface Helper { name: string; description: string; instructions: string; can: string; model: "" | "opus" | "sonnet" | "haiku"; builtin: boolean }
 /** Una funzione che a Claude è mancata mentre lavorava. */
@@ -102,6 +104,8 @@ export const api = {
   dropIdea: (id: string) => call<unknown>("DELETE", `/proposte/${id}`),
   jobs: () => call<Job[]>("GET", "/jobs"),
   job: (type: string, projectId: string | null, params: object) => call<Job>("POST", "/jobs", { type, projectId, params }),
+  /** Takes back only these changes: what came after them stays. */
+  retract: (id: string, revisions: number[], label: string) => call<unknown>("POST", `/projects/${id}/retract`, { revisions, label }),
   cancelJob: (id: string) => call<unknown>("DELETE", `/jobs/${id}`),
   instruments: () => call<InstrumentInfo[]>("GET", "/instruments"),
   upload: async (file: File): Promise<{ path: string }> => {

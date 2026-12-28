@@ -185,11 +185,7 @@ def run_in_worker(spec: RenderSpec, source: Path, low: bool) -> None:
 def render_spec(kind: str, payload: dict[str, Any], asset_id: str, source: str) -> None:
     """Gira nel processo di lavoro: produce l'audio e lo mette in cache."""
     if kind == "midi":
-        from plak.instruments.render import render_notes
-
-        notes = [Note(pitch=p, start=s, duration=d, velocity=v) for p, s, d, v in payload["notes"]]
-        end = max(n.start + n.duration for n in notes)
-        audio = render_notes(payload["instrument"], notes, end, payload["params"] or None)
+        audio = play(payload["instrument"], payload["notes"], payload["params"])
     else:
         from plak.instruments.stretch import process
 
@@ -199,6 +195,14 @@ def render_spec(kind: str, payload: dict[str, Any], asset_id: str, source: str) 
         )
         audio = _exact(assets.as_stereo(audio), round(len(original) * payload["ratio"]))
     assets.write_asset(renders_dir(), asset_id, audio)
+
+
+def play(instrument: str, notes: list[list[float]], params: dict[str, Any] | None = None) -> np.ndarray:
+    """`notes`: [[pitch, start, duration, velocity]]. The sound, with the tail after the last note."""
+    from plak.instruments.render import render_notes
+
+    written = [Note(pitch=p, start=s, duration=d, velocity=v) for p, s, d, v in notes]
+    return render_notes(instrument, written, max(n.start + n.duration for n in written), params or None)
 
 
 def _exact(audio: np.ndarray, frames: int) -> np.ndarray:

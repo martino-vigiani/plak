@@ -2,7 +2,9 @@
 import numpy as np
 from scipy.signal import butter, sosfilt
 
-PARAMETERS = {"minimum": (1.0, "beats: shorter overlaps are not reported")}
+PARAMETERS = {
+    "minimum": (1.0, "shortest overlap to report, in beats", [0.25, 16]),
+}
 ALIASES = {"minimo": "minimum"}  # it
 SR = 48_000
 NOMI = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
@@ -30,7 +32,7 @@ def _nota(x):
 def run(o, minimum):
     quali = [t for t in o.tracks() if t["role"] not in ("mix", "drums", "kick", "snare", "toms", "hihat", "cymbals", "vocals")]
     if len(quali) < 2:
-        return "At most one track can act as bass: no doubling possible."
+        return o.say("At most one track can act as bass: no doubling possible.")
     basse = {t["id"]: _basse(o, t["id"]) for t in quali}
     n = min(len(x) for x in basse.values()) // 100
     livelli = {i: 10 * np.log10((x[: n * 100].reshape(n, 100) ** 2).mean(1) + 1e-12) for i, x in basse.items()}
@@ -53,14 +55,14 @@ def run(o, minimum):
                     note = [_nota(basse[t["id"]][a * 100: min(b * 100, a * 100 + 4000)]) for t in (u, v)]
                     trovati.append((a * 0.1, b * 0.1, u["name"], v["name"], note))
     if not trovati:
-        return "No stretch with two basses at once."
+        return o.say("No stretch with two basses at once.")
     trovati.sort()
     totale = sum(b - a for a, b, *_ in trovati)
-    righe = [f"bars {o.bar(a)}→{o.bar(b)}: {u} and {v}" + (f", different notes ({NOMI[x]} against {NOMI[y]})" if x != y else ", same note")
-             for a, b, u, v, (x, y) in trovati[:10]]
-    return (f"{len(trovati)} stretches with two basses at once ({totale:.0f} s in all):\n" + "\n".join(righe)
-            + ("\n…and more." if len(trovati) > 10 else "")
-            + "\nFix: a 150 Hz high-pass filter on one of the two tracks, or mute it in those stretches.")
+    righe = [o.say("bars {a}→{b}: {first} and {second}, different notes ({x} against {y})", a=o.bar(a), b=o.bar(b), first=u, second=v, x=NOMI[x], y=NOMI[y]) if x != y
+             else o.say("bars {a}→{b}: {first} and {second}, same note", a=o.bar(a), b=o.bar(b), first=u, second=v) for a, b, u, v, (x, y) in trovati[:10]]
+    return "\n".join([o.say("{n} stretches with two basses at once ({long:.0f} s in all):", n=len(trovati), long=totale), *righe,
+                      *([o.say("…and more.")] if len(trovati) > 10 else []),
+                      o.say("Fix: a 150 Hz high-pass filter on one of the two tracks, or mute it in those stretches.")])
 
 
 def test(o):

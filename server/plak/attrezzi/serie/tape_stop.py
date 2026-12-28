@@ -3,9 +3,11 @@ import numpy as np
 
 from plak.core import lang
 
-PARAMETERS = {"at": ("", "where the record is stopped and the song restarts: “bar 9”"),
-              "beats": (2.0, "how long the slowdown lasts, in beats (1 = one quarter note)"),
-              "tracks": ("all", "“all” or a single one: “drums”, “vocals”")}
+PARAMETERS = {
+    "at": ("", "where the song restarts", "moment"),
+    "beats": (2.0, "length of the slowdown, in beats", [0.25, 16]),
+    "tracks": ("all", "track", "track"),
+}
 ALIASES = {"punto": "at", "movimenti": "beats", "tracce": "tracks"}  # it
 SR = 48_000
 
@@ -52,7 +54,7 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
         ops.append({"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "clips": [
             {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.new_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
     if not toccate:
-        raise ValueError("Nothing plays there: pick another point or another track")
+        raise ValueError(o.say("Nothing plays there: pick another point or another track"))
     o.apply(ops, lang.t("{name} at bar {bar}", name=nome, bar=o.bar(a)))
     return toccate
 
@@ -70,20 +72,20 @@ def _frena(x):
 
 def run(o, at, beats, tracks):
     if not at:
-        raise ValueError("Give `at`: where the tape is stopped, for example “bar 9”")
+        raise ValueError(o.say("Give `at`: where the tape is stopped, for example “bar 9”"))
     a = o.seconds(at)
     dur = o.project["duration"]
     lungo = max(0.25, min(16.0, float(beats))) * 60 / o.project["bpm"]
     if a > dur + 0.01:
-        raise ValueError(f"The point is past the end of the song ({dur:.1f} s)")
+        raise ValueError(o.say("The point is past the end of the song ({length:.1f} s)", length=dur))
     a = min(a, dur)
     da = a - lungo
     if da < 0:
-        raise ValueError("The point is too close to the start: use fewer `beats` or a later point")
+        raise ValueError(o.say("The point is too close to the start: use fewer `beats` or a later point"))
     quali = o.tracks() if tracks in ("", "all", "tutte") else [o.track(tracks)]  # it
     toccate = _sostituisci(o, quali, da, a, _frena, lang.t("Tape stop"))
-    return (f"Tape stop from bar {o.bar(da)} to {o.bar(a)} ({da:.2f}–{a:.2f} s) on {', '.join(toccate)}. "
-            "At that point the song restarts at once.")
+    return o.say("Tape stop from bar {first} to {last} ({start:.2f}–{end:.2f} s) on {tracks}. At that point the song restarts at once.",
+                 first=o.bar(da), last=o.bar(a), start=da, end=a, tracks=", ".join(toccate))
 
 
 def test(o):

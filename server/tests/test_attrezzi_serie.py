@@ -40,8 +40,10 @@ def test_forma(nome):
     riga = modulo.__doc__.strip().splitlines()[0]
     assert 10 < len(riga) <= 90, riga
     for chiave, voce in modulo.PARAMETERS.items():
-        assert chiave.isidentifier() and isinstance(voce, tuple) and len(voce) == 2, chiave
+        assert chiave.isidentifier() and isinstance(voce, tuple) and len(voce) in (2, 3), chiave
         assert isinstance(voce[0], (str, int, float, bool)) and isinstance(voce[1], str) and voce[1], chiave
+    scheda = scaffale.leggi(nome)["parametri"]
+    scaffale.valori(scheda, {k: v["valore"] for k, v in scheda.items()})      # the starting values are inside their own limits
     assert list(inspect.signature(modulo.run).parameters) == ["o", *modulo.PARAMETERS]
     assert set(getattr(modulo, "ALIASES", {}).values()) <= set(modulo.PARAMETERS)      # i nomi di prima portano a uno che c'è
     testo = (SERIE / f"{nome}.py").read_text()
@@ -75,7 +77,7 @@ def test_brano_finto(nome, banco):
 
 def _valori(modulo, banco):
     """I valori iniziali; dove un attrezzo vuole per forza un punto o un testo, uno plausibile."""
-    valori = {k: v for k, (v, _) in modulo.PARAMETERS.items()}
+    valori = {k: v for k, (v, *_) in modulo.PARAMETERS.items()}
     for chiave, finto in (("at", "bar 3"), ("duration", "10"), ("other", "Prova")):
         if valori.get(chiave) == "":
             valori[chiave] = finto

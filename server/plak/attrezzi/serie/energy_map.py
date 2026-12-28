@@ -1,8 +1,10 @@
 """Energy bar by bar: the song’s full parts, gaps, builds and drops."""
 import numpy as np
 
-PARAMETERS = {"start": ("", "start (“bar 9”, “1:23”, “chorus”), empty = from the beginning"),
-              "end": ("", "end, empty = to the end")}
+PARAMETERS = {
+    "start": ("", "start", "moment"),
+    "end": ("", "end", "moment"),
+}
 ALIASES = {"da": "start", "a": "end"}  # it
 SR = 48_000
 
@@ -33,13 +35,13 @@ def _potenze(o, tid, d):
 def run(o, start, end):
     dur = o.project["duration"]
     if dur <= 0:
-        raise ValueError("The project is empty: import a song or add a track first")
+        raise ValueError(o.say("The project is empty: import a song or add a track first"))
     d = _battute(o)
     primo = o.seconds(start) if start else 0.0
     ultimo = o.seconds(end) if end else dur
     quali = [i for i in range(len(d) - 1) if d[i] < min(ultimo, dur) - 0.05 and d[i + 1] > primo + 0.05]
     if not quali:
-        raise ValueError("There are no bars between `start` and `end`: check the two points")
+        raise ValueError(o.say("There are no bars between `start` and `end`: check the two points"))
     db = 10 * np.log10(_potenze(o, None, d) + 1e-10)
     ritmo = [t["id"] for t in o.tracks("drums", "kick", "snare", "toms", "hihat", "cymbals")]
     batteria = sum((_potenze(o, t, d) for t in ritmo), np.zeros(len(d) - 1))
@@ -70,10 +72,11 @@ def run(o, start, end):
             salite.append(f"{i - 1}–{i + 1}")
     scala = np.clip((db - (mezzo - 14)) / 17 * 7, 0, 7).round().astype(int)
     barre = "".join("▁▂▃▄▅▆▇█"[scala[i]] + (" " if (n + 1) % 8 == 0 else "") for n, i in enumerate(quali)).strip()
-    tratti = [f"{x + 1}{f'–{y + 1}' if y > x else ''} {nome} ({np.median(db[x:y + 1]):.0f} dB)" for nome, x, y in gruppi]
-    testo = (f"Bars {quali[0] + 1}–{quali[-1] + 1}, one mark per bar, in groups of 8: {barre}\n"
-             + "; ".join(tratti) + f". Level when full {mezzo:.0f} dB.")
-    for titolo, voci in (("Drops at", [str(i + 1) for i in botti]), ("Builds", salite), ("One-bar gaps", [str(i + 1) for i in cali])):
+    detti = {"empty": o.say("empty##energy"), "no drums": o.say("no drums"), "light": o.say("light##energy"), "full": o.say("full##energy")}
+    tratti = [f"{x + 1}{f'–{y + 1}' if y > x else ''} {detti[nome]} ({np.median(db[x:y + 1]):.0f} dB)" for nome, x, y in gruppi]
+    testo = (o.say("Bars {first}–{last}, one mark per bar, in groups of 8:\n{marks}", first=quali[0] + 1, last=quali[-1] + 1, marks=barre) + "\n"
+             + "; ".join(tratti) + ". " + o.say("Level when full {level:.0f} dB.", level=mezzo))
+    for titolo, voci in ((o.say("Drops at"), [str(i + 1) for i in botti]), (o.say("Builds"), salite), (o.say("One-bar gaps"), [str(i + 1) for i in cali])):
         if voci:
             testo += f" {titolo}: {', '.join(voci[:12])}."
     return testo

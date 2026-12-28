@@ -4,12 +4,13 @@ import { NET } from "../chat/tags.tsx";
 import { plural, t } from "../i18n.ts";
 import { ideaIssue, toolIssue } from "../model/issue.ts";
 import { api, type Idea, type Tool } from "../state/api.ts";
-import { get, oops, toast, useStore, switchWeb } from "../state/store.ts";
+import { get, oops, set, toast, useStore, switchWeb } from "../state/store.ts";
 import { focusChat } from "../ui/focus.ts";
 import { useModal } from "../ui/hooks.ts";
 import { useFlow } from "../ui/motion.ts";
-import { cx, Icon, IconButton, Seg } from "../ui/ui.tsx";
+import { cx, Icon, IconButton, Seg, Unfold } from "../ui/ui.tsx";
 import { Helpers } from "./Helpers.tsx";
+import { ToolForm } from "./ToolForm.tsx";
 
 
 /** Gli attrezzi che Claude si costruisce, e le funzioni che propone di aggiungere davvero. */
@@ -50,24 +51,29 @@ export default function Tools({ open: first }: { open: "tools" | "helpers" | "id
       </Seg>
       <div className="tbody" key={tab} aria-busy={!tools && !error}>
         {error && <p className="note" role="alert">{error}</p>}
-        {tab === "tools" ? tools && <Shelf tools={tools} gone={gone} ask={ask} drop={drop} keep={keep} />
+        {tab === "tools" ? tools && <Shelf tools={tools} gone={gone} ask={ask} drop={drop} keep={keep} leave={() => ref.current?.close()} />
           : tab === "helpers" ? <Helpers ask={ask} /> : ideas && <Ideas ideas={ideas} gone={gone} mark={mark} drop={(i) => setGone((g) => [...g, i.id])} keep={(i) => back(i.id)} />}
       </div>
     </dialog>
   );
 }
 
-function Shelf({ tools, gone, ask, drop, keep }: { tools: Tool[]; gone: string[]; ask: (text: string) => void; drop: (t: Tool) => void; keep: (t: Tool) => void }) {
+function Shelf({ tools, gone, ask, drop, keep, leave }: { tools: Tool[]; gone: string[]; ask: (text: string) => void; leave: () => void; drop: (t: Tool) => void; keep: (t: Tool) => void }) {
   const web = useStore((s) => s.web), own = tools.filter((x) => !x.serie), stock = tools.filter((x) => x.serie);
+  // One open at a time. Whoever comes from the search finds the one they picked already open.
+  const [open, setOpen] = useState(() => get().tool), first = useRef(open);
+  useEffect(() => { set({ tool: null }); const row = first.current ? document.getElementById(`tool-${first.current}`) : null; row?.scrollIntoView({ block: "start" }); row?.querySelector<HTMLElement>(".use :is(select, input, button)")?.focus({ preventScroll: true }); }, []);
+  const use = (x: Tool) => { if (get().project) setOpen((o) => (o === x.nome ? null : x.nome)); else ask(""); };
   const row = (x: Tool) => gone.includes(x.nome) ? <Gone key={x.nome} text={t("“{name}” deleted", { name: x.nome })} undo={() => keep(x)} /> : (
-    <li key={x.nome}>
+    <li key={x.nome} id={`tool-${x.nome}`} className={open === x.nome ? "open" : undefined}>
       <div className="what">
         <b>{x.nome}{!x.serie && !x.prova?.ok && <small>{t(x.prova ? "Not working yet" : "Untested")}</small>}</b>
         <p>{x.descrizione || x.prova?.messaggio}</p>
       </div>
       {!x.serie && x.prova?.ok && <IconButton small quiet icon={ExternalLink} label={t("Propose {name} for Plak, on GitHub", { name: x.nome })} onClick={() => void send(x.nome, (code) => toolIssue(x, code))} />}
       {!x.serie && <IconButton small quiet icon={Trash2} label={t("Delete {name}", { name: x.nome })} onClick={() => drop(x)} />}
-      <button type="button" className="btn line" aria-label={t("Use {name}", { name: x.nome })} onClick={() => ask(t("Use the “{name}” tool on this song.", { name: x.nome }))}>{t("Use")}</button>
+      <button type="button" className="btn line" aria-expanded={open === x.nome} aria-label={open === x.nome ? t("Close {name}", { name: x.nome }) : t("Use {name}", { name: x.nome })} onClick={() => use(x)}>{open === x.nome ? t("Close") : t("Use")}</button>
+      <Unfold open={open === x.nome}><ToolForm tool={x} ask={() => ask(t("Use the “{name}” tool on this song.", { name: x.nome }))} leave={leave} /></Unfold>
     </li>
   );
   return (

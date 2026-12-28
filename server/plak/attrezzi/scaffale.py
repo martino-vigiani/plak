@@ -21,6 +21,8 @@ from plak.core.lang import t
 SERIE = Path(__file__).resolve().parent / "serie"
 NOME = re.compile(r"[a-z0-9_-]{2,40}", re.A)               # quelli che si leggono: anche con i trattini di prima
 NUOVO = re.compile(r"(?=.{2,40}$)[a-z][a-z0-9]*(_[a-z0-9]+)*", re.A)
+KINDS = ("track", "tracks", "moment", "stretch", "song")
+SECONDS = (1, 600)
 LUNGO = 60_000
 QUANTI = 200
 _uno = threading.RLock()
@@ -77,7 +79,22 @@ def analizza(codice: str, *, serve_prova: bool = True) -> dict[str, Any]:
         raise PlakError(t("“{function}” must take `o` and then the same names as {table}: it takes {takes}, {table} has {names}",
                           function=corre, table=tabella, takes=", ".join(nomi) or niente, names=", ".join(parametri) or niente))
     alias = _alias(albero, parametri)
-    return {"descrizione": descrizione[:300], "parametri": parametri, **({"alias": alias} if alias else {})}
+    seconds = seconds_of(albero)
+    return {"descrizione": descrizione[:300], "parametri": parametri, **({"alias": alias} if alias else {}), **({"seconds": seconds} if seconds else {})}
+
+
+def seconds_of(code: ast.Module | str) -> int | None:
+    """`SECONDS = 300`: how long this program may take, if it says so."""
+    try:
+        tree = ast.parse(code) if isinstance(code, str) else code
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None         # the sandbox will say what is wrong with it
+    if (written := _costante(tree, "SECONDS")) is None:
+        return None
+    value = written.value if isinstance(written, ast.Constant) else None
+    if type(value) is not int or not SECONDS[0] <= value <= SECONDS[1]:
+        raise PlakError(t("SECONDS must be a whole number from {low} to {high}", low=SECONDS[0], high=SECONDS[1]))
+    return value
 
 
 def _quale(funzioni: dict[str, Any], vecchio: str, nuovo: str) -> str:
@@ -114,14 +131,43 @@ def _parametri(albero: ast.Module) -> tuple[str, dict[str, dict[str, Any]]]:
     try:
         grezzi = ast.literal_eval(valore_di)
         out = {}
-        for nome, (valore, spiega) in grezzi.items():
-            if not (isinstance(nome, str) and nome.isidentifier() and isinstance(spiega, str) and _semplice(valore)):
+        for nome, (valore, spiega, *more) in grezzi.items():
+            if not (isinstance(nome, str) and nome.isidentifier() and isinstance(spiega, str) and _semplice(valore)) or len(more) > 1:
                 raise ValueError
-            out[nome] = {"valore": valore, "spiega": spiega[:200]}  # it
+            out[nome] = {"valore": valore, "spiega": spiega[:200], **(_limits(nome, valore, more[0]) if more else _known(nome, valore))}  # it
         return tabella, out
+    except PlakError:
+        raise
     except Exception:
         esempio = "{" + t('"name": (default, "explanation")') + "}"
         raise PlakError(t("{table} must be written out in full: {example}, with numbers, text, true or false, lists", table=tabella, example=esempio)) from None
+
+
+def _known(name: str, value: Any) -> dict[str, Any]:
+    """Tools written before the third element: a text called “track” is a track, and the form shows it as one."""
+    return {"kind": "track"} if name in ("track", "traccia") and isinstance(value, str) else {}  # it
+
+
+def _limits(name: str, value: Any, limits: Any) -> dict[str, Any]:
+    """The third element of a parameter: `[0, 12]` two numbers from-to, `["1/8", "1/16"]` the only ones that count, or what it is: "track", "tracks" (comma separated), "moment", "stretch" of this song, or another "song"."""
+    numbers = isinstance(limits, list) and bool(limits) and all(type(x) in (int, float) for x in limits)
+    if isinstance(limits, str) and limits in KINDS and isinstance(value, str):
+        return {"kind": limits}
+    if numbers and len(limits) == 2 and type(value) in (int, float) and limits[0] < limits[1]:
+        found = {"range": limits}
+    elif isinstance(limits, list) and len(limits) > 1 and (numbers or all(isinstance(x, str) for x in limits)):
+        found = {"choices": limits}
+    else:
+        raise PlakError(t("The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “tracks”, “moment”, “stretch”, “song” with a text as default", name=name))
+    _within(name, value, found)
+    return found
+
+
+def _within(name: str, value: Any, p: dict[str, Any]) -> None:
+    if (span := p.get("range")) and not (type(value) in (int, float) and span[0] <= value <= span[1]):
+        raise PlakError(t("“{name}” must be between {low:g} and {high:g}, not {value}", name=name, low=span[0], high=span[1], value=str(value)[:60]))
+    if (choices := p.get("choices")) and value not in choices:
+        raise PlakError(t("“{name}” can be {choices}, not {value}", name=name, choices=", ".join(map(str, choices))[:300], value=str(value)[:60]))
 
 
 def _alias(albero: ast.Module, parametri: dict[str, Any]) -> dict[str, str]:
@@ -147,7 +193,10 @@ def valori(parametri: dict[str, dict[str, Any]], dati: Any, alias: dict[str, str
     if strani := set(dati) - set(parametri):
         raise PlakError(t("Unknown params: {unknown}. Available: {names}", unknown=", ".join(map(str, sorted(strani, key=str)))[:200],
                           names=", ".join(parametri) or t("none##params")))
-    return {nome: _come(p["valore"], dati[nome], nome) if nome in dati else p["valore"] for nome, p in parametri.items()}  # it
+    pronti = {nome: _come(p["valore"], dati[nome], nome) if nome in dati else p["valore"] for nome, p in parametri.items()}  # it
+    for nome in dati:
+        _within(nome, pronti[nome], parametri[nome])
+    return pronti
 
 
 def _come(iniziale: Any, v: Any, nome: str) -> Any:
@@ -204,6 +253,10 @@ def leggi(nome: str) -> dict[str, Any]:
         codice = file.read_text()
         a = analizza(codice, serve_prova=False)
         # la riga che si legge in Attrezzi è nella lingua di chi usa Plak; a Claude va quella inglese
+        for p in a["parametri"].values():
+            p["label"] = t(p["spiega"])     # what the form shows; `spiega` stays English, for Claude
+            if any(isinstance(c, str) and c.isalpha() for c in p.get("choices", ())):
+                p["names"] = [t(key) for key in (f"{c}##choice" for c in p["choices"])]
         return {"nome": nome, "serie": True, **a, "descrizione": t(a["descrizione"]), "description_en": a["descrizione"], "prova": None,
                 "prima": False, "aggiornato": 0, "codice": codice}
     casa = cartella() / nome

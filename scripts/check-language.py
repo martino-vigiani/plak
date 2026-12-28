@@ -36,6 +36,17 @@ def docstrings(tree: ast.Module) -> dict[int, bool]:
     return out
 
 
+def labels(tree: ast.Module) -> list[tuple[str, int]]:
+    """What a built-in tool shows in its form: the explanations of its parameters and the choices written in words."""
+    out = []
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "PARAMETERS" and isinstance(n.value, ast.Dict):
+            for v in n.value.values:
+                out.append((v.elts[1].value, v.lineno))
+                out += [(c.value + "##choice", v.lineno) for c in getattr(v.elts[2], "elts", []) if isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.isalpha()] if len(v.elts) > 2 else []
+    return out
+
+
 def main(only: list[str]) -> int:
     problems, used = [], set()
     catalog: dict[str, tuple[str, str]] = {}
@@ -53,9 +64,15 @@ def main(only: list[str]) -> int:
         tree, lines = ast.parse(source), source.splitlines()
         docs, builtin = docstrings(tree), path.parent.name == "serie"
         if builtin and (d := ast.get_docstring(tree)):
-            used.add(d.strip().split("\n\n")[0].replace("\n", " "))
+            used.add(first := d.strip().split("\n\n")[0].replace("\n", " "))
+            if first not in catalog:
+                problems.append((path, 1, f"no Italian version of “{first}”"))
+        for text, line in labels(tree) if builtin else ():
+            used.add(text)
+            if text not in catalog:
+                problems.append((path, line, f"no Italian version of “{text}”"))
         for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and (name := n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else "") in ("t", "mark", "plural"):
+            if isinstance(n, ast.Call) and (name := n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else "") in ("t", "mark", "plural", *(("say",) if builtin else ())):
                 for arg in n.args[1:3] if name == "plural" else n.args[:1]:
                     if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                         used.add(arg.value)

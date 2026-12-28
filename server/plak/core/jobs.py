@@ -12,6 +12,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait as wait_for
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
@@ -88,6 +89,11 @@ class JobContext:
     def check(self) -> None:
         if self._stop.is_set():
             raise JobCancelled
+
+    def alone(self, work: Callable[[], Any], stop: Callable[[], bool] | None = None) -> Any:
+        """For a light job that needs a large model once: `work` runs in the queue of the heavy jobs, so two models never compute together.
+        No heavy job waits for a light one, so this cannot lock up. `stop`: give up if it has not started yet."""
+        return self._manager.alone(work, lambda: self.cancelled() or bool(stop and stop())) if self._manager else work()
 
 
 class JobManager:
@@ -166,6 +172,13 @@ class JobManager:
         while (item := self.get(job_id)).status in ("queued", "running") and time.monotonic() < end:
             time.sleep(0.01)
         return item
+
+    def alone(self, work: Callable[[], Any], stop: Callable[[], bool]) -> Any:
+        future = self._heavy.submit(work)
+        while not wait_for([future], timeout=0.2).done:
+            if stop() and future.cancel():
+                raise JobCancelled
+        return future.result()
 
     def shutdown(self) -> None:
         with self._lock:

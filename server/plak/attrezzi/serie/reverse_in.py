@@ -4,30 +4,32 @@ from scipy.signal import butter, fftconvolve, sosfilt
 
 from plak.core import lang
 
-PARAMETERS = {"at": ("", "the onset to lead into: the start of a word or a hit (“bar 9”, seconds)"),
-              "track": ("vocals", "which track to take the sound from"),
-              "beats": (4.0, "how long the swell lasts, in beats (4 = one bar)"),
-              "level": (-6.0, "volume in dB relative to the source sound")}
+PARAMETERS = {
+    "at": ("", "onset to lead into: the start of a word or a hit", "moment"),
+    "track": ("vocals", "track to take the sound from", "track"),
+    "beats": (4.0, "length of the swell, in beats", [0.5, 16]),
+    "level": (-6.0, "volume next to the source sound, in dB", [-40, 12]),
+}
 ALIASES = {"punto": "at", "traccia": "track", "movimenti": "beats", "livello": "level"}  # it
 SR = 48_000
 
 
 def run(o, at, track, beats, level):
     if not at:
-        raise ValueError("Give `at`: the onset to lead into, for example “bar 9”")
+        raise ValueError(o.say("Give `at`: the onset to lead into, for example “bar 9”"))
     t = o.track(track)
     dur, movimento = o.project["duration"], 60 / o.project["bpm"]
     a = o.seconds(at)
     if a >= dur - 0.05:
-        raise ValueError(f"The point is at the end of the song or past it ({dur:.1f} s): a sound is needed right after it")
+        raise ValueError(o.say("The point is at the end of the song or past it ({length:.1f} s): a sound is needed right after it", length=dur))
     x = np.array(o.audio(t["id"], a, min(dur, a + movimento), dry=True), np.float64)
     picco = float(np.abs(x).max(initial=0))
     if picco < 1e-3:
-        raise ValueError(f"“{t['name']}” is silent right after the point: move the point onto the onset or change track")
+        raise ValueError(o.say("“{name}” is silent right after the point: move the point onto the onset or change track", name=t["name"]))
     lungo = min(max(0.5, min(16.0, float(beats))) * movimento, a)
     n = int(lungo * SR)
     if n < SR // 5:
-        raise ValueError("The point is too close to the start of the song: there is no room before it for the swell")
+        raise ValueError(o.say("The point is too close to the start of the song: there is no room before it for the swell"))
     f = min(480, len(x) // 4)
     x[:f // 4] *= np.linspace(0, 1, f // 4)[:, None]
     x[len(x) - f:] *= np.linspace(1, 0, f)[:, None]
@@ -44,8 +46,8 @@ def run(o, at, track, beats, level):
     nome = lang.t("Reverse at {bar}", bar=o.bar(a))
     o.apply([{"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "gainDb": t["gainDb"], "pan": t["pan"],
                 "clips": [{"start": inizio, "duration": n / SR, "assetId": o.new_audio(y), "name": nome}]}}], nome)
-    return (f"Reversed tail of “{t['name']}” from bar {o.bar(inizio)} to {o.bar(a)} ({inizio:.2f}–{a:.2f} s), "
-            f"on the track “{nome}”.")
+    return o.say("Reversed tail of “{name}” from bar {first} to {last} ({start:.2f}–{end:.2f} s), on the track “{new}”.",
+                 name=t["name"], first=o.bar(inizio), last=o.bar(a), start=inizio, end=a, new=nome)
 
 
 def test(o):

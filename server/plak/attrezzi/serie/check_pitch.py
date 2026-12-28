@@ -2,10 +2,12 @@
 import numpy as np
 from scipy.signal import resample_poly
 
-PARAMETERS = {"track": ("vocals", "the separated vocals"),
-              "threshold": (35.0, "cents of error beyond which a note is off (100 = one semitone)"),
-              "start": ("", "start, empty = the whole song"),
-              "end": ("", "end, empty = to the end")}
+PARAMETERS = {
+    "track": ("vocals", "voice to check", "track"),
+    "threshold": (35.0, "cents off beyond which a note is wrong (100 = one semitone)", [5, 100]),
+    "start": ("", "start", "moment"),
+    "end": ("", "end", "moment"),
+}
 ALIASES = {"traccia": "track", "soglia": "threshold", "da": "start", "a": "end"}  # it
 SR = 48_000
 NOMI = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
@@ -76,24 +78,23 @@ def run(o, track, threshold, start, end):
     primo = o.seconds(start) if start else 0.0
     ultimo = min(dur, o.seconds(end)) if end else dur
     if ultimo - primo < 0.5:
-        raise ValueError("The span is too short or outside the song: check `start` and `end`")
+        raise ValueError(o.say("The span is too short or outside the song: check `start` and `end`"))
     pezzi = [o.audio(t["id"], s, min(ultimo, s + 30), dry=True).mean(1) for s in np.arange(primo, ultimo - 0.01, 30.0)]
     x = resample_poly(np.concatenate(pezzi), 1, 3)
     if np.abs(x).max(initial=0) < 0.005:
-        raise ValueError(f"“{t['name']}” is silent there: pick the separated vocals or another span")
+        raise ValueError(o.say("“{name}” is silent there: pick the separated vocals or another span", name=t["name"]))
     midi = _altezze(x)
     note = [(primo + s, d, m) for s, d, m in _note(midi)]
     tenuto = sum(d for _, d, _ in note)
     if len(note) < 4:
-        return (f"“{t['name']}” has only {len(note)} notes held long enough to judge: it sounds spoken or rapped, "
-                "pitch doesn’t count here.")
+        return o.say("“{name}” has only {n} notes held long enough to judge: it sounds spoken or rapped, pitch doesn’t count here.", name=t["name"], n=len(note))
     base = _accordatura(o, dur)
     errori = [((m * 100 - base + 50) % 100) - 50 for _, _, m in note]
     male = [(s, d, m, e) for (s, d, m), e in zip(note, errori) if abs(e) > threshold]
-    testo = (f"“{t['name']}”: {len(note)} held notes ({tenuto:.0f} s), typical error {np.median(np.abs(errori)):.0f} cents, "
-             f"over {threshold:g} cents: {len(male)}.")
+    testo = o.say("“{name}”: {n} held notes ({long:.0f} s), typical error {typical:.0f} cents, over {threshold:g} cents: {wrong}.",
+                  name=t["name"], n=len(note), long=tenuto, typical=np.median(np.abs(errori)), threshold=threshold, wrong=len(male))
     if abs(base) > 8:
-        testo += f" The song is tuned at {base:+.0f} cents: I measured against that."
+        testo += " " + o.say("The song is tuned at {base:+.0f} cents: I measured against that.", base=base)
     versi = o.lyrics(t["id"])
     gruppi = []
     for s, d, m, e in male:
@@ -106,10 +107,11 @@ def run(o, track, threshold, start, end):
     for _, frase, dentro in sorted(gruppi, key=lambda g: -sum(abs(e) * d for _, d, _, e in g[2]))[:8]:
         s, _, m, e = max(dentro, key=lambda n: abs(n[3]))
         nota = NOMI[int(round(m - e / 100 - base / 100)) % 12]
-        testo += (f"\nbar {o.bar(s)} ({s:.2f} s){f' “{frase[:40]}”' if frase else ''}: {len(dentro)} "
-                  f"{'note' if len(dentro) == 1 else 'notes'}, the worst is {nota} {'flat' if e < 0 else 'sharp'} by {abs(e):.0f} cents")
+        dove = o.say("bar {bar}", bar=o.bar(s)) + f" ({s:.2f} s)" + (f" “{frase[:40]}”" if frase else "")
+        peggio = o.say("{note} flat by {cents:.0f} cents", note=nota, cents=abs(e)) if e < 0 else o.say("{note} sharp by {cents:.0f} cents", note=nota, cents=abs(e))
+        testo += f"\n{dove}: " + (o.say("1 note, {worst}", worst=peggio) if len(dentro) == 1 else o.say("{n} notes, the worst is {worst}", n=len(dentro), worst=peggio))
     if not male:
-        testo += " In tune."
+        testo += " " + o.say("In tune.")
     return testo
 
 
