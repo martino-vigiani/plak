@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.models import SAMPLE_RATE
 
 from .processo import Processo
@@ -35,7 +36,7 @@ def programma(nome: str) -> str:
     """Il demone avviato dal Finder non ha Homebrew nel PATH: si cerca anche lì, e in ~/.local/bin (uv)."""
     trovato = shutil.which(nome) or shutil.which(nome, path=f"/opt/homebrew/bin:/usr/local/bin:{Path.home()}/.local/bin")
     if not trovato:
-        raise ErroreImport(f"Manca «{nome}» sul Mac. Si installa con: brew install {nome}")
+        raise ErroreImport(lang.t("“{name}” is missing on this Mac. Install it with: brew install {name}", name=nome))
     return trovato
 
 
@@ -50,9 +51,9 @@ def controlla_url(url: str) -> str:
     except ValueError:
         host, u = "", None
     if not u or u.scheme not in ("http", "https") or "." not in host or any(c.isspace() or ord(c) < 32 for c in url):
-        raise ErroreImport("Il link non è valido. Serve l'indirizzo completo di un video, per esempio https://www.youtube.com/watch?v=…")
+        raise ErroreImport(lang.t("The link is not valid. A full video address is needed, for example https://www.youtube.com/watch?v=…"))
     if u.username or u.password:
-        raise ErroreImport("Il link contiene delle credenziali: usare quello pubblico.")
+        raise ErroreImport(lang.t("The link contains credentials: use the public one."))
     return u.geturl()
 
 
@@ -73,7 +74,7 @@ def cerca(testo: str, quanti: int = 8, cancelled: Cancelled | None = None) -> li
     """Cerca su YouTube: [{id, title, channel, duration, views}], solo video che si possono importare."""
     testo = " ".join((testo or "").split())[:200]
     if not testo:
-        raise ErroreImport("Manca cosa cercare: titolo e artista.")
+        raise ErroreImport(lang.t("Nothing to search for: give a title and artist."))
     r = _processo.chiama("cerca", {"testo": testo, "quanti": max(1, min(quanti, 20)), "deno": programma("deno")}, None, cancelled)
     if "problema" in r:
         raise ErroreImport(r["problema"])
@@ -89,7 +90,7 @@ def sonda(path: Path | str) -> dict:
     """Frequenza, canali, durata e titolo/artista della prima traccia audio."""
     path = Path(path)
     if not path.is_file():
-        raise ErroreImport(f"Il file non esiste: {path}")
+        raise ErroreImport(lang.t("The file does not exist: {path}", path=path))
     r = subprocess.run(
         [programma("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries",
          "stream=sample_rate,channels,duration:stream_tags=title,artist:format=format_name,duration:format_tags=title,artist",
@@ -97,16 +98,16 @@ def sonda(path: Path | str) -> dict:
         capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
     dati = json.loads(r.stdout or b"{}")
     if b"whitelist" in r.stderr:
-        raise ErroreImport(f"«{path.name}» non è un file audio: è un formato non ammesso o un elenco che rimanda ad altri file.")
+        raise ErroreImport(lang.t("“{name}” is not an audio file: it is a format that is not allowed, or a list pointing to other files.", name=path.name))
     formato = dati.get("format", {}).get("format_name", "")
     if not dati.get("streams") or not set(formato.split(",")) & set(CONTENITORI.split(",")):
-        raise ErroreImport(f"«{path.name}» non contiene audio leggibile.")
+        raise ErroreImport(lang.t("“{name}” has no readable audio.", name=path.name))
     s, f = dati["streams"][0], dati.get("format", {})
     tag = {k.lower(): v for k, v in {**s.get("tags", {}), **f.get("tags", {})}.items()}
     durata = float(s.get("duration") or f.get("duration") or 0)
     rate, canali = int(s.get("sample_rate") or 0), int(s.get("channels") or 0)
     if rate <= 0 or canali <= 0:  # ffprobe «riconosce» un formato anche in byte a caso
-        raise ErroreImport(f"«{path.name}» non contiene audio leggibile.")
+        raise ErroreImport(lang.t("“{name}” has no readable audio.", name=path.name))
     return {"rate": rate, "channels": canali, "duration": durata,
             "title": tag.get("title", "").strip(), "artist": tag.get("artist", "").strip()}
 
@@ -115,7 +116,7 @@ def decode(path: Path | str, progress: Progress | None = None, cancelled: Cancel
     """Qualunque file letto da ffmpeg -> float32, 48 kHz, (frames, 2)."""
     info = sonda(path)
     if info["duration"] > DURATA_MASSIMA:
-        raise ErroreImport(f"Il brano dura {info['duration'] / 60:.0f} minuti: il massimo è {DURATA_MASSIMA // 60}.")
+        raise ErroreImport(lang.t("The song is {minutes} minutes long: the maximum is {max}.", minutes=f"{info['duration'] / 60:.0f}", max=DURATA_MASSIMA // 60))
     canali = min(info["channels"], 2)
     cmd = [programma("ffmpeg"), "-v", "error", "-nostdin", "-threads", "2", *_ingresso(Path(path)),
            "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", str(canali), "-ar", str(info["rate"]), "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"]
@@ -132,9 +133,9 @@ def decode(path: Path | str, progress: Progress | None = None, cancelled: Cancel
             if cancelled and cancelled():
                 raise Annullato
             if len(dati) > massimo:
-                raise ErroreImport(f"Il brano è troppo lungo: il massimo è {DURATA_MASSIMA // 60} minuti.")
+                raise ErroreImport(lang.t("The song is too long: the maximum is {max} minutes.", max=DURATA_MASSIMA // 60))
             if progress:
-                progress(min(0.99, len(dati) / attesi), "Lettura dell'audio")
+                progress(min(0.99, len(dati) / attesi), lang.t("Reading the audio"))
         p.wait()
     finally:
         if p.poll() is None:
@@ -146,7 +147,8 @@ def decode(path: Path | str, progress: Progress | None = None, cancelled: Cancel
     a = np.frombuffer(dati, dtype=np.float32, count=len(dati) // (4 * canali) * canali).reshape(-1, canali)
     if not len(a):
         testo = (errori[0] if errori else b"").decode(errors="replace").strip().splitlines()
-        raise ErroreImport(f"«{Path(path).name}» non si riesce a leggere" + (f" ({testo[-1][:120]})" if testo else "") + ".")
+        raise ErroreImport(lang.t("“{name}” cannot be read ({detail}).", name=Path(path).name, detail=testo[-1][:120]) if testo else
+                           lang.t("“{name}” cannot be read.", name=Path(path).name))
     if info["rate"] != SAMPLE_RATE:
         import soxr
 
@@ -154,5 +156,5 @@ def decode(path: Path | str, progress: Progress | None = None, cancelled: Cancel
     if canali == 1:
         a = np.repeat(a, 2, axis=1)
     if progress:
-        progress(1.0, "Lettura dell'audio")
+        progress(1.0, lang.t("Reading the audio"))
     return np.nan_to_num(np.ascontiguousarray(a, dtype=np.float32), copy=False)

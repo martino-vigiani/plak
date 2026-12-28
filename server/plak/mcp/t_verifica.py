@@ -11,22 +11,24 @@ from .stdio import Context
 from .studio import check, pending, studio
 from .t_parole import stamp
 
+SEVERITY = {"grave": "severe", "media": "medium", "lieve": "minor"}  # it
+
 
 @tool("check_transition", read=True)
-async def verifica(ctx: Context, progetto: str = "", punto: str = "", secondi: float = 8, rileggi: bool = True) -> str:
-    """Controlla un passaggio o un taglio di voce sul risultato finito: parole tagliate, voci accavallate, buchi, colpi doppi o fuori tempo, e rilegge il testo cantato per capire se la frase ha senso. Dopo ogni `remix_songs`.
+async def verifica(ctx: Context, project: str = "", at: str = "", seconds: float = 8, listen_again: bool = True) -> str:
+    """Checks a transition or a vocal cut on the finished result: clipped words, voices on top of each other, holes, doubled or off-time hits, and reads the sung words again to see whether the sentence makes sense. After every `remix_songs`.
 
-    punto: vuoto = dove si incontrano i due brani, o il cursore. secondi: quanto guardare prima e dopo. rileggi=false: più veloce, senza il testo."""
+    at: empty = where the two songs meet, or the cursor. seconds: how much to look at before and after. listen_again=false: faster, without the words."""
     def start() -> dict[str, Any]:
         studio.demone.ensure()
-        project = studio.project(progetto)
+        found = studio.project(project)
         playhead = studio.ui().get("playhead")
-        params: dict[str, Any] = {"around": max(2.0, min(secondi, 20.0)), "read": rileggi}
-        if punto:
-            params["at"] = studio.grid(project).time(punto, playhead)
+        params: dict[str, Any] = {"around": max(2.0, min(seconds, 20.0)), "read": listen_again}
+        if at:
+            params["at"] = studio.grid(found).time(at, playhead)
         elif playhead is not None:
             params["cursor"] = playhead
-        return studio.start_job("seam", params, project["id"])
+        return studio.start_job("seam", params, found["id"])
 
     job = await anyio.to_thread.run_sync(start)
     job = await studio.follow(ctx, job["id"])
@@ -42,13 +44,13 @@ def show(job: dict[str, Any]) -> str:
         return f"{stamp(start)}{f'-{stamp(end)}' if end - start > 0.05 else ''} (b{grid.label(start)})"
 
     lines = [f"{fmt.quote(project['name'], 60)}, {when(result['at'])}. {result['verdict']}."]
-    minor = [f for f in result["faults"] if f["severity"] == "lieve"]
+    minor = [f for f in result["faults"] if f["severity"] == "lieve"]  # it
     for f in [f for f in result["faults"] if f not in minor[2:]][:12]:
-        lines.append(f"- [{f['severity']}] {when(f['start'], f['end'])}: {fmt.clean(f['text'], 260, quotes=True)}. Rimedio: {f['remedy']}.")
+        lines.append(f"- [{SEVERITY.get(f['severity'], f['severity'])}] {when(f['start'], f['end'])}: {fmt.clean(f['text'], 260, quotes=True)}. Fix: {f['remedy']}.")
     if len(minor) > 2:
-        lines.append(f"- altri {len(minor) - 2} lievi: {', '.join(when(f['start']) for f in minor[2:8])}")
-    lines += [f"Nota: {fmt.clean(n, 240, quotes=True)}." for n in list(dict.fromkeys(result["notes"]))[:6]]
+        lines.append(f"- {len(minor) - 2} more minor ones: {', '.join(when(f['start']) for f in minor[2:8])}")
+    lines += [f"Note: {fmt.clean(n, 240, quotes=True)}." for n in list(dict.fromkeys(result["notes"]))[:6]]
     if reading := result.get("reading"):
-        lines += [f"Testo atteso: {fmt.clean(reading['expected'], 700, quotes=True)}", f"Testo sentito ({round(reading['like'] * 100)}% uguale): {fmt.clean(reading['heard'] or 'niente', 700, quotes=True)}",
-                  "Leggi il testo sentito: se la frase non ha senso, cambia le parole su cui passare."]
+        lines += [f"Expected words: {fmt.clean(reading['expected'], 700, quotes=True)}", f"Words heard ({round(reading['like'] * 100)}% the same): {fmt.clean(reading['heard'] or 'nothing', 700, quotes=True)}",
+                  "Read the words heard: if the sentence makes no sense, change the words you switch on."]
     return "\n".join(lines)

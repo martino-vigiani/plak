@@ -7,7 +7,7 @@ import pytest
 from plak.music import notation
 from plak.music.notation import NotationError, format_notes, parse, parse_part, swing_beat
 
-GUIDE = Path(notation.__file__).with_name("NOTAZIONE.md")
+GUIDE = Path(notation.__file__).with_name("NOTATION.md")
 EXAMPLES = re.findall(r"^```\n(.*?)^```", GUIDE.read_text(), re.M | re.S)
 
 

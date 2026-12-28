@@ -58,13 +58,13 @@ class Tool:
         from pydantic import ValidationError
 
         if not isinstance(given, dict):
-            raise ToolError("Gli argomenti vanno in un oggetto.")
+            raise ToolError("Arguments go in an object.")
         if self.strict and (extra := given.keys() - self.args.model_fields):     # ignorato, farebbe un'altra cosa: tutto il brano invece di un tratto
-            raise ToolError(f"Argomenti sconosciuti: {', '.join(sorted(extra))}. Ci sono: {', '.join(self.args.model_fields)}.")
+            raise ToolError(f"Unknown arguments: {', '.join(sorted(extra))}. Available: {', '.join(self.args.model_fields)}.")
         try:
             checked = self.args.model_validate({k: v if k in self.texts else _opened(v) for k, v in given.items()})
         except ValidationError as exc:
-            raise ToolError("Argomenti sbagliati. " + "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:6])) from None
+            raise ToolError("Wrong arguments. " + "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:6])) from None
         args = {k: getattr(checked, k) for k in self.args.model_fields} | ({"ctx": ctx} if self.asked else {})
         out = await self.fn(**args) if inspect.iscoroutinefunction(self.fn) else await asyncio.to_thread(self.fn, **args)
         return [b.block if isinstance(b, Image) else {"type": "text", "text": str(b)} for b in (out if isinstance(out, list) else [out])]
@@ -141,13 +141,13 @@ class Server:
         name, wrong = str(params.get("name")), False
         try:
             if not (tool := self.tools.get(name)):
-                raise ToolError(f"Lo strumento «{name}» non c'è.")
+                raise ToolError(f"There is no tool “{name}”.")
             content = await tool.run(params.get("arguments") or {}, Context(send, (params.get("_meta") or {}).get("progressToken")))
         except ToolError as exc:
             wrong, content = True, [{"type": "text", "text": str(exc)}]
         except Exception as exc:
             log.exception("%s", name)
-            wrong, content = True, [{"type": "text", "text": f"`{name}` si è rotto ({type(exc).__name__}): non è colpa di ciò che hai chiesto."}]
+            wrong, content = True, [{"type": "text", "text": f"`{name}` broke ({type(exc).__name__}): what you asked for is not the cause."}]
         send({"id": number, "result": {"content": content, "isError": wrong}})
 
     def run(self) -> None:

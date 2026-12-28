@@ -1,14 +1,15 @@
-"""Dove entra e dove esce ogni strumento, in battute e tempi."""
+"""Where each instrument comes in and drops out, in bars and times."""
 import numpy as np
 
-PARAMETRI = {"traccia": ("", "una sola traccia, vuoto = tutte quelle che si sentono"),
-             "pausa": (1.0, "battute di silenzio sotto cui non conta come uscita")}
+PARAMETERS = {"track": ("", "a single track, empty = every track you can hear"),
+              "pause": (1.0, "bars of silence below which it doesn't count as dropping out")}
+ALIASES = {"traccia": "track", "pausa": "pause"}  # it
 SR = 48_000
 
 
 def _livelli(o, tid, passo=0.01):
     """Volume in dB ogni `passo` secondi, leggendo a pezzi."""
-    n, dur, out = round(passo * SR), o.progetto["duration"], []
+    n, dur, out = round(passo * SR), o.project["duration"], []
     for da in np.arange(0.0, dur - passo, 30.0):
         x = o.audio(tid, da, min(dur, da + 30))
         m = len(x) // n
@@ -33,40 +34,40 @@ def _t(s):
     return f"{int(s // 60)}:{s % 60:04.1f}"
 
 
-def esegui(o, traccia, pausa):
-    p = o.progetto
-    scelte = [o.traccia(traccia)] if traccia else o.tracce()
+def run(o, track, pause):
+    p = o.project
+    scelte = [o.track(track)] if track else o.tracks()
     scelte = [t for t in scelte if t["role"] != "mix"] or scelte
     if not scelte or p["duration"] <= 0:
-        raise ValueError("Il progetto è vuoto: prima importa un brano o aggiungi una traccia")
+        raise ValueError("The project is empty: import a song or add a track first")
     movimento = 60 / p["bpm"]
     righe = []
     for i, t in enumerate(scelte):
-        o.avanza(i / len(scelte), t["name"])
+        o.progress(i / len(scelte), t["name"])
         db = _livelli(o, t["id"])
         vivi = db[db > -65]
         tratti = []
         if vivi.size:
             soglia = max(np.percentile(vivi, 95) - 28, -52)
-            tratti = _tratti(db > soglia, 0.01, pausa * movimento * p["timeSignature"][0], movimento / 2)
+            tratti = _tratti(db > soglia, 0.01, pause * movimento * p["timeSignature"][0], movimento / 2)
         if not tratti:
-            righe.append(f"{t['name']}: in silenzio")
+            righe.append(f"{t['name']}: silent")
             continue
-        pezzi = [f"{o.battuta(a)}→{o.battuta(b)} ({_t(a)}–{_t(b)})" for a, b in tratti[:10]]
-        righe.append(f"{t['name']}: " + ", ".join(pezzi) + (f", e altri {len(tratti) - 10}" if len(tratti) > 10 else ""))
-    return "Entrate→uscite in battute (l'uscita è il punto in cui smette).\n" + "\n".join(righe)
+        pezzi = [f"{o.bar(a)}→{o.bar(b)} ({_t(a)}–{_t(b)})" for a, b in tratti[:10]]
+        righe.append(f"{t['name']}: " + ", ".join(pezzi) + (f", and {len(tratti) - 10} more" if len(tratti) > 10 else ""))
+    return "In→out in bars (out is the point where it stops).\n" + "\n".join(righe)
 
 
-def prova(o):
+def test(o):
     def tono(f, da, a, tot=12.0):
         t = np.arange(int(tot * SR)) / SR
         x = (0.3 * np.sin(2 * np.pi * f * t) * ((t >= da) & (t < a))).astype(np.float32)
         return np.stack([x, x], 1)
 
-    o.nuova_traccia("Batteria", tono(200, 4, 8), ruolo="drums")
-    o.nuova_traccia("Basso", tono(80, 2, 10), ruolo="bass")
-    o.nuova_traccia("Vuota", tono(80, 0, 0), ruolo="other")
-    testo = esegui(o, "", 1.0)
-    assert "Batteria: 3→5 (0:04.0–0:08.0)" in testo, testo
-    assert "Basso: 2→6" in testo and "Vuota: in silenzio" in testo, testo
-    assert esegui(o, "Basso", 1.0).count("\n") == 1
+    o.new_track("Drums", tono(200, 4, 8), role="drums")
+    o.new_track("Bass", tono(80, 2, 10), role="bass")
+    o.new_track("Blank", tono(80, 0, 0), role="other")
+    testo = run(o, "", 1.0)
+    assert "Drums: 3→5 (0:04.0–0:08.0)" in testo, testo
+    assert "Bass: 2→6" in testo and "Blank: silent" in testo, testo
+    assert run(o, "Bass", 1.0).count("\n") == 1

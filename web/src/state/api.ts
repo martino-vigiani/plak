@@ -1,3 +1,4 @@
+import { t, type Language } from "../i18n.ts";
 import type { InstrumentInfo, Job, Parent, Project, ProjectSummary, SavedTrack } from "../types.ts";
 import type { Op } from "../model/ops.ts";
 import type { Tag, Waiting } from "./store.ts";
@@ -15,11 +16,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("Plak non risponde", 0);
+    throw new ApiError(t("Plak isn’t responding"), 0);
   }
   const data = await r.json().catch(() => null) as { error?: string } | null;
   // 502/504 arrivano dal proxy quando il demone è spento.
-  if (!r.ok) throw new ApiError(data?.error ?? (r.status >= 500 ? "Plak non risponde" : `Richiesta non riuscita (${r.status})`), data?.error ? r.status : 0);
+  if (!r.ok) throw new ApiError(data?.error ?? (r.status >= 500 ? t("Plak isn’t responding") : t("Request failed ({status})", { status: r.status })), data?.error ? r.status : 0);
   return data as T;
 }
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
@@ -30,7 +31,7 @@ export interface Road { id: string; name: string; parent: Parent | null; updated
 export interface Health { ok: boolean; version: string; capabilities: Record<string, boolean> }
 
 /** Una segnalazione dell'ascolto: `ops` è il rimedio già pronto, quando c'è. */
-export interface Finding { severity: "alto" | "medio" | "basso"; code: string; message: string; remedy?: string; start: number | null; end: number | null; ops: Op[] }
+export interface Finding { severity: "alto" | "medio" | "basso"; code: string; message: string; remedy?: string; start: number | null; end: number | null; ops: Op[] } // it
 export interface Listening { metrics: { lufs: number | null; truePeakDb: number | null }; findings: Finding[] }
 
 /** Una domanda di Claude su un punto del brano: si ascolta un tratto e si sceglie. `projectId` è il brano da ascoltare. */
@@ -39,7 +40,7 @@ export interface Ask { id: string; projectId: string; question: string; start: n
 /** Un piccolo programma di Claude: di serie, o fatto su misura e provato. */
 export interface Tool { nome: string; serie: boolean; descrizione: string; prova: { ok: boolean; messaggio: string } | null }
 /** Una funzione che a Claude è mancata mentre lavorava. */
-export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "fatta" }
+export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "fatta" } // it
 
 export type Hands = "both" | "right" | "left";
 /** Pagine in SVG; `notes` e `bars` dicono quando suona ogni segno (id o numero, inizio, fine). */
@@ -52,6 +53,7 @@ export interface Quota { at: number | null; windows: Window[] }
 export const api = {
   quota: (id: string) => call<Quota>("GET", `/agent/quota?projectId=${encodeURIComponent(id)}`),
   health: () => call<Health>("GET", "/health"),
+  setLanguage: (language: Language) => call<unknown>("PUT", "/settings", { language }),
   projects: () => call<ProjectSummary[]>("GET", "/projects"),
   create: (name: string, extra: object = {}) => call<Project>("POST", "/projects", { name, ...extra }),
   project: (id: string) => call<Project>("GET", p(id)).then((x): Project => ({ ...x, markers: x.markers ?? [] })),
@@ -65,7 +67,7 @@ export const api = {
   listen: (id: string, q: object = {}) => call<Listening>("POST", `${p(id)}/listen`, q),
   peaks: async (id: string, asset: string): Promise<ArrayBuffer> => {
     const r = await fetch(`/api${p(id)}/assets/${asset}/peaks`);
-    if (!r.ok) throw new ApiError("Forma d'onda non disponibile", r.status);
+    if (!r.ok) throw new ApiError(t("Waveform not available"), r.status);
     return r.arrayBuffer();
   },
   saved: () => call<SavedTrack[]>("GET", "/saved"),
@@ -76,9 +78,9 @@ export const api = {
   keepAgain: (id: string) => call<SavedTrack>("POST", `/saved/${id}/restore`),
   sheet: (id: string, track: string, hands: Hands, small: boolean) => call<Sheet>("GET", `${p(id)}/tracks/${track}/sheet?hands=${hands}&small=${small}`),
   sheetFile: (id: string, track: string, hands: Hands) => `/api${p(id)}/tracks/${track}/sheet.musicxml?hands=${hands}`,
-  tools: () => call<Tool[]>("GET", "/attrezzi"),
-  dropTool: (name: string) => call<unknown>("DELETE", `/attrezzi/${encodeURIComponent(name)}`),
-  keepTool: (name: string) => call<Tool>("POST", `/attrezzi/${encodeURIComponent(name)}/restore`),
+  tools: () => call<Tool[]>("GET", "/attrezzi"), // it
+  dropTool: (name: string) => call<unknown>("DELETE", `/attrezzi/${encodeURIComponent(name)}`), // it
+  keepTool: (name: string) => call<Tool>("POST", `/attrezzi/${encodeURIComponent(name)}/restore`), // it
   ideas: () => call<Idea[]>("GET", "/proposte"),
   markIdea: (id: string, stato: Idea["stato"]) => call<Idea>("PATCH", `/proposte/${id}`, { stato }),
   dropIdea: (id: string) => call<unknown>("DELETE", `/proposte/${id}`),
@@ -90,9 +92,9 @@ export const api = {
     const form = new FormData();
     form.append("file", file, file.name);
     let r: Response;
-    try { r = await fetch("/api/upload", { method: "POST", body: form }); } catch { throw new ApiError("Plak non risponde", 0); }
+    try { r = await fetch("/api/upload", { method: "POST", body: form }); } catch { throw new ApiError(t("Plak isn’t responding"), 0); }
     const data = await r.json().catch(() => null) as { path: string; error?: string } | null;
-    if (!r.ok || !data) throw new ApiError(data?.error ?? "Il file non si è caricato", r.status);
+    if (!r.ok || !data) throw new ApiError(data?.error ?? t("The file didn’t upload"), r.status);
     return data;
   },
   reveal: (file: string) => call<unknown>("POST", `/exports/${encodeURIComponent(file)}/reveal`),

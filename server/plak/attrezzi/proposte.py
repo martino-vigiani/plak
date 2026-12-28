@@ -11,11 +11,13 @@ from typing import Any
 
 from plak.core.errors import NotFound, PlakError
 from plak.core.files import read_json, write_json
+from plak.core.lang import t
 
 from . import scaffale
 
-CAMPI = ("cosa", "mancava", "come", "esempio", "attrezzo")
-STATI = ("nuova", "vista", "fatta")
+CAMPI = ("cosa", "mancava", "come", "esempio", "attrezzo")  # it
+INGLESI = dict(zip(("what", "missing", "how", "example", "tool"), CAMPI))     # gli stessi campi, coi nomi che usa Claude
+STATI = ("nuova", "vista", "fatta")  # it
 QUANTE = 200
 _uno = threading.RLock()
 # Lettere, segni e spazi che non si vedono pur non essendo di «controllo» (Default_Ignorable_Code_Point, più il braille vuoto): possono portare un testo nascosto.
@@ -34,7 +36,7 @@ def _tutte() -> list[dict[str, Any]]:
 
 def elenco() -> list[dict[str, Any]]:
     """Prima quelle ancora da fare, dalla più richiesta e più recente."""
-    return sorted(_tutte(), key=lambda p: (p["stato"] == "fatta", -p["volte"], -p["ultima"]))
+    return sorted(_tutte(), key=lambda p: (p["stato"] == "fatta", -p["volte"], -p["ultima"]))  # it
 
 
 def _nudo(testo: str) -> str:
@@ -57,21 +59,22 @@ def _uguali(a: str, b: str) -> bool:
 
 def aggiungi(titolo: Any, dati: Any) -> dict[str, Any]:
     """Una proposta nuova, o una volta in più per quella che c'era già (che torna da fare se era data per fatta)."""
-    dati = dati if isinstance(dati, dict) else {}
+    dati = {INGLESI.get(k, k): v for k, v in dati.items()} if isinstance(dati, dict) else {}
     if strani := set(dati) - set(CAMPI):
-        raise PlakError(f"Campi sconosciuti: {', '.join(map(str, sorted(strani, key=str)))[:200]}. Ci sono: {', '.join(CAMPI)}")
+        raise PlakError(t("Unknown fields: {unknown}. Available: {names}", unknown=", ".join(map(str, sorted(strani, key=str)))[:200],
+                          names=t("what, missing, how, example, tool")))
     titolo, campi = _riga(titolo, 120), {c: _riga(dati.get(c), 1000) for c in CAMPI}
     if campi["attrezzo"] not in {a["nome"] for a in scaffale.elenco()}:
         campi["attrezzo"] = ""
     if len(titolo) < 4 or not campi["mancava"] or not campi["come"]:
-        raise PlakError("Servono un titolo, «mancava» (cosa oggi non si riesce a fare) e «come» (come dovrebbe funzionare)")
+        raise PlakError(t("Needed: a title, “missing” (what can’t be done today) and “how” (how it should work)"))
     with _uno:
         tutte, adesso = _tutte(), time.time()
         if p := next((p for p in tutte if _uguali(p["titolo"], titolo)), None):
-            p.update(volte=p["volte"] + 1, ultima=adesso, stato="nuova" if p["stato"] == "fatta" else p["stato"], **{c: v for c, v in campi.items() if v and not p.get(c)})
+            p.update(volte=p["volte"] + 1, ultima=adesso, stato="nuova" if p["stato"] == "fatta" else p["stato"], **{c: v for c, v in campi.items() if v and not p.get(c)})  # it
         else:
             if len(tutte) >= QUANTE:
-                raise PlakError(f"Ci sono già {QUANTE} proposte: prima ne va tolta qualcuna")
+                raise PlakError(t("There are already {n} ideas: remove some first", n=QUANTE))
             p = {"id": f"pro_{secrets.token_hex(5)}", "titolo": titolo, **campi, "volte": 1, "stato": "nuova", "creata": adesso, "ultima": adesso}
             tutte.append(p)
         write_json(_file(), tutte)
@@ -80,7 +83,7 @@ def aggiungi(titolo: Any, dati: Any) -> dict[str, Any]:
 
 def segna(quale: str, stato: Any) -> dict[str, Any]:
     if stato not in STATI:
-        raise PlakError(f"Lo stato può essere {', '.join(STATI)}")
+        raise PlakError(t("The status can be {names}", names=", ".join(STATI)))
     with _uno:
         tutte = _tutte()
         p = _trova(tutte, quale)
@@ -99,5 +102,5 @@ def togli(quale: str) -> None:
 def _trova(tutte: list[dict[str, Any]], quale: str) -> dict[str, Any]:
     p = next((p for p in tutte if p["id"] == quale), None)
     if p is None:
-        raise NotFound("Questa proposta non c'è più")
+        raise NotFound(t("This idea is gone"))
     return p

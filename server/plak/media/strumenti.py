@@ -9,6 +9,8 @@ from collections.abc import Callable
 import numpy as np
 import soxr
 
+from plak.core import lang
+
 from . import nets, orecchio
 
 # Il posto nella memoria comune -> (teste della rete, da sommare; ciò che l'orecchio deve sentirci).
@@ -25,13 +27,14 @@ FAMIGLIE: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "harp": (("harp",), ("harp",)),
     "bells": (("bells", "glockenspiel", "marimba"), ("mallet_percussion", "glockenspiel", "marimba_xylophone", "vibraphone", "bell", "tubular_bells")),
 }
-NOMI = {"piano": "Pianoforte", "epiano": "Piano elettrico", "organ": "Organo", "synth": "Synth", "guitar": "Chitarra", "strings": "Archi",
-        "brass": "Ottoni", "winds": "Fiati", "harp": "Arpa", "bells": "Campanelle", "other": "Altro"}
+NOMI = {"piano": lang.mark("Piano"), "epiano": lang.mark("Electric piano"), "organ": lang.mark("Organ"), "synth": lang.mark("Synth"), "guitar": lang.mark("Guitar"), "strings": lang.mark("Strings"),
+        "brass": lang.mark("Brass"), "winds": lang.mark("Winds"), "harp": lang.mark("Harp"), "bells": lang.mark("Bells"), "other": lang.mark("Other")}
 RUOLI = {"piano": "piano", "epiano": "keys", "organ": "keys", "synth": "synth", "guitar": "guitar", "strings": "strings", "brass": "brass", "winds": "winds",
          "harp": "strings", "bells": "keys", "other": "other"}
 # Quando l'orecchio è sicuro si può dire di più della famiglia.
-PRECISI = {"trumpet": ("brass", "Tromba"), "trombone": ("brass", "Trombone"), "french_horn": ("brass", "Corno"), "saxophone": ("winds", "Sax"), "flute": ("winds", "Flauto"),
-           "clarinet": ("winds", "Clarinetto"), "oboe": ("winds", "Oboe"), "violin_fiddle": ("strings", "Violino"), "cello": ("strings", "Violoncello")}
+PRECISI = {"trumpet": ("brass", lang.mark("Trumpet")), "trombone": ("brass", lang.mark("Trombone")), "french_horn": ("brass", lang.mark("French horn##stem")), "saxophone": ("winds", lang.mark("Sax")),
+           "flute": ("winds", lang.mark("Flute##stem")), "clarinet": ("winds", lang.mark("Clarinet")), "oboe": ("winds", lang.mark("Oboe")), "violin_fiddle": ("strings", lang.mark("Violin")),
+           "cello": ("strings", lang.mark("Cello"))}
 POSTI = (*FAMIGLIE, "other")
 
 CERTO = 0.45          # sotto, il pianoforte della prima separazione non è un pianoforte (visto: veri 0,63-0,78, falsi sotto 0,38)
@@ -64,7 +67,7 @@ def conferma(voci: dict[str, np.ndarray]) -> dict[str, str]:
         sente = orecchio.ascolta(x)
         vero = not sente or (sente.get("piano", 0) >= CERTO if nome == "piano" else max(_voto(sente, "guitar"), sente.get("plucked_string_instrument", 0)) >= FORSE)
         if vero:
-            ok[nome] = NOMI[nome]
+            ok[nome] = lang.t(NOMI[nome])
         else:
             voci["other"] += x
             x[:] = 0
@@ -162,7 +165,7 @@ def battezza(sente: dict[str, float], famiglia: str) -> tuple[str, str] | None:
     if famiglia == "piano" and voti["piano"] < CERTO:
         return None
     fine = max((c for c, (f, _) in PRECISI.items() if f == famiglia), key=lambda c: sente.get(c, 0), default=None)
-    return famiglia, PRECISI[fine][1] if fine and sente.get(fine, 0) >= CERTO else NOMI[famiglia]
+    return famiglia, lang.t(PRECISI[fine][1] if fine and sente.get(fine, 0) >= CERTO else NOMI[famiglia])
 
 
 def nomina(voci: dict[str, np.ndarray], famiglia: str) -> dict[str, str]:
@@ -192,7 +195,7 @@ def assegna(voci: dict[str, np.ndarray], pool: np.ndarray, teste: dict[str, np.n
             continue
         voci[b[0]][:len(x)] += x
         altro[:len(x)] -= x
-        nomi[b[0]] = b[1] if b[0] not in nomi or nomi[b[0]] == b[1] else NOMI[b[0]]
+        nomi[b[0]] = b[1] if b[0] not in nomi or nomi[b[0]] == b[1] else lang.t(NOMI[b[0]])
     # Briciole: se in «Altro» non resta quasi niente, tornano alla traccia più forte.
     if nomi and _rms(altro) < 0.12 * max(_rms(voci[k]) for k in nomi):
         voci[max(nomi, key=lambda k: _rms(voci[k]))] += altro

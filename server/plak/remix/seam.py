@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.models import SAMPLE_RATE, Clip, Project, Track
 from plak.music import listen_timing as timing
 from plak.music import lyrics, onsets
@@ -21,6 +22,9 @@ HOP = SAMPLE_RATE // 100        # 10 ms
 GONE = 0.35                     # sotto -9 dB rispetto al resto della voce una sillaba non si capisce più
 RANK = {"grave": 0, "media": 1, "lieve": 2}
 STEPS = ("lieve", "media", "grave")
+# quanti difetti di ogni peso, al singolare e al plurale
+COUNTS = {"grave": (lang.mark("{n} serious##one"), lang.mark("{n} serious##many")), "media": (lang.mark("{n} moderate##one"), lang.mark("{n} moderate##many")),
+          "lieve": (lang.mark("{n} minor##one"), lang.mark("{n} minor##many"))}
 
 Render = Callable[..., np.ndarray]
 
@@ -100,7 +104,7 @@ def inspect(p: Project, at: float, around: float, render: Render, recognise: Cal
     """`render` è `mixdown.render`, `recognise` è `lyrics.recognise` (senza, il testo non si rilegge)."""
     lo, hi = max(0.0, at - around), min(p.duration, at + around)
     if hi - lo < 0.5:
-        raise ValueError("Il punto è fuori dal brano")
+        raise ValueError(lang.t("The point is outside the song"))
     pieces = [q for t in audible(p) if t.kind == "audio" and t.role == "vocals" for q in _pieces(t)]
     near = [q for q in pieces if q.end > lo and q.start < hi]
     for q in near:
@@ -110,12 +114,12 @@ def inspect(p: Project, at: float, around: float, render: Render, recognise: Cal
     if swap := _swap(p, pieces, at):
         notes.append(swap["text"])
         if swap["gap"] > max(6.0, 2 * _bar(p)):
-            faults.append(_fault("attesa", "lieve", swap["start"], swap["end"], f"passano {_n(swap['gap'])} s senza nessuno che canta",
-                                 "far entrare prima la seconda voce, o togliere qualche battuta"))
+            faults.append(_fault("attesa", "lieve", swap["start"], swap["end"], lang.t("{seconds} s go by with nobody singing", seconds=_n(swap["gap"])),
+                                 lang.t("bring the second voice in earlier, or remove a few bars")))
     notes += _phrases(near, lo, hi)
     unread = [q.who for q in near if not q.words and lyrics.known(q.clips[0].asset_id or "") is None]
     if unread:
-        notes.append(f"parole non ancora ascoltate: {', '.join(dict.fromkeys(unread))}")
+        notes.append(lang.t("lyrics not read yet: {voices}", voices=", ".join(dict.fromkeys(unread))))
     out: dict[str, Any] = {"at": round(at, 3), "start": round(lo, 3), "end": round(hi, 3), "reading": None}
     if recognise and near:
         out["reading"], extra = _read(p, near, lo, hi, render, recognise, faults)
@@ -132,14 +136,13 @@ def _fault(kind: str, severity: str, start: float, end: float, text: str, remedy
 
 def _verdict(faults: list[dict[str, Any]]) -> str:
     if not faults:
-        return "Il passaggio regge: nessun difetto"
+        return lang.t("The transition holds up: no faults")
     count = [(n, s) for s in RANK if (n := sum(f["severity"] == s for f in faults))]
-    names = {"grave": ("grave", "gravi"), "media": ("medio", "medi"), "lieve": ("lieve", "lievi")}
-    return "Difetti: " + ", ".join(f"{n} {names[s][n > 1]}" for n, s in count)
+    return lang.t("Faults: {list}", list=", ".join(lang.t(COUNTS[s][n > 1], n=n) for n, s in count))
 
 
 def _n(value: float) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return lang.number(value, 2)
 
 
 def _bar(p: Project) -> float:
@@ -226,16 +229,21 @@ def _words(near: list[Piece], lo: float, hi: float) -> list[dict[str, Any]]:
             at = np.arange(len(whole))
             side = np.sign(at[loud & lost].mean() - at[loud & ~lost].mean())
             holes = [r for r in _runs(lost) if r[0] > 2 and r[1] < len(lost) - 2]
-            where = "in mezzo" if holes and not lost[0] and not lost[-1] else "la fine" if side > 0 else "l'inizio"
-            if part > 0.7 and where != "in mezzo":
-                rest = "l'inizio" if side > 0 else "la fine"
-                said = f"di «{_plain(w.text)}» ({q.who}) resta solo {rest}: {_n(kept_s)} s su {_n(lost_s + kept_s)}"
+            where = "in mezzo" if holes and not lost[0] and not lost[-1] else "la fine" if side > 0 else "l'inizio"  # it
+            named = {"word": _plain(w.text), "voice": q.who, "total": _n(lost_s + kept_s)}
+            if part > 0.7 and where != "in mezzo":  # it
+                said = (lang.t("only the start of “{word}” ({voice}) is left: {kept} s out of {total}", kept=_n(kept_s), **named) if side > 0 else
+                        lang.t("only the end of “{word}” ({voice}) is left: {kept} s out of {total}", kept=_n(kept_s), **named))
             else:
-                said = f"«{_plain(w.text)}» ({q.who}) {'si spegne' if where == 'in mezzo' else 'perde'} {where}: ne mancano {_n(lost_s)} s su {_n(lost_s + kept_s)}"
+                text = (lang.mark("“{word}” ({voice}) drops out in the middle: {lost} s of {total} missing") if where == "in mezzo" else  # it
+                        lang.mark("“{word}” ({voice}) loses its end: {lost} s of {total} missing") if side > 0 else
+                        lang.mark("“{word}” ({voice}) loses its start: {lost} s of {total} missing"))
+                said = lang.t(text, lost=_n(lost_s), **named)
             scrap = side < 0 and kept_s <= 0.2 and part > 0.7     # la coda della parola prima: sporca l'attacco, ma alla frase non manca niente
             severity = "lieve" if scrap or part < 0.3 else "grave" if part >= 0.5 else "media"
             edge = w.start + (np.flatnonzero(loud & lost)[0 if side > 0 else -1] + (side < 0)) / 100
-            fix = f"accorciare la clip di {_n(kept_s)} s" if scrap else "allungare la clip fino a tutta la parola" if part < 0.5 else "togliere anche il pezzo rimasto, o allungare la clip fino a tutta la parola"
+            fix = (lang.t("shorten the clip by {seconds} s", seconds=_n(kept_s)) if scrap else lang.t("extend the clip to take in the whole word") if part < 0.5 else
+                   lang.t("remove the leftover too, or extend the clip to take in the whole word"))
             w.fault = _fault("parola", severity, edge, edge, said, fix, word=_plain(w.text), voice=q.who, lost=round(lost_s, 2), side=where, scrap=scrap)
             cuts.append(w.fault)
         for edge, sign in ((q.start, 1), (q.end, -1)):
@@ -257,10 +265,12 @@ def _tight(q: Piece, edge: float, sign: int) -> dict[str, Any] | None:
     crossing, own = q.cut(q.whole, a, b), q.cut(q.whole, w.start, w.end)
     if not len(own) or not len(crossing) or crossing.min() < 0.06 * own.max() or q.cut(q.dry, w.start, w.end).max(initial=0) < 10 ** (-50 / 20):
         return None
-    what = "l'attacco" if sign > 0 else "la coda"
-    w.fault = _fault("parola", "lieve", edge, edge, f"il taglio cade a voce accesa accanto a «{_plain(w.text)}» ({q.who}): può mancarne {what}",
-                     f"spostare il bordo di circa un decimo di secondo {'prima' if sign > 0 else 'dopo'}", word=_plain(w.text), voice=q.who, lost=0.0,
-                     side="l'inizio" if sign > 0 else "la fine", scrap=False)
+    named = {"word": _plain(w.text), "voice": q.who}
+    said = (lang.t("the cut lands on live voice next to “{word}” ({voice}): its start may be missing", **named) if sign > 0 else
+            lang.t("the cut lands on live voice next to “{word}” ({voice}): its end may be missing", **named))
+    fix = lang.t("move the edge about a tenth of a second earlier") if sign > 0 else lang.t("move the edge about a tenth of a second later")
+    w.fault = _fault("parola", "lieve", edge, edge, said, fix, word=_plain(w.text), voice=q.who, lost=0.0,
+                     side="l'inizio" if sign > 0 else "la fine", scrap=False)  # it
     return w.fault
 
 
@@ -277,11 +287,11 @@ def _phrases(near: list[Piece], lo: float, hi: float) -> list[str]:
         if lo < q.end < hi:
             rest = [w["text"] for w in source[b + 1:b + 7] if w.get("row") == source[b].get("row")]
             if rest:
-                out.append(f"{q.who} si ferma a «{_plain(source[b]['text'])}» ma la frase continuava: «{_plain(' '.join(rest))}»")
+                out.append(lang.t("{voice} stops at “{word}” but the line went on: “{rest}”", voice=q.who, word=_plain(source[b]["text"]), rest=_plain(" ".join(rest))))
         if lo < q.start < hi:
             rest = [w["text"] for w in source[max(0, a - 6):a] if w.get("row") == source[a].get("row")]
             if rest:
-                out.append(f"{q.who} riparte da «{_plain(source[a]['text'])}» a metà frase, prima c'era: «{_plain(' '.join(rest))}»")
+                out.append(lang.t("{voice} comes back at “{word}” mid-line; before it was: “{rest}”", voice=q.who, word=_plain(source[a]["text"]), rest=_plain(" ".join(rest))))
     return out
 
 
@@ -322,9 +332,11 @@ def _overlaps(near: list[Piece], lo: float, hi: float) -> list[dict[str, Any]]:
                 one, two = (" ".join(_plain(w.text) for w in q.words if w.end > start + 0.05 and w.start < end - 0.05) for q in (a, b))
                 if one and difflib.SequenceMatcher(None, lyrics.bare(one), lyrics.bare(two)).ratio() > 0.8:
                     continue    # la stessa frase in due voci è un raddoppio
-                said = f"«{_cut(one)}» ({a.who}) e «{_cut(two)}» ({b.who})" if one and two else f"{a.who} e {b.who}"
+                said = (lang.t("“{one}” ({first}) and “{two}” ({second})", one=_cut(one), first=a.who, two=_cut(two), second=b.who) if one and two else
+                        lang.t("{first} and {second}", first=a.who, second=b.who))
                 out.append(_fault("accavallate", "lieve" if time < 0.5 else "media" if time < 1.5 else "grave", start, end,
-                                  f"due voci insieme per {_n(time)} s: {said}", "far finire la prima voce prima, spostare la seconda, o abbassarne una di almeno 10 dB (se è un coro voluto va bene così)"))
+                                  lang.t("two voices at once for {seconds} s: {voices}", seconds=_n(time), voices=said),
+                                  lang.t("end the first voice earlier, move the second, or turn one down by at least 10 dB (if it is meant as a choir, leave it)")))
     return out
 
 
@@ -344,8 +356,8 @@ def _swap(p: Project, pieces: list[Piece], at: float) -> dict[str, Any] | None:
     if min(abs(end - at), abs(start - at)) > 20:
         return None
     gap = max(0.0, start - end)
-    return {"gap": gap, "start": end, "end": start, "text": f"fra «{_plain(a.text)}» ({a.piece.who}) e «{_plain(b.text)}» ({b.piece.who}) passano {_n(gap)} s "
-            f"({_n(round(gap / (60 / p.bpm), 1))} movimenti)"}
+    return {"gap": gap, "start": end, "end": start, "text": lang.t("{gap} s between “{one}” ({first}) and “{two}” ({second}) ({beats} beats)", gap=_n(gap), one=_plain(a.text), first=a.piece.who,
+                                                                 two=_plain(b.text), second=b.piece.who, beats=_n(round(gap / (60 / p.bpm), 1)))}
 
 
 # --- buchi ---
@@ -361,8 +373,8 @@ def _holes(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, A
         if sum(k > 0.6 * (e - s) for k in sizes) > 3:
             continue        # un tratto rado (sola batteria, colpi staccati) tace di continuo: è il suo modo di suonare
         if end > lo and start < hi:
-            out.append(_fault("buco", "grave" if e - s >= 20 else "media", start, end, f"silenzio completo per {_n((e - s) / 20)} s",
-                              "avvicinare le clip o coprire con una coda, se non è una pausa voluta"))
+            out.append(_fault("buco", "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
+                              lang.t("move the clips closer or cover the gap with a tail, unless the pause is on purpose")))
     # il calo si giudica su un movimento intero, sennò lo spazio fra due colpi sembrerebbe un buco
     beat = max(4, round(60 / p.bpm * 20))
     if len(level) < 4 * beat:
@@ -378,8 +390,8 @@ def _holes(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, A
         if (e - s) / 20 > 6 or end <= lo or start >= hi or any(f["start"] < end + 0.5 and f["end"] > start - 0.5 for f in out):
             continue
         drop = min(np.median(db[max(0, s - side):s]), np.median(db[e:e + side])) - db[s:e].min()
-        out.append(_fault("buco", "media" if drop > 14 else "lieve", start, end, f"il volume cala di {round(drop)} dB e poi torna",
-                          "far entrare prima ciò che arriva dopo, o allungare ciò che finisce"))
+        out.append(_fault("buco", "media" if drop > 14 else "lieve", start, end, lang.t("the level drops {db} dB and then comes back", db=round(drop)),
+                          lang.t("bring in what comes next sooner, or extend what is ending")))
     return out
 
 
@@ -398,8 +410,8 @@ def _bass(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, An
     for (_, s), (e, _) in zip(on, on[1:]):
         start, end = a + s / 10, a + e / 10
         if end - start > bar * 1.1 and end > lo and start < hi and any(start - 0.3 <= t <= end + 0.3 for t in edges):
-            out.append(_fault("buco", "media", start, end, f"manca il basso per {_n(round(end - start, 1))} s ({_n(round((end - start) / bar, 1))} battute)",
-                              "allungare il basso che finisce, o far partire l'altro da un punto in cui suona già (in una salita può essere voluto)"))
+            out.append(_fault("buco", "media", start, end, lang.t("the bass is missing for {seconds} s ({bars} bars)", seconds=_n(round(end - start, 1)), bars=_n(round((end - start) / bar, 1))),
+                              lang.t("extend the bass that is ending, or start the other one where it is already playing (in a build this may be on purpose)")))
     return out
 
 
@@ -410,7 +422,7 @@ def _drummers(p: Project) -> dict[str, list[Track]]:
     out: dict[str, list[Track]] = {}
     for t in audible(p):
         if t.role != "fx" and _is_percussion(t):
-            out.setdefault(song(t) or (t.name if t.role == "drums" or t.kind == "midi" else "batteria"), []).append(t)
+            out.setdefault(song(t) or (t.name if t.role == "drums" or t.kind == "midi" else lang.t("drums##drummer")), []).append(t)
     return out
 
 
@@ -447,11 +459,11 @@ def _drums(p: Project, at: float, lo: float, hi: float, render: Render) -> list[
             if not double or max(fx, fy) > 4 * min(fx, fy) or (len(double) < 2 and abs(lines[double[0][0]] - at) > 60 / p.bpm) or len(double) < 0.3 * len(same):
                 continue
             late = float(np.median([d for _, d in double]))
-            count = f"{len(double)} colpi doppi su {len(same)}" if len(double) > 1 else "un colpo doppio"
+            count = lang.t("{count} doubled hits out of {total}", count=len(double), total=len(same)) if len(double) > 1 else lang.t("one doubled hit")
             first, second = (one, two) if late > 0 else (two, one)
             out.append(_fault("colpi", "lieve" if len(double) < 2 else "grave" if len(double) > 0.6 * len(same) and len(double) > 3 else "media",
-                              lines[double[0][0]], lines[double[-1][0]], f"{count}: la batteria di {second} arriva {round(abs(late) * 1000)} ms dopo quella di {first}",
-                              f"spostare la batteria di {second} di {round(abs(late) * 1000)} ms indietro, o tenerne una sola", ms=round(abs(late) * 1000)))
+                              lines[double[0][0]], lines[double[-1][0]], lang.t("{hits}: the drums in {second} land {ms} ms after those in {first}", hits=count, second=second, ms=round(abs(late) * 1000), first=first),
+                              lang.t("move the drums in {name} back {ms} ms, or keep only one set", name=second, ms=round(abs(late) * 1000)), ms=round(abs(late) * 1000)))
     steady = {}
     for name, tracks, x, _ in bands:
         if (here := _offset(x, lines)) is None:
@@ -463,13 +475,17 @@ def _drums(p: Project, at: float, lo: float, hi: float, render: Render) -> list[
         usual = _offset(far, lines)
         if usual is not None and abs(here - usual) > 0.025:
             by = round((here - usual) * 1000)
-            out.append(_fault("colpi", "media", lo, hi, f"qui la batteria di {name} è {abs(by)} ms {'in ritardo' if by > 0 else 'in anticipo'} rispetto a come suona nel resto del brano",
-                              f"spostarla di {abs(by)} ms {'indietro' if by > 0 else 'avanti'} in questo tratto", ms=abs(by)))
+            said = (lang.t("here the drums in {name} are {ms} ms late compared with the rest of the song", name=name, ms=abs(by)) if by > 0 else
+                    lang.t("here the drums in {name} are {ms} ms early compared with the rest of the song", name=name, ms=abs(by)))
+            fix = lang.t("move them back {ms} ms in this stretch", ms=abs(by)) if by > 0 else lang.t("move them forward {ms} ms in this stretch", ms=abs(by))
+            out.append(_fault("colpi", "media", lo, hi, said, fix, ms=abs(by)))
     if len(steady) == 2 and not any(f["kind"] == "colpi" for f in out):
         (one, x), (two, y) = steady.items()
         if abs(y - x) > 0.025:
-            out.append(_fault("colpi", "media", at, at, f"il tempo scatta: la batteria di {two} sta {round(abs(y - x) * 1000)} ms {'dopo' if y > x else 'prima di'} "
-                              f"{'' if y <= x else 'rispetto a '}quella di {one} sulla griglia", f"spostare le tracce di {two} di {round(abs(y - x) * 1000)} ms", ms=round(abs(y - x) * 1000)))
+            ms = round(abs(y - x) * 1000)
+            said = (lang.t("the timing jumps: on the grid, the drums in {two} sit {ms} ms after those in {one}", two=two, ms=ms, one=one) if y > x else
+                    lang.t("the timing jumps: on the grid, the drums in {two} sit {ms} ms before those in {one}", two=two, ms=ms, one=one))
+            out.append(_fault("colpi", "media", at, at, said, lang.t("move the tracks of {name} by {ms} ms", name=two, ms=ms), ms=ms))
     return out
 
 
@@ -532,10 +548,11 @@ def _read(p: Project, near: list[Piece], lo: float, hi: float, render: Render, r
         lost = {id(w) for x in still for w in x["words"]}
         for x in left:
             if sum(id(w) in lost for w in x["words"]) * 2 < len(x["words"]):
-                heard = f"si capisce «{_cut(x['heard'])}»" if x["heard"] else "non si capisce"
-                extra.append(_fault("testo", "media" if len(x["words"]) > 3 else "lieve", x["start"], x["end"],
-                                    f"riascoltando «{_cut(x['text'])}» ({x['words'][0].piece.who}) {heard}; la stessa voce senza effetti si capisce",
-                                    "meno eco e riverbero su queste parole, o farli partire dopo"))
+                named = {"text": _cut(x["text"]), "voice": x["words"][0].piece.who}
+                said = (lang.t("played back, “{text}” ({voice}) comes across as “{heard}”; the same voice without effects is clear", heard=_cut(x["heard"]), **named) if x["heard"] else
+                        lang.t("played back, “{text}” ({voice}) cannot be made out; the same voice without effects is clear", **named))
+                extra.append(_fault("testo", "media" if len(x["words"]) > 3 else "lieve", x["start"], x["end"], said,
+                                    lang.t("less echo and reverb on these words, or start them later")))
     rows = [{k: v for k, v in x.items() if k != "words"} for x in bad]
     return {"expected": " ".join(text), "heard": " ".join(w["text"].strip() for w in got), "like": like,
             "missing": [{k: v for k, v in x.items() if k != "heard"} for x in rows if not x["heard"]], "garbled": [x for x in rows if x["heard"]]}, extra
@@ -598,9 +615,10 @@ def _weigh(faults: list[dict[str, Any]], near: list[Piece], bad: list[dict[str, 
         f, step = w.fault, STEPS.index(w.fault["severity"])
         hit = next((x for x in bad if w in x["words"]), None)
         if hit is None:
-            f["severity"], f["text"] = STEPS[max(0, step - 1)], f["text"] + "; riascoltando si capisce lo stesso"
+            f["severity"], f["text"] = STEPS[max(0, step - 1)], lang.t("{fault}; played back, it is still clear", fault=f["text"])
         elif len(hit["words"]) <= 3:        # se manca tutta la frase il taglio non basta a spiegarlo
             told.append(hit)
             f["severity"] = STEPS[min(2, step + 1)]
-            f["text"] += f"; riascoltando si capisce «{hit['heard']}»" if hit["heard"] else "; riascoltando non si capisce"
+            f["text"] = (lang.t("{fault}; played back, it comes across as “{heard}”", fault=f["text"], heard=hit["heard"]) if hit["heard"] else
+                         lang.t("{fault}; played back, it cannot be made out", fault=f["text"]))
     return [x for x in bad if not any(x is t for t in told)]

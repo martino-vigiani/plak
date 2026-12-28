@@ -1,30 +1,30 @@
 # Mix
 
-Ordine: prima i volumi, poi il panorama, poi gli EQ, poi dinamica e spazio. Ogni passo si verifica con `listen_back`.
+Order: volumes first, then panning, then EQ, then dynamics and space. Every step is checked with `listen_back`.
 
-Bersagli per l'ascolto in cuffia e streaming: circa -14 LUFS sul brano intero, true peak ≤ -1 dBTP.
-Se il mix è troppo forte abbassa il master o le tracce, non affidarti al limiter.
+Targets for headphones and streaming: about -14 LUFS on the whole song, true peak ≤ -1 dBTP.
+If the mix is too loud turn down the master or the tracks, don't rely on the limiter.
 
-Volumi di partenza, rispetto a cassa e voce a 0 dB (poi a orecchio e coi numeri):
-rullante -2 · basso -3 · hi-hat -9 · piatti -10 · accordi (piano, chitarra) -6 · tappeti e archi -10 · melodia solista -4.
+Starting volumes, relative to kick and vocals at 0 dB (then by ear and by the numbers):
+snare -2 · bass -3 · hi-hat -9 · cymbals -10 · chords (piano, guitar) -6 · pads and strings -10 · lead melody -4.
 
-Panorama: cassa, rullante, basso e voce al centro. Accordi e chitarre ai lati (±0.3…0.6), percussioni leggere ±0.2…0.4.
+Panning: kick, snare, bass and vocals in the center. Chords and guitars to the sides (±0.3…0.6), light percussion ±0.2…0.4.
 
-Frequenze (effetto `eq` o `filter`):
-- tutto ciò che non è cassa o basso: filtro hp 90-150 Hz;
-- cassa e basso si dividono: se la cassa sta a 55-65 Hz, il basso si appoggia a 80-120, o viceversa;
-- voce: spazio tra 1 e 4 kHz togliendo 2-3 dB agli accordi; presenza con high shelf leggero;
-- fango a 200-400 Hz: taglio di 2-4 dB; asprezza a 2.5-4 kHz: taglio stretto.
+Frequencies (`eq` or `filter` effect):
+- everything that is not kick or bass: hp filter 90-150 Hz;
+- kick and bass split the lows: if the kick sits at 55-65 Hz, the bass rests at 80-120, or the other way round;
+- vocals: room between 1 and 4 kHz by taking 2-3 dB off the chords; presence with a light high shelf;
+- mud at 200-400 Hz: cut 2-4 dB; harshness at 2.5-4 kHz: narrow cut.
 
-Dinamica: `compressor` sulla voce (ratio 3, threshold -18, attack 10, release 120), sulla batteria (ratio 4, attack 20 per lasciare il colpo), sul basso (ratio 4). Pompaggio: `duck` sul basso con source la cassa (amountDb 4-8, release 120-200); per la voce, duck leggero (2-3 dB) sugli accordi con source la voce.
+Dynamics: `compressor` on the vocals (ratio 3, threshold -18, attack 10, release 120), on the drums (ratio 4, attack 20 to keep the punch), on the bass (ratio 4). Pumping: `duck` on the bass with the kick as source (amountDb 4-8, release 120-200); for the vocals, a light duck (2-3 dB) on the chords with the vocals as source.
 
-Spazio: un riverbero coerente (stessa famiglia), poco sulla cassa e niente sul basso. Voce: plate, mix 0.15-0.25, predelayMs 30. Delay a tempo: un quarto = 60000/bpm ms, un ottavo = metà.
+Space: one consistent reverb (same family), little on the kick and none on the bass. Vocals: plate, mix 0.15-0.25, predelayMs 30. Delay in time: a quarter = 60000/bpm ms, an eighth = half.
 
-Calore: `saturation` drive 0.15-0.35 su basso e batteria. Larghezza: `width` 1.2-1.5 su tappeti, mai sul basso.
+Warmth: `saturation` drive 0.15-0.35 on bass and drums. Width: `width` 1.2-1.5 on pads, never on the bass.
 
-Volume finale: `mix_tracks` con `lufs=-14` porta il master a segno riascoltando, e dice se il limiter lavora troppo.
+Final level: `mix_tracks` with `lufs=-14` brings the master to target by listening back, and says whether the limiter is working too hard.
 
-Ricette:
-- batteria più potente: volume +2…3, `compressor` threshold -20, ratio 3, attackMs 15, makeupDb 5, poi `saturation` drive 0.45. La spinta alza anche i piatti: `eq` highFreq 8000, highGain -4…-6;
-- lasciare spazio alla melodia: sugli accordi `eq` midFreq 2500, midGain -3 e `duck` con source la melodia (amountDb 2-4, attackMs 15, releaseMs 250);
-- basso che pompa: `duck` sul basso con source la cassa, amountDb 7-10, releaseMs 180-220 a 120 bpm.
+Recipes:
+- punchier drums: volume +2…3, `compressor` threshold -20, ratio 3, attackMs 15, makeupDb 5, then `saturation` drive 0.45. The push raises the cymbals too: `eq` highFreq 8000, highGain -4…-6;
+- making room for the melody: on the chords `eq` midFreq 2500, midGain -3 and `duck` with the melody as source (amountDb 2-4, attackMs 15, releaseMs 250);
+- pumping bass: `duck` on the bass with the kick as source, amountDb 7-10, releaseMs 180-220 at 120 bpm.

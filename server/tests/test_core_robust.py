@@ -290,9 +290,18 @@ def test_first_run_without_uv_says_what_to_install(tmp_path):
     (tmp_path / "repo" / "server").mkdir()
     script = tmp_path / "repo" / "scripts" / "plak"
     script.write_bytes((REPO / "scripts" / "plak").read_bytes())
-    r = subprocess.run(["/bin/bash", str(script)], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
-                       capture_output=True, text=True, timeout=30)
-    assert r.returncode == 1 and "Manca «uv»" in r.stderr
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+
+    def run(**more):
+        return subprocess.run(["/bin/bash", str(script)], env={**env, **more}, capture_output=True, text=True, timeout=30)
+
+    r = run()
+    assert r.returncode == 1 and "Install it with: brew install uv" in r.stderr
+    assert "Manca «uv»" in run(PLAK_LANG="it").stderr
+    data = tmp_path / "Library/Application Support/Plak"      # senza PLAK_LANG vale la scelta salvata
+    data.mkdir(parents=True)
+    (data / "settings.json").write_text('{"language":"it"}')
+    assert "Manca «uv»" in run().stderr and "Manca «uv»" not in run(PLAK_LANG="en").stderr
 
 
 def test_a_corrupted_instrument_download_is_thrown_away(tmp_path, monkeypatch):

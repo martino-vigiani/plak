@@ -2,6 +2,7 @@
 import { MapPin, MessageCircle, Pencil, Repeat, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { player } from "../audio/player.ts";
+import { t } from "../i18n.ts";
 import { clock } from "../model/format.ts";
 import { editMark, goToMark, leave, moveMark, removeMark, useMarks, writeMark } from "../state/marks.ts";
 import { get, useStore } from "../state/store.ts";
@@ -13,27 +14,27 @@ import { RULER } from "./paint.ts";
 import { view } from "./view.ts";
 import "../styles/marks.css";
 
-const when = (m: Marker): string => (m.end === null ? `a ${clock(m.start)}` : `da ${clock(m.start)} a ${clock(m.end)}`);
+const when = (m: Marker): string => (m.end === null ? t("at {time}", { time: clock(m.start) }) : t("from {start} to {end}", { start: clock(m.start), end: clock(m.end) }));
 
 /** Ciò che si può fare in un istante del brano, uguale ovunque si prema col tasto destro. Oltre la fine vale la fine. */
 export function hereMenu(at: number): MenuEntry[] {
-  const t = Math.max(0, Math.min(at, get().project?.duration ?? at));
+  const here = Math.max(0, Math.min(at, get().project?.duration ?? at));
   return [
-    { label: "Ascolta da qui", icon: Volume2, run: () => void player.play(t).catch(() => {}) },
-    { label: `Aggiungi un punto a ${clock(t)}`, icon: MapPin, run: () => leave(t) },
+    { label: t("Play from here"), icon: Volume2, run: () => void player.play(here).catch(() => {}) },
+    { label: t("Add a marker at {time}", { time: clock(here) }), icon: MapPin, run: () => leave(here) },
   ];
 }
 
 export function markMenu(at: { x: number; y: number } | HTMLElement, m: Marker): void {
   const { start, end } = m;
-  openMenu(at, "Punto", [
-    { title: m.text || `${m.end === null ? "Punto" : "Tratto"} ${when(m)}` },
-    { label: m.end === null ? "Elimina il punto" : "Elimina il tratto", icon: Trash2, run: () => removeMark(m) },
+  openMenu(at, t("Marker"), [
+    { title: m.text || (m.end === null ? t("Marker {when}", { when: when(m) }) : t("Range {when}", { when: when(m) })) },
+    { label: m.end === null ? t("Delete the marker") : t("Delete the range##marker"), icon: Trash2, run: () => removeMark(m) },
     "-",
-    { label: "Ascolta da qui", icon: Volume2, run: () => void player.play(start).catch(() => {}) },
-    ...(end !== null ? [{ label: "Ripeti il tratto", icon: Repeat, run: () => { player.setLoop({ start, end }); void player.play(start).catch(() => {}); } }] : []),
-    { label: m.text ? "Cambia nome" : "Dagli un nome", icon: Pencil, run: () => editMark(m.id) },
-    { label: "Chiedi a Claude", icon: MessageCircle, run: () => focusChat(`${m.text ? `Al punto «${m.text}»` : "Al punto"} (${when(m)}): `) },
+    { label: t("Play from here"), icon: Volume2, run: () => void player.play(start).catch(() => {}) },
+    ...(end !== null ? [{ label: t("Loop the range##marker"), icon: Repeat, run: () => { player.setLoop({ start, end }); void player.play(start).catch(() => {}); } }] : []),
+    { label: m.text ? t("Rename") : t("Name it"), icon: Pencil, run: () => editMark(m.id) },
+    { label: t("Ask Claude"), icon: MessageCircle, run: () => focusChat(`${m.text ? t("At the marker “{name}” ({when}):", { name: m.text, when: when(m) }) : t("At the marker ({when}):", { when: when(m) })} `) },
   ]);
 }
 
@@ -67,7 +68,7 @@ function Field({ m }: { m: Marker }) {
     return () => { if (back instanceof HTMLElement && back.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true }); };
   }, []);
   return (
-    <input ref={ref} className="mark-field" style={{ top: RULER.sections }} defaultValue={m.text} maxLength={200} placeholder="Un nome, se serve" aria-label={`Nome del punto ${when(m)}`} autoComplete="off" enterKeyHint="done"
+    <input ref={ref} className="mark-field" style={{ top: RULER.sections }} defaultValue={m.text} maxLength={200} placeholder={t("A name, if you like")} aria-label={t("Marker name, {when}", { when: when(m) })} autoComplete="off" enterKeyHint="done"
       onBlur={(e) => { if (!drop.current) writeMark(m, e.currentTarget.value); if (useMarks.getState().edit === m.id) editMark(null); }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
@@ -83,7 +84,7 @@ export function MarkList() {
   const marks = useStore((s) => s.project?.markers) ?? [];
   if (!marks.length) return null;
   return (
-    <ul className="sr" aria-label="Punti">
+    <ul className="sr" aria-label={t("Markers")}>
       {marks.map((m) => (
         <li key={m.id}><button type="button" aria-keyshortcuts="F2 Delete Alt+ArrowLeft Alt+ArrowRight" onFocus={(e) => { hoverMark(m.id, e.currentTarget.matches(":focus-visible")); view.reveal(m.start); }} onBlur={() => hoverMark(null)}
           onClick={() => goToMark(m)} onContextMenu={(e) => { e.preventDefault(); markMenu(e.currentTarget, m); }}
@@ -93,7 +94,7 @@ export function MarkList() {
             if (e.key === "F2") { e.preventDefault(); editMark(m.id); }
             else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); removeMark(m); }
             else if (by && e.altKey) { e.preventDefault(); moveMark(m, m.start + by, m.end === null ? null : m.end + by); }
-          }}>{m.text || "Punto"}, {when(m)}</button></li>
+          }}>{m.text || t("Marker")}, {when(m)}</button></li>
       ))}
     </ul>
   );

@@ -13,11 +13,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from . import lang
 from .cover import allowed, is_web_page
 from .delta import sort_notes
 from .effects import EFFECTS, check_params, check_value, merge_params
 from .errors import NotFound, OpError, explain
 from .harmony import transpose_chord, transpose_key, uses_flats
+from .lang import mark
 from .models import (
     AutomationPoint, Clip, Effect, Marker, Model, Note, Project, Track, new_id,
 )
@@ -73,7 +75,7 @@ class _Draft:
                     self._own.add(id(t))
                     self._keep(t)
                 return t
-        raise NotFound(f"La traccia «{track_id}» non esiste. {_listing('Tracce', self.p.tracks)}")
+        raise NotFound(lang.t("Track “{id}” does not exist. {tracks}", id=track_id, tracks=_listing("tracks", self.p.tracks)))
 
     def clip(self, track_id: Any, clip_id: Any) -> tuple[Track, int, Clip]:
         """La clip in copia modificabile, già al suo posto nella traccia."""
@@ -88,8 +90,8 @@ class _Draft:
                 return track, i, c
         for other in self.p.tracks:
             if any(c.id == clip_id for c in other.clips):
-                raise NotFound(f"La clip «{clip_id}» sta nella traccia «{other.id}» ({other.name}), non in «{track_id}»")
-        raise NotFound(f"La clip «{clip_id}» non esiste nella traccia «{track.name}». {_listing('Clip', track.clips)}")
+                raise NotFound(lang.t("Clip “{clip}” is in track “{id}” ({name}), not in “{wanted}”", clip=clip_id, id=other.id, name=other.name, wanted=track_id))
+        raise NotFound(lang.t("Clip “{clip}” does not exist in track “{track}”. {clips}", clip=clip_id, track=track.name, clips=_listing("clips", track.clips)))
 
     def _keep(self, obj: Any) -> None:
         # finché la bozza vive, gli id() degli oggetti copiati non si possono riusare
@@ -104,12 +106,21 @@ class _Draft:
         return out
 
 
-def _listing(title: str, items: Iterable[Any], limit: int = 40) -> str:
+# vuoto, elenco, elenco tagliato: frasi intere, ognuna con la sua concordanza
+_LISTS = {
+    "tracks": (mark("Tracks: none."), mark("Tracks: {items}."), mark("Tracks: {items} and {n} more.")),
+    "clips": (mark("Clips: none."), mark("Clips: {items}."), mark("Clips: {items} and {n} more.")),
+    "effects": (mark("Effects: none."), mark("Effects: {items}."), mark("Effects: {items} and {n} more.")),
+}
+
+
+def _listing(kind: str, items: Iterable[Any], limit: int = 40) -> str:
     items = list(items)
+    none, whole, cut = _LISTS[kind]
     if not items:
-        return f"{title}: nessuna."
-    shown = ", ".join(f"{i.id} ({getattr(i, 'name', '') or getattr(i, 'type', '') or 'senza nome'})" for i in items[:limit])
-    return f"{title}: {shown}" + (f" e altre {len(items) - limit}." if len(items) > limit else ".")
+        return lang.t(none)
+    shown = ", ".join(f"{i.id} ({getattr(i, 'name', '') or getattr(i, 'type', '') or lang.t('unnamed')})" for i in items[:limit])
+    return lang.t(cut, items=shown, n=len(items) - limit) if len(items) > limit else lang.t(whole, items=shown)
 
 
 # --- lettura dei parametri ---------------------------------------------------
@@ -120,7 +131,7 @@ _NOTHING = object()
 def _get(op: dict[str, Any], name: str, default: Any = _NOTHING) -> Any:
     if op.get(name) is None:
         if default is _NOTHING:
-            raise OpError(f"manca «{name}»")
+            raise OpError(lang.t("“{name}” is missing", name=name))
         return default
     return op[name]
 
@@ -128,16 +139,16 @@ def _get(op: dict[str, Any], name: str, default: Any = _NOTHING) -> Any:
 def _number(op: dict[str, Any], name: str, low: float, high: float, default: Any = _NOTHING) -> float:
     value = _get(op, name, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise OpError(f"«{name}» deve essere un numero, non {value!r}")
+        raise OpError(lang.t("“{name}” must be a number, not {value}", name=name, value=repr(value)))
     if not low <= value <= high:
-        raise OpError(f"«{name}» deve stare tra {low:g} e {high:g}, non {value:g}")
+        raise OpError(lang.t("“{name}” must be between {low} and {high}, not {value}", name=name, low=f"{low:g}", high=f"{high:g}", value=f"{value:g}"))
     return float(value)
 
 
 def _integer(op: dict[str, Any], name: str, low: int, high: int, default: Any = _NOTHING) -> int:
     value = _number(op, name, low, high, default)
     if value != int(value):
-        raise OpError(f"«{name}» deve essere un numero intero, non {value:g}")
+        raise OpError(lang.t("“{name}” must be a whole number, not {value}", name=name, value=f"{value:g}"))
     return int(value)
 
 
@@ -146,14 +157,14 @@ def _object(op: dict[str, Any], name: str) -> dict[str, Any]:
     if isinstance(value, Model):
         return value.json_dict()
     if not isinstance(value, dict):
-        raise OpError(f"«{name}» deve essere un oggetto")
+        raise OpError(lang.t("“{name}” must be an object", name=name))
     return dict(value)
 
 
 def _list(op: dict[str, Any], name: str, default: Any = _NOTHING) -> list:
     value = _get(op, name, default)
     if not isinstance(value, (list, tuple)):
-        raise OpError(f"«{name}» deve essere una lista")
+        raise OpError(lang.t("“{name}” must be a list", name=name))
     return list(value)
 
 
@@ -163,7 +174,7 @@ def _build[M: Model](cls: type[M], data: dict[str, Any], where: str) -> M:
     except ValidationError as exc:
         message = explain(exc, where)
         if any(e["type"] == "extra_forbidden" for e in exc.errors(include_url=False)):
-            message += f". Campi ammessi: {', '.join(f.alias or n for n, f in cls.model_fields.items())}"
+            message = lang.t("{message}. Allowed fields: {fields}", message=message, fields=", ".join(f.alias or n for n, f in cls.model_fields.items()))
         raise OpError(message) from None
 
 
@@ -171,12 +182,13 @@ def _assign(obj: Model, patch: dict[str, Any], allowed: dict[str, str], where: s
     """Applica solo i campi ammessi, validandoli uno a uno."""
     by_name = {**{alias: field for alias, field in allowed.items()}, **{f: f for f in allowed.values()}}
     if not patch:
-        raise OpError(f"{where}: «patch» è vuoto. Campi: {', '.join(allowed)}")
+        raise OpError(lang.t("{where}: “patch” is empty. Fields: {fields}", where=where, fields=", ".join(allowed)))
     for key, value in patch.items():
         field = by_name.get(key)
         if not field:
-            hint = (hints or {}).get(key)
-            raise OpError(f"{where}: «{key}» non si può cambiare qui. " + (hint or f"Campi: {', '.join(allowed)}"))
+            if hint := (hints or {}).get(key):
+                raise OpError(lang.t("{where}: “{key}” cannot be changed here. {hint}", where=where, key=key, hint=lang.t(hint)))
+            raise OpError(lang.t("{where}: “{key}” cannot be changed here. Fields: {fields}", where=where, key=key, fields=", ".join(allowed)))
         try:
             type(obj).__pydantic_validator__.validate_assignment(obj, field, value)
         except ValidationError as exc:
@@ -199,43 +211,43 @@ MARKERS = 300
 
 def _check_gain(value: float, where: str) -> None:
     if not -100 <= value <= 24:
-        raise OpError(f"{where}: «gainDb» deve stare tra -100 e 24 dB, non {value:g}")
+        raise OpError(lang.t("{where}: “gainDb” must be between -100 and 24 dB, not {value}", where=where, value=f"{value:g}"))
 
 
 def _fix_clip(d: _Draft, track: Track, clip: Clip) -> None:
     """Coerenza della clip con la traccia e con l'audio a cui punta."""
-    where = f"Clip «{clip.name or clip.id}»"
+    where = lang.t("Clip “{name}”", name=clip.name or clip.id)
     if clip.duration <= 0:
-        raise OpError(f"{where}: «duration» deve essere maggiore di zero")
+        raise OpError(lang.t("{where}: “duration” must be greater than zero", where=where))
     if clip.start < 0:
-        raise OpError(f"{where}: «start» non può essere negativo ({clip.start:g})")
+        raise OpError(lang.t("{where}: “start” cannot be negative ({value})", where=where, value=f"{clip.start:g}"))
     if clip.offset < 0:
-        raise OpError(f"{where}: «offset» non può essere negativo ({clip.offset:g})")
+        raise OpError(lang.t("{where}: “offset” cannot be negative ({value})", where=where, value=f"{clip.offset:g}"))
     if clip.fade_in < 0 or clip.fade_out < 0:
-        raise OpError(f"{where}: le dissolvenze non possono essere negative")
+        raise OpError(lang.t("{where}: fades cannot be negative", where=where))
     _check_gain(clip.gain_db, where)
     if abs(clip.transpose) > SEMITONES:
-        raise OpError(f"{where}: «transpose» deve stare tra -{SEMITONES} e {SEMITONES} semitoni")
+        raise OpError(lang.t("{where}: “transpose” must be between -{limit} and {limit} semitones", where=where, limit=SEMITONES))
     if track.kind == "midi":
         if clip.asset_id is not None:
-            raise OpError(f"{where}: in una traccia midi si mettono «notes», non «assetId»")
+            raise OpError(lang.t("{where}: a midi track takes “notes”, not “assetId”", where=where))
         if clip.stretch != 1:
-            raise OpError(f"{where}: «stretch» vale solo per l'audio. Per le note si usa notes.set o project.setTempo")
+            raise OpError(lang.t("{where}: “stretch” only works on audio. For notes use notes.set or project.setTempo", where=where))
         if clip.transpose != int(clip.transpose):
-            raise OpError(f"{where}: nelle clip midi «transpose» è in semitoni interi")
+            raise OpError(lang.t("{where}: in midi clips “transpose” is in whole semitones", where=where))
         clip.notes = clip.notes if clip.notes is not None else []
     else:
         if clip.notes is not None:
-            raise OpError(f"{where}: le note vanno in una traccia con kind=\"midi\"")
+            raise OpError(lang.t("{where}: notes go in a track with kind=\"midi\"", where=where))
         if clip.asset_id is None:
-            raise OpError(f"{where}: manca «assetId»")
+            raise OpError(lang.t("{where}: “assetId” is missing", where=where))
         if not STRETCH[0] - 1e-9 <= clip.stretch <= STRETCH[1] + 1e-9:
-            raise OpError(f"{where}: «stretch» deve stare tra {STRETCH[0]:g} e {STRETCH[1]:g}, non {clip.stretch:g}")
+            raise OpError(lang.t("{where}: “stretch” must be between {low} and {high}, not {value}", where=where,
+                                 low=f"{STRETCH[0]:g}", high=f"{STRETCH[1]:g}", value=f"{clip.stretch:g}"))
         length = _asset_length(d, clip, where)
         if clip.offset + clip.duration > length + _EPS:
-            raise OpError(
-                f"{where}: «offset» + «duration» ({clip.offset + clip.duration:.3f} s) supera l'audio disponibile ({length:.3f} s)"
-            )
+            raise OpError(lang.t("{where}: “offset” + “duration” ({total} s) is longer than the audio ({length} s)", where=where,
+                                 total=f"{clip.offset + clip.duration:.3f}", length=f"{length:.3f}"))
         if clip.offset + clip.duration > length:
             clip.duration = max(length - clip.offset, 1e-3)
     clip.fade_in = min(clip.fade_in, clip.duration)
@@ -245,7 +257,7 @@ def _fix_clip(d: _Draft, track: Track, clip: Clip) -> None:
 def _asset_length(d: _Draft, clip: Clip, where: str) -> float:
     seconds = d.asset_duration(clip.asset_id or "")
     if seconds is None:
-        raise NotFound(f"{where}: l'audio «{clip.asset_id}» non esiste in questo progetto")
+        raise NotFound(lang.t("{where}: audio “{id}” does not exist in this project", where=where, id=clip.asset_id))
     return played_length(clip, seconds)
 
 
@@ -257,11 +269,11 @@ def _new_clip(d: _Draft, track: Track, data: Any, taken: set[str]) -> Clip:
     if isinstance(data, Model):
         data = data.json_dict()
     if not isinstance(data, dict):
-        raise OpError("«clip» deve essere un oggetto")
+        raise OpError(lang.t("“{name}” must be an object", name="clip"))
     data = dict(data)
     if data.get("duration") is None:
         if track.kind == "midi":
-            probe = [_build(Note, n if isinstance(n, dict) else {}, f"nota {i + 1}") for i, n in enumerate(data.get("notes") or [])]
+            probe = [_build(Note, n if isinstance(n, dict) else {}, lang.t("note {n}", n=i + 1)) for i, n in enumerate(data.get("notes") or [])]
             data["duration"] = _notes_end(probe) or 1.0
         else:
             asset_id = data.get("assetId") or data.get("asset_id")
@@ -270,8 +282,8 @@ def _new_clip(d: _Draft, track: Track, data: Any, taken: set[str]) -> Clip:
                 offset, stretch = data.get("offset") or 0.0, data.get("stretch") or 1.0
                 if isinstance(offset, (int, float)) and isinstance(stretch, (int, float)):
                     data["duration"] = seconds * stretch - offset
-    clip = _build(Clip, data, "Clip")
-    _claim(clip.id, taken, "clip")
+    clip = _build(Clip, data, lang.t("Clip"))
+    _claim(clip.id, taken, mark("clip##id"))
     if clip.notes is not None:
         clip.notes = _check_notes(clip.notes)
     # lo stato della resa lo decide lo store
@@ -284,9 +296,9 @@ def _new_clip(d: _Draft, track: Track, data: Any, taken: set[str]) -> Clip:
 
 def _claim(new: str, taken: set[str], what: str) -> None:
     if not new or not all(ch.isalnum() or ch in "_-" for ch in new) or len(new) > 64:
-        raise OpError(f"L'id di {what} «{new}» non è valido: solo lettere, cifre, _ e - (o niente, e lo sceglie Plak)")
+        raise OpError(lang.t("The {what} id “{id}” is not valid: only letters, digits, _ and - (or leave it out and Plak picks one)", what=lang.t(what), id=new))
     if new in taken:
-        raise OpError(f"L'id «{new}» è già usato: se ne scelga un altro o si lasci vuoto")
+        raise OpError(lang.t("The id “{id}” is already used: pick another or leave it empty", id=new))
     taken.add(new)
 
 
@@ -294,9 +306,9 @@ def _check_notes(notes: list[Note]) -> list[Note]:
     seen: set[str] = set()
     for n in notes:
         if n.start < 0:
-            raise OpError(f"La nota «{n.id}» comincia prima della clip (start {n.start:g})")
+            raise OpError(lang.t("Note “{id}” starts before the clip (start {start})", id=n.id, start=f"{n.start:g}"))
         if n.id in seen:
-            raise OpError(f"Due note hanno lo stesso id «{n.id}»")
+            raise OpError(lang.t("Two notes have the same id “{id}”", id=n.id))
         seen.add(n.id)
     return sort_notes(notes)
 
@@ -307,7 +319,7 @@ def _check_effect(d: _Draft, effect: Effect, owner: str) -> None:
         source = effect.params["source"]
         if source and (source == owner or all(t.id != source for t in d.p.tracks)):
             others = [t for t in d.p.tracks if t.id != owner]
-            raise OpError(f"duck.source «{source}» non è un'altra traccia. {_listing('Tracce', others)}")
+            raise OpError(lang.t("duck.source “{source}” is not another track. {tracks}", source=source, tracks=_listing("tracks", others)))
 
 
 def _check_automation(track: Track, param: str) -> None:
@@ -316,11 +328,11 @@ def _check_automation(track: Track, param: str) -> None:
     effect_id, _, name = param.partition(".")
     effect = next((e for e in track.effects if e.id == effect_id), None)
     if effect is None:
-        raise OpError(f"Automazione «{param}»: usare gainDb, pan o <effectId>.<parametro>. {_listing('Effetti', track.effects)}")
+        raise OpError(lang.t("Automation “{param}”: use gainDb, pan or <effectId>.<parameter>. {effects}", param=param, effects=_listing("effects", track.effects)))
     spec = EFFECTS[effect.type]
     numeric = [k for k, v in spec.items() if len(v) == 3]
     if name not in numeric:
-        raise OpError(f"L'effetto {effect.type} non ha «{name}» da automatizzare. Parametri: {', '.join(numeric)}")
+        raise OpError(lang.t("The {kind} effect has no “{name}” to automate. Parameters: {names}", kind=effect.type, name=name, names=", ".join(numeric)))
 
 
 def _points(track: Track, param: str, raw: list[Any]) -> list[AutomationPoint]:
@@ -329,15 +341,16 @@ def _points(track: Track, param: str, raw: list[Any]) -> list[AutomationPoint]:
     for i, item in enumerate(raw):
         if isinstance(item, Model):
             item = item.json_dict()
-        point = _build(AutomationPoint, item, f"Punto {i + 1}")
+        where = lang.t("Point {n}", n=i + 1)
+        point = _build(AutomationPoint, item, where)
         if point.time < 0:
-            raise OpError(f"Punto {i + 1}: «time» non può essere negativo")
+            raise OpError(lang.t("{where}: “time” cannot be negative", where=where))
         if param == "gainDb":
             # sotto -100 è silenzio: ci si arriva abbassando il cursore di una traccia che sfuma
-            _check_gain(point.value if point.value < -400 else max(-100.0, point.value), f"Punto {i + 1}")
+            _check_gain(point.value if point.value < -400 else max(-100.0, point.value), where)
         elif param == "pan":
             if not -1 <= point.value <= 1:
-                raise OpError(f"Punto {i + 1}: «pan» deve stare tra -1 e 1, non {point.value:g}")
+                raise OpError(lang.t("{where}: “pan” must be between -1 and 1, not {value}", where=where, value=f"{point.value:g}"))
         else:
             effect_id, _, name = param.partition(".")
             kind = next(e.type for e in track.effects if e.id == effect_id)
@@ -347,18 +360,18 @@ def _points(track: Track, param: str, raw: list[Any]) -> list[AutomationPoint]:
 
 
 def _check_track(track: Track) -> None:
-    where = f"Traccia «{track.name}»"
+    where = lang.t("Track “{name}”", name=track.name)
     if not track.name.strip():
-        raise OpError("La traccia ha bisogno di un nome")
+        raise OpError(lang.t("The track needs a name"))
     _check_gain(track.gain_db, where)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", track.color):
-        raise OpError(f"{where}: «color» deve essere come #3B5BFF, non {track.color!r}")
+        raise OpError(lang.t("{where}: “color” must look like #3B5BFF, not {value}", where=where, value=repr(track.color)))
     if track.kind == "midi":
         if not track.instrument:
-            raise OpError(f"{where}: una traccia midi ha bisogno di «instrument» (un id del catalogo strumenti)")
+            raise OpError(lang.t("{where}: a midi track needs “instrument” (an id from the instrument catalog)", where=where))
         _check_instrument(track.instrument, where)
     elif track.instrument:
-        raise OpError(f"{where}: «instrument» vale solo per le tracce midi")
+        raise OpError(lang.t("{where}: “instrument” only applies to midi tracks", where=where))
 
 
 def _check_instrument(instrument: str, where: str) -> None:
@@ -376,8 +389,9 @@ def _check_instrument(instrument: str, where: str) -> None:
         near = [i.id for i in catalog.search(instrument.replace(".", " "))][:6]
     except Exception:
         near = []
-    hint = f" Simili: {', '.join(near)}." if near else " L'elenco è in GET /api/instruments."
-    raise OpError(f"{where}: lo strumento «{instrument}» non esiste.{hint}")
+    if near:
+        raise OpError(lang.t("{where}: instrument “{name}” does not exist. Similar: {names}.", where=where, name=instrument, names=", ".join(near)))
+    raise OpError(lang.t("{where}: instrument “{name}” does not exist. The list is at GET /api/instruments.", where=where, name=instrument))
 
 
 def _pick_color(p: Project, role: str) -> str:
@@ -410,10 +424,10 @@ def _op(name: str, *keys: str):
 def _check_source(source: dict[str, Any]) -> None:
     url, cover = source.get("url"), source.get("thumbnail")
     if url is not None and not (isinstance(url, str) and is_web_page(url)):
-        raise OpError("«source.url» deve essere un indirizzo http o https")
+        raise OpError(lang.t("“source.url” must be an http or https address"))
     if cover is not None and not (isinstance(cover, str) and allowed(cover)):
-        raise OpError("«source.thumbnail» deve essere una miniatura di YouTube (https://i.ytimg.com/…) "
-                      "o un'immagine dentro la cartella del progetto, con percorso relativo")
+        raise OpError(lang.t("“source.thumbnail” must be a YouTube thumbnail (https://i.ytimg.com/…) "
+                             "or an image inside the project folder, with a relative path"))
 
 
 @_op("project.update", "patch")
@@ -422,27 +436,27 @@ def _project_update(d: _Draft, op: dict[str, Any]) -> None:
     if isinstance(patch.get("source"), dict):
         _check_source(patch["source"])
         patch["source"] = {**d.p.source.json_dict(), **patch["source"]}
-    _assign(d.p, patch, _PROJECT_PATCH, "Progetto", {
-        "master": "Per il master si usa master.update o effect.* con target \"master\".",
-        "tracks": "Per le tracce si usano track.* e clip.*.",
-        "duration": "La durata si calcola da sola dalle clip.",
-        "markers": "Per i segnaposti si usa marker.*.",
+    _assign(d.p, patch, _PROJECT_PATCH, lang.t("Project"), {
+        "master": mark("For the master use master.update or effect.* with target \"master\"."),
+        "tracks": mark("For tracks use track.* and clip.*."),
+        "duration": mark("The duration comes from the clips."),
+        "markers": mark("For markers use marker.*."),
     })
     if not d.p.name.strip():
-        raise OpError("Il progetto ha bisogno di un nome")
+        raise OpError(lang.t("The project needs a name"))
     if not BPM[0] <= d.p.bpm <= BPM[1]:
-        raise OpError(f"«bpm» deve stare tra {BPM[0]:g} e {BPM[1]:g}, non {d.p.bpm:g}")
+        raise OpError(lang.t("“{name}” must be between {low} and {high}, not {value}", name="bpm", low=f"{BPM[0]:g}", high=f"{BPM[1]:g}", value=f"{d.p.bpm:g}"))
     num, den = d.p.time_signature
     if not 1 <= num <= 32 or den not in (1, 2, 4, 8, 16, 32):
-        raise OpError(f"Tempo {num}/{den} non valido: es. [4, 4], [3, 4], [6, 8]")
+        raise OpError(lang.t("Time signature {num}/{den} is not valid: e.g. [4, 4], [3, 4], [6, 8]", num=num, den=den))
     for name in ("beats", "downbeats"):
         values = getattr(d.p, name)
         if any(b < a for a, b in zip(values, values[1:])):
-            raise OpError(f"«{name}» deve essere in ordine crescente")
+            raise OpError(lang.t("“{name}” must be in ascending order", name=name))
     for name in ("chords", "sections"):
         for item in getattr(d.p, name):
             if item.end <= item.start:
-                raise OpError(f"«{name}»: ogni voce deve finire dopo l'inizio (start {item.start:g}, end {item.end:g})")
+                raise OpError(lang.t("“{name}”: each item must end after it starts (start {start}, end {end})", name=name, start=f"{item.start:g}", end=f"{item.end:g}"))
 
 
 @_op("project.setTempo", "bpm")
@@ -474,11 +488,12 @@ def _set_tempo(d: _Draft, op: dict[str, Any]) -> None:
                 clip.stretch = _snap(clip.stretch * r)
                 if not STRETCH[0] <= clip.stretch <= STRETCH[1]:
                     slow = STRETCH[1] / clip.stretch
-                    raise OpError(
-                        f"{bpm:g} bpm è troppo lontano: «{clip.name or track.name}» andrebbe stirata {clip.stretch:.2f} volte "
-                        f"(limiti {STRETCH[0]:g}–{STRETCH[1]:g})"
-                        + (f". Il minimo qui è circa {math.ceil(bpm / slow)} bpm" if clip.stretch > STRETCH[1] else "")
-                    )
+                    said = {"bpm": f"{bpm:g}", "name": clip.name or track.name, "stretch": f"{clip.stretch:.2f}",
+                            "low": f"{STRETCH[0]:g}", "high": f"{STRETCH[1]:g}"}
+                    if clip.stretch > STRETCH[1]:
+                        raise OpError(lang.t("{bpm} bpm is too far: “{name}” would have to be stretched {stretch} times (limits {low}–{high}). "
+                                             "The minimum here is about {minimum} bpm", minimum=math.ceil(bpm / slow), **said))
+                    raise OpError(lang.t("{bpm} bpm is too far: “{name}” would have to be stretched {stretch} times (limits {low}–{high})", **said))
 
 
 def _snap(value: float) -> float:
@@ -503,11 +518,12 @@ def _transpose(d: _Draft, op: dict[str, Any]) -> None:
             if t.kind == "audio":
                 clip.transpose = round(clip.transpose + semitones, 6)
                 if abs(clip.transpose) > SEMITONES:
-                    raise OpError(f"La clip «{clip.name or t.name}» arriverebbe a {clip.transpose:+g} semitoni: il limite è ±{SEMITONES}")
+                    raise OpError(lang.t("Clip “{name}” would reach {value} semitones: the limit is ±{limit}", name=clip.name or t.name,
+                                         value=f"{clip.transpose:+g}", limit=SEMITONES))
                 continue
             for n in clip.notes or []:
                 if not 0 <= n.pitch + semitones <= 127:
-                    raise OpError(f"In «{t.name}» la nota {n.pitch} uscirebbe dall'estensione (0–127)")
+                    raise OpError(lang.t("In “{track}” note {pitch} would go out of range (0–127)", track=t.name, pitch=n.pitch))
             clip.notes = [n.model_copy(update={"pitch": n.pitch + semitones}) for n in clip.notes or []]
 
 
@@ -515,7 +531,8 @@ def _place(d: _Draft, marker: Marker) -> None:
     """Il segnaposto al suo posto, in ordine di tempo; prende quello di chi ha lo stesso id."""
     marker.text = " ".join(marker.text.split())
     if marker.end is not None and marker.end <= marker.start:
-        raise OpError(f"Il segnaposto finisce prima di cominciare (start {marker.start:g}, end {marker.end:g}): per un punto solo si lascia «end» vuoto")
+        raise OpError(lang.t("The marker ends before it starts (start {start}, end {end}): leave “end” empty for a single point",
+                             start=f"{marker.start:g}", end=f"{marker.end:g}"))
     d.p.markers = sorted([*(m for m in d.p.markers if m.id != marker.id), marker], key=lambda m: m.start)
 
 
@@ -523,23 +540,23 @@ def _marker(d: _Draft, op: dict[str, Any]) -> Marker:
     wanted = _get(op, "markerId")
     if found := next((m for m in d.p.markers if m.id == wanted), None):
         return found
-    listed = ", ".join(f"{m.id} ({m.text[:30] or 'senza testo'})" for m in d.p.markers[:40]) or "nessuno"
-    raise NotFound(f"Il segnaposto «{wanted}» non esiste. Segnaposti: {listed}.")
+    listed = ", ".join(f"{m.id} ({m.text[:30] or lang.t('no text')})" for m in d.p.markers[:40]) or lang.t("none##markers")
+    raise NotFound(lang.t("Marker “{id}” does not exist. Markers: {items}.", id=wanted, items=listed))
 
 
 @_op("marker.add", "marker")
 def _marker_add(d: _Draft, op: dict[str, Any]) -> None:
-    marker = _build(Marker, _object(op, "marker"), "Segnaposto")
-    _claim(marker.id, d.ids(), "segnaposto")
+    marker = _build(Marker, _object(op, "marker"), lang.t("Marker"))
+    _claim(marker.id, d.ids(), mark("marker##id"))
     if len(d.p.markers) >= MARKERS:
-        raise OpError(f"Ci sono già {MARKERS} segnaposti: prima se ne toglie qualcuno")
+        raise OpError(lang.t("There are already {n} markers: remove one first", n=MARKERS))
     _place(d, marker)
 
 
 @_op("marker.update", "markerId", "patch")
 def _marker_update(d: _Draft, op: dict[str, Any]) -> None:
     marker = _marker(d, op).model_copy()
-    _assign(marker, _object(op, "patch"), _MARKER_PATCH, "Segnaposto")
+    _assign(marker, _object(op, "patch"), _MARKER_PATCH, lang.t("Marker"))
     _place(d, marker)
 
 
@@ -555,15 +572,15 @@ def _track_add(d: _Draft, op: dict[str, Any]) -> None:
     raw_clips = data.pop("clips", None) or []
     raw_automation = data.pop("automation", None) or {}
     if not isinstance(raw_clips, (list, tuple)) or not isinstance(raw_automation, dict):
-        raise OpError("Traccia: «clips» deve essere una lista e «automation» un oggetto")
-    track = _build(Track, data, "Traccia")
+        raise OpError(lang.t("Track: “clips” must be a list and “automation” an object"))
+    track = _build(Track, data, lang.t("Track"))
     if "color" not in track.model_fields_set or track.color in ("", Track.model_fields["color"].default):
         track.color = _pick_color(d.p, track.role)
     _check_track(track)
     taken = d.ids()
-    _claim(track.id, taken, "traccia")
+    _claim(track.id, taken, mark("track##id"))
     for effect in track.effects:
-        _claim(effect.id, taken, "effetto")
+        _claim(effect.id, taken, mark("effect##id"))
         _check_effect(d, effect, track.id)
     track.clips = [_new_clip(d, track, c, taken) for c in raw_clips]
     for param, raw in raw_automation.items():
@@ -580,11 +597,11 @@ def _track_add(d: _Draft, op: dict[str, Any]) -> None:
 def _track_update(d: _Draft, op: dict[str, Any]) -> None:
     track = d.track(_get(op, "trackId"))
     before = track.gain_db
-    _assign(track, _object(op, "patch"), _TRACK_PATCH, f"Traccia «{track.name}»", {
-        "clips": "Per le clip si usano clip.* e notes.*.",
-        "effects": "Per gli effetti si usa effect.*.",
-        "automation": "Per l'automazione si usa automation.set.",
-        "kind": "Il tipo non cambia: si crea una traccia nuova.",
+    _assign(track, _object(op, "patch"), _TRACK_PATCH, lang.t("Track “{name}”", name=track.name), {
+        "clips": mark("For clips use clip.* and notes.*."),
+        "effects": mark("For effects use effect.*."),
+        "automation": mark("For automation use automation.set."),
+        "kind": mark("The type does not change: make a new track."),
     })
     _check_track(track)
     # il volume automatizzato segue quello della traccia, altrimenti il cursore non farebbe niente; senza limiti qui
@@ -629,7 +646,7 @@ def _track_duplicate(d: _Draft, op: dict[str, Any]) -> None:
         head, dot, tail = param.partition(".")
         automation[ids.get(head, head) + dot + tail] = points
     copy = src.model_copy(update={
-        "id": new_id("trk"), "name": f"{src.name} (copia)", "color": _pick_color(d.p, src.role), "solo": False,
+        "id": new_id("trk"), "name": lang.t("{name} (copy)", name=src.name), "color": _pick_color(d.p, src.role), "solo": False,
         "clips": [c.model_copy(update={"id": new_id("clip")}) for c in src.clips],
         "effects": [e.model_copy(update={"id": ids[e.id]}) for e in src.effects],
         "automation": automation,
@@ -651,12 +668,12 @@ def _clip_update(d: _Draft, op: dict[str, Any]) -> None:
     before = clip.stretch
     notes = patch.pop("notes", None)
     if patch or notes is None:
-        _assign(clip, patch, _CLIP_PATCH, f"Clip «{clip.name or clip.id}»", {
-            "renderAssetId": "La resa la gestisce Plak.", "renderStatus": "La resa la gestisce Plak.",
+        _assign(clip, patch, _CLIP_PATCH, lang.t("Clip “{name}”", name=clip.name or clip.id), {
+            "renderAssetId": mark("Plak takes care of rendering."), "renderStatus": mark("Plak takes care of rendering."),
         })
     if notes is not None:
         if track.kind != "midi":
-            raise OpError("Le note si scrivono solo in una traccia midi")
+            raise OpError(lang.t("Notes can only be written in a midi track"))
         clip.notes = _check_notes([_note(n, i) for i, n in enumerate(_list({"notes": notes}, "notes"))])
     if clip.stretch != before and before > 0 and clip.stretch > 0:
         # la stessa porzione di musica, più lunga o più corta
@@ -679,9 +696,8 @@ def _clip_split(d: _Draft, op: dict[str, Any]) -> None:
     time = _number(op, "time", 0, 1e6)
     at = time - clip.start
     if not 0.005 <= at <= clip.duration - 0.005:
-        raise OpError(
-            f"Il taglio a {time:g} s cade fuori dalla clip, che va da {clip.start:.3f} a {clip.start + clip.duration:.3f} s (tempi della timeline)"
-        )
+        raise OpError(lang.t("The cut at {time} s is outside the clip, which goes from {start} to {end} s (timeline times)",
+                             time=f"{time:g}", start=f"{clip.start:.3f}", end=f"{clip.start + clip.duration:.3f}"))
     right = clip.model_copy(update={
         "id": new_id("clip"), "start": time, "offset": clip.offset + at, "duration": clip.duration - at, "fade_in": 0.0,
     })
@@ -715,14 +731,14 @@ def _note(data: Any, i: int) -> Note:
     if isinstance(data, Note):
         return data.model_copy()
     if not isinstance(data, dict):
-        raise OpError(f"Nota {i + 1}: deve essere un oggetto con pitch, start, duration")
-    return _build(Note, {k: v for k, v in data.items() if not (k == "id" and not v)}, f"Nota {i + 1}")
+        raise OpError(lang.t("Note {n}: must be an object with pitch, start, duration", n=i + 1))
+    return _build(Note, {k: v for k, v in data.items() if not (k == "id" and not v)}, lang.t("Note {n}", n=i + 1))
 
 
 def _midi_clip(d: _Draft, op: dict[str, Any]) -> Clip:
     track, _, clip = d.clip(_get(op, "trackId"), _get(op, "clipId"))
     if track.kind != "midi":
-        raise OpError(f"«{track.name}» è una traccia audio: non ha note. Per averle: job transcribe o convert")
+        raise OpError(lang.t("“{name}” is an audio track: it has no notes. To get them: job transcribe or convert", name=track.name))
     return clip
 
 
@@ -743,24 +759,25 @@ def _notes_edit(d: _Draft, op: dict[str, Any]) -> None:
     clip = _midi_clip(d, op)
     notes = {n.id: n for n in clip.notes or []}
     touched: list[Note] = []
-    known = lambda: f"Note della clip: {', '.join(list(notes)[:30])}{'…' if len(notes) > 30 else ''}" if notes else "La clip è vuota"
+    known = lambda: (lang.t("Notes in the clip: {ids}", ids=", ".join(list(notes)[:30]) + ("…" if len(notes) > 30 else ""))
+                     if notes else lang.t("The clip is empty"))
     if not any(op.get(k) for k in ("add", "update", "remove")):
-        raise OpError("serve almeno uno tra «add», «update» e «remove»")
+        raise OpError(lang.t("Give at least one of “add”, “update” and “remove”"))
     for note_id in _list(op, "remove", ()):
         if notes.pop(note_id if isinstance(note_id, str) else "", None) is None:
-            raise NotFound(f"La nota «{note_id}» non esiste. {known()}")
+            raise NotFound(lang.t("Note “{id}” does not exist. {known}", id=note_id, known=known()))
     for item in _list(op, "update", ()):
         if isinstance(item, Model):
             item = item.json_dict()
         note_id = item.get("id") if isinstance(item, dict) else None
         if note_id not in notes:
-            raise NotFound(f"La nota «{note_id}» non esiste. {known()}")
-        notes[note_id] = _build(Note, {**notes[note_id].json_dict(), **item}, f"Nota «{note_id}»")
+            raise NotFound(lang.t("Note “{id}” does not exist. {known}", id=note_id, known=known()))
+        notes[note_id] = _build(Note, {**notes[note_id].json_dict(), **item}, lang.t("Note “{id}”", id=note_id))
         touched.append(notes[note_id])
     for i, item in enumerate(_list(op, "add", ())):
         note = _note(item, i)
         if note.id in notes:
-            raise OpError(f"La nota «{note.id}» esiste già: si usi «update»")
+            raise OpError(lang.t("Note “{id}” already exists: use “update”", id=note.id))
         notes[note.id] = note
         touched.append(note)
     clip.notes = _check_notes(list(notes.values()))
@@ -783,7 +800,7 @@ class _Rack:
         for i, e in enumerate(self.effects):
             if e.id == effect_id:
                 return i
-        raise NotFound(f"L'effetto «{effect_id}» non esiste su «{self.name}». {_listing('Effetti', self.effects)}")
+        raise NotFound(lang.t("Effect “{id}” does not exist on “{name}”. {effects}", id=effect_id, name=self.name, effects=_listing("effects", self.effects)))
 
 
 @_op("effect.add", "target", "effect", "index")
@@ -794,8 +811,8 @@ def _effect_add(d: _Draft, op: dict[str, Any]) -> None:
         # controllati qui, con messaggi che elencano i parametri veri
         kind = data.get("type")
         data["params"] = check_params(kind, data["params"], fill=True) if kind in EFFECTS else {}
-    effect = _build(Effect, data, "Effetto")
-    _claim(effect.id, d.ids(), "effetto")
+    effect = _build(Effect, data, lang.t("Effect"))
+    _claim(effect.id, d.ids(), mark("effect##id"))
     _check_effect(d, effect, rack.owner)
     rack.effects.insert(_index(op, len(rack.effects), len(rack.effects)), effect)
 
@@ -808,7 +825,7 @@ def _effect_update(d: _Draft, op: dict[str, Any]) -> None:
     patch = _object(op, "patch")
     if "params" in patch:
         patch["params"] = merge_params(effect.type, effect.params, _object(patch, "params"))
-    _assign(effect, patch, _EFFECT_PATCH, f"Effetto {effect.type}", {"type": "Il tipo non cambia: si aggiunge un effetto nuovo."})
+    _assign(effect, patch, _EFFECT_PATCH, lang.t("Effect {kind}", kind=effect.type), {"type": mark("The type does not change: add a new effect.")})
     _check_effect(d, effect, rack.owner)
     rack.effects[index] = effect
 
@@ -833,7 +850,7 @@ def _automation_set(d: _Draft, op: dict[str, Any]) -> None:
     track = d.track(_get(op, "trackId"))
     param = _get(op, "param")
     if not isinstance(param, str):
-        raise OpError("«param» deve essere un testo")
+        raise OpError(lang.t("“{name}” must be text", name="param"))
     raw = _list(op, "points")
     if not raw:
         track.automation.pop(param, None)
@@ -845,10 +862,10 @@ def _automation_set(d: _Draft, op: dict[str, Any]) -> None:
 def _master_update(d: _Draft, op: dict[str, Any]) -> None:
     master = d.p.master.model_copy()
     _assign(master, _object(op, "patch"), _allowed(type(master), "gain_db", "limiter", "ceiling_db"), "Master",
-            {"effects": "Per gli effetti si usa effect.* con target \"master\"."})
+            {"effects": mark("For effects use effect.* with target \"master\".")})
     _check_gain(master.gain_db, "Master")
     if not -24 <= master.ceiling_db <= 0:
-        raise OpError(f"Master: «ceilingDb» deve stare tra -24 e 0, non {master.ceiling_db:g}")
+        raise OpError(lang.t("Master: “ceilingDb” must be between -24 and 0, not {value}", value=f"{master.ceiling_db:g}"))
     d.p.master = master
 
 
@@ -857,15 +874,16 @@ def _master_update(d: _Draft, op: dict[str, Any]) -> None:
 def apply_ops(project: Project, ops: list[dict[str, Any]], asset_duration: AssetDuration) -> Project:
     """Applica tutte le op a una copia. Se una non va, solleva OpError e l'originale resta com'era."""
     if not isinstance(ops, list) or not ops:
-        raise OpError("«ops» deve essere una lista con almeno un'operazione")
+        raise OpError(lang.t("“ops” must be a list with at least one operation"))
     draft = _Draft(project, asset_duration)
     for i, op in enumerate(ops):
         name = op.get("op") if isinstance(op, dict) else None
-        prefix = f"Operazione {i + 1} ({name}): " if len(ops) > 1 else f"{name}: "
+        prefix = lang.t("Operation {n} ({name}): ", n=i + 1, name=name) if len(ops) > 1 else f"{name}: "
         if name not in OPS:
-            raise OpError(f"Operazione sconosciuta {name!r}. Disponibili: {', '.join(OPS)}")
+            raise OpError(lang.t("Unknown operation {name}. Available: {names}", name=repr(name), names=", ".join(OPS)))
         if unknown := set(op) - _KEYS[name] - {"op"}:
-            raise OpError(f"{prefix}parametri sconosciuti: {', '.join(sorted(unknown))}. Ammessi: {', '.join(sorted(_KEYS[name]))}")
+            raise OpError(lang.t("{prefix}unknown parameters: {names}. Allowed: {allowed}", prefix=prefix, names=", ".join(sorted(unknown)),
+                                 allowed=", ".join(sorted(_KEYS[name]))))
         try:
             OPS[name](draft, op)
         except OpError as exc:

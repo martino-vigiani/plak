@@ -21,6 +21,7 @@ from typing import Any
 
 from . import paths
 from .errors import PlakError
+from .lang import t
 
 log = logging.getLogger("plak.workers")
 # Il parallelismo è tra processi: dentro ognuno le librerie numeriche usano un core solo.
@@ -108,7 +109,7 @@ class Workers:
                 return value["result"]
         except (EOFError, ConnectionError, BrokenPipeError):
             code = worker.process.poll()
-            raise WorkerError("Il calcolo dell'audio si è interrotto all'improvviso", detail=f"processo chiuso, codice {code}") from None
+            raise WorkerError(t("Audio processing stopped unexpectedly"), detail=f"process exited, code {code}") from None
         finally:
             self._give(worker, healthy)
 
@@ -116,7 +117,7 @@ class Workers:
         with self._cond:
             while True:
                 if self._closed:
-                    raise WorkerError("Plak si sta chiudendo")
+                    raise WorkerError(t("Plak is closing"))
                 if self._free:
                     # meglio chi ha già caricato lo stesso strumento, altrimenti l'ultimo usato
                     same = [w for w in self._free if affinity and w.affinity == affinity]

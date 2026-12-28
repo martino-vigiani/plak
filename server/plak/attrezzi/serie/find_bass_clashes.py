@@ -1,15 +1,16 @@
-"""Tratti in cui due bassi suonano insieme e si pestano."""
+"""Stretches where two basses play at once and fight."""
 import numpy as np
 from scipy.signal import butter, sosfilt
 
-PARAMETRI = {"minimo": (1.0, "movimenti: sovrapposizioni più corte non si segnalano")}
+PARAMETERS = {"minimum": (1.0, "beats: shorter overlaps are not reported")}
+ALIASES = {"minimo": "minimum"}  # it
 SR = 48_000
-NOMI = ("Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si")
+NOMI = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 
 
 def _basse(o, tid):
     """La parte sotto i 160 Hz di una traccia, ridotta a 1 kHz."""
-    dur, filtro = o.progetto["duration"], butter(6, 160, fs=SR, output="sos")
+    dur, filtro = o.project["duration"], butter(6, 160, fs=SR, output="sos")
     stato, out = np.zeros((len(filtro), 2)), []
     for da in np.arange(0.0, dur - 0.01, 30.0):
         y, stato = sosfilt(filtro, o.audio(tid, da, min(dur, da + 30)).mean(1), zi=stato)
@@ -26,16 +27,16 @@ def _nota(x):
     return int(round(69 + 12 * np.log2(hz / 440))) % 12
 
 
-def esegui(o, minimo):
-    quali = [t for t in o.tracce() if t["role"] not in ("mix", "drums", "kick", "snare", "toms", "hihat", "cymbals", "vocals")]
+def run(o, minimum):
+    quali = [t for t in o.tracks() if t["role"] not in ("mix", "drums", "kick", "snare", "toms", "hihat", "cymbals", "vocals")]
     if len(quali) < 2:
-        return "C'è al massimo una traccia che può fare da basso: nessun doppione possibile."
+        return "At most one track can act as bass: no doubling possible."
     basse = {t["id"]: _basse(o, t["id"]) for t in quali}
     n = min(len(x) for x in basse.values()) // 100
     livelli = {i: 10 * np.log10((x[: n * 100].reshape(n, 100) ** 2).mean(1) + 1e-12) for i, x in basse.items()}
     forte = max((np.percentile(v, 95) for v in livelli.values()), default=-120)
     attive = {i: v > max(forte - 16, -42) for i, v in livelli.items()}
-    lungo = max(0.2, float(minimo) * 60 / o.progetto["bpm"])
+    lungo = max(0.2, float(minimum) * 60 / o.project["bpm"])
     trovati = []
     for k, u in enumerate(quali):
         for v in quali[k + 1:]:
@@ -52,25 +53,25 @@ def esegui(o, minimo):
                     note = [_nota(basse[t["id"]][a * 100: min(b * 100, a * 100 + 4000)]) for t in (u, v)]
                     trovati.append((a * 0.1, b * 0.1, u["name"], v["name"], note))
     if not trovati:
-        return "Nessun tratto con due bassi insieme."
+        return "No stretch with two basses at once."
     trovati.sort()
     totale = sum(b - a for a, b, *_ in trovati)
-    righe = [f"battute {o.battuta(a)}→{o.battuta(b)}: {u} e {v}" + (f", note diverse ({NOMI[x]} contro {NOMI[y]})" if x != y else ", stessa nota")
+    righe = [f"bars {o.bar(a)}→{o.bar(b)}: {u} and {v}" + (f", different notes ({NOMI[x]} against {NOMI[y]})" if x != y else ", same note")
              for a, b, u, v, (x, y) in trovati[:10]]
-    return (f"{len(trovati)} tratti con due bassi insieme ({totale:.0f} s in tutto):\n" + "\n".join(righe)
-            + ("\n…e altri." if len(trovati) > 10 else "")
-            + "\nRimedio: su una delle due tracce un filtro passa-alto a 150 Hz, o silenziarla in quei tratti.")
+    return (f"{len(trovati)} stretches with two basses at once ({totale:.0f} s in all):\n" + "\n".join(righe)
+            + ("\n…and more." if len(trovati) > 10 else "")
+            + "\nFix: a 150 Hz high-pass filter on one of the two tracks, or mute it in those stretches.")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(10 * SR)) / SR
 
     def due(x):
         return np.stack([x, x], 1).astype(np.float32)
 
-    o.nuova_traccia("Basso", due(0.3 * np.sin(2 * np.pi * 55 * t) * (t < 8)), ruolo="bass")
-    o.nuova_traccia("Altro basso", due(0.25 * np.sin(2 * np.pi * 73.4 * t) * ((t > 4) & (t < 9)) + 0.2 * np.sin(2 * np.pi * 900 * t)), ruolo="synth")
-    testo = esegui(o, 1.0)
-    assert "1 tratti" in testo and "battute 3→5" in testo and "note diverse (La contro Re)" in testo, testo
-    o.applica([{"op": "track.update", "trackId": o.traccia("Altro basso")["id"], "patch": {"mute": True}}], "Zitto")
-    assert "nessun doppione" in esegui(o, 1.0)
+    o.new_track("Bass", due(0.3 * np.sin(2 * np.pi * 55 * t) * (t < 8)), role="bass")
+    o.new_track("Other bass", due(0.25 * np.sin(2 * np.pi * 73.4 * t) * ((t > 4) & (t < 9)) + 0.2 * np.sin(2 * np.pi * 900 * t)), role="synth")
+    testo = run(o, 1.0)
+    assert "1 stretches" in testo and "bars 3→5" in testo and "different notes (A against D)" in testo, testo
+    o.apply([{"op": "track.update", "trackId": o.track("Other bass")["id"], "patch": {"mute": True}}], "Mute")
+    assert "no doubling" in run(o, 1.0)

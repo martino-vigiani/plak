@@ -7,8 +7,12 @@ dest="${PLAK_MODELS:-${PLAK_HOME:-$HOME/Library/Application Support/Plak}/models
 repo=https://github.com/ACE-Music/ACE-Step-1.5
 commit=2e59c9d00d62c86ddb3d3b779203a20663f001f7
 
-[ "$(uname -m)" = arm64 ] || { echo "Serve un Mac con Apple Silicon" >&2; exit 1; }
-command -v uv >/dev/null || { echo "Manca uv: brew install uv" >&2; exit 1; }
+# English, or Italian when Plak is set to Italian (PLAK_LANG, else settings.json).
+lang=${PLAK_LANG:-$(sed -n 's/.*"language"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "${PLAK_HOME:-$HOME/Library/Application Support/Plak}/settings.json" 2>/dev/null || true)}
+say() { if [ "$lang" = it ]; then echo "$2"; else echo "$1"; fi; }
+
+[ "$(uname -m)" = arm64 ] || { say "Needs a Mac with Apple silicon" "Serve un Mac con Apple Silicon" >&2; exit 1; }
+command -v uv >/dev/null || { say "uv is missing: brew install uv" "Manca uv: brew install uv" >&2; exit 1; }
 mkdir -p "$dest"
 
 [ -x "$dest/venv/bin/python" ] || uv venv --python 3.12 "$dest/venv"
@@ -22,4 +26,4 @@ if [ "$(git -C "$dest/src" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]; 
 fi
 
 PYTHONPATH="$dest/src:$here" "$dest/venv/bin/python" "$here/fetch.py" "$dest/ace"
-echo "Pronto: $dest"
+say "Ready: $dest" "Pronto: $dest"

@@ -5,12 +5,22 @@ from typing import Any
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.jobs import JobContext, JobError, job
 from plak.core.models import SAMPLE_RATE, Clip, Project, new_id
+from plak.core.names import section_kind
 
 from . import moves  # noqa: F401  (registra i suoi lavori)
 
 MODES = ("sovrapponi", "passaggio", "alterna", "intreccio", "idee", "prove")
+# i nomi inglesi di tipi e stili: si accettano anche quelli, e nei messaggi si scrivono nella lingua di chi legge
+MODE_NAMES = dict(zip(MODES, (lang.mark("overlay##remix"), lang.mark("transition##remix"), lang.mark("alternate##remix"), lang.mark("weave##remix"), lang.mark("ideas##remix"), lang.mark("previews##remix"))))
+STYLE_NAMES = {"morbido": lang.mark("smooth##remix"), "filtro": lang.mark("filter##remix"), "eco": lang.mark("echo##remix"), "ponte": lang.mark("bridge##remix"), "taglio": lang.mark("cut##remix")}
+
+
+def _known(value: str, names: dict[str, str]) -> str:
+    """Il valore interno, anche se è scritto col nome inglese."""
+    return next((k for k, name in names.items() if name.partition("##")[0] == value), value)
 
 
 @job("remix", heavy=True)
@@ -28,32 +38,33 @@ def remix_job(ctx: JobContext, first: str, second: str, mode: str = "sovrapponi"
     from . import build, match
     from .align import STEADY, align, pulse, short, tempo_ratio
 
+    mode, style = _known(mode, MODE_NAMES), _known(style, STYLE_NAMES)
     if mode not in MODES:
-        raise JobError(f"Tipo di remix sconosciuto «{mode}»: {', '.join(MODES)}")
+        raise JobError(lang.t("Unknown remix type “{mode}”: {modes}", mode=mode, modes=", ".join(lang.t(MODE_NAMES[m]) for m in MODES)))
     if style not in build.STYLES:
-        raise JobError(f"Stile sconosciuto «{style}»: {', '.join(build.STYLES)}")
+        raise JobError(lang.t("Unknown style “{style}”: {styles}", style=style, styles=", ".join(lang.t(STYLE_NAMES[s]) for s in build.STYLES)))
     if first == second:
-        raise JobError("Servono due brani diversi")
+        raise JobError(lang.t("Two different songs are needed"))
     roles = set(take or ["vocals"])
     if bars and not 1 <= bars <= 64:
-        raise JobError("«bars» va da 1 a 64")
+        raise JobError(lang.t("“bars” goes from 1 to 64"))
     if semitones is not None and abs(semitones) > 12:
-        raise JobError("«semitones» va da -12 a 12")
+        raise JobError(lang.t("“semitones” goes from -12 to 12"))
     if bpm is not None and not 40 <= bpm <= 240:
-        raise JobError("«bpm» va da 40 a 240")
+        raise JobError(lang.t("“bpm” goes from 40 to 240"))
 
     store = ctx.store
-    ctx.progress(0.02, "Lettura dei due brani")
+    ctx.progress(0.02, lang.t("Reading the two songs"))
     sources = [store.get(first), store.get(second)]
     for p in sources:
         settle(store, p.id, ctx.cancelled)
     sources = [store.get(p.id) for p in sources]
     if (voiceOut is None) != (voiceIn is None):
-        raise JobError("Per passare la voce servono tutte e due le parole")
+        raise JobError(lang.t("Handing the voice over needs both words"))
     if abs(nudge) > 16:
-        raise JobError("«nudge» va da -16 a 16 movimenti")
+        raise JobError(lang.t("“nudge” goes from -16 to 16 beats"))
     if mode == "prove" and not 1 <= len(versions or []) <= 5:
-        raise JobError("Servono da 1 a 5 versioni da confrontare")
+        raise JobError(lang.t("Between 1 and 5 versions to compare are needed"))
     if mode in ("intreccio", "idee"):
         return _weave(ctx, sources, mode, scenes, bpm, semitones, name)
     beats = [pulse(p) for p in sources]
@@ -62,7 +73,7 @@ def remix_job(ctx: JobContext, first: str, second: str, mode: str = "sovrapponi"
     goal = 60 * per / bar
     durations = _durations(store, sources)
 
-    ctx.progress(0.08, "Confronto di tempo e tonalità")
+    ctx.progress(0.08, lang.t("Comparing tempo and key"))
     plain = [align(p, bar, 0, durations.get, b, guest=i > 0, beats=per) for i, (p, b) in enumerate(zip(sources, beats))]
     base, guest = plain
     levels, sung = _levels(ctx, sources, beats, plain, mode, roles)
@@ -82,11 +93,11 @@ def remix_job(ctx: JobContext, first: str, second: str, mode: str = "sovrapponi"
         for i, (p, b) in enumerate(zip(sources, beats)):
             flat = None
             if b.drift > STEADY:
-                ctx.progress(0.3 + 0.3 * i, f"Raddrizzo il tempo di «{short(p.name)}»")
+                ctx.progress(0.3 + 0.3 * i, lang.t("Evening out the tempo of “{name}”", name=short(p.name)))
                 flat = _straighten(ctx, p, b, b.bar * tempo_ratio(b.bpm, goal), made.id, durations, 0.3 + 0.3 * i)
             songs.append(align(p, bar, shift if i else 0, durations.get, b, flat, guest=i > 0, beats=per))
         ctx.check()
-        ctx.progress(0.92, "Montaggio")
+        ctx.progress(0.92, lang.t("Putting it together"))
         a, b = songs
         if a.first < 0 and _silent(sources[0], beats[0].first):
             a.first = 0         # niente battuta vuota in testa al remix
@@ -103,7 +114,7 @@ def remix_job(ctx: JobContext, first: str, second: str, mode: str = "sovrapponi"
                 tries = []
                 for i, v in enumerate(versions or []):
                     out, into = bars_at(v["voiceOut"], v["voiceIn"])
-                    tries.append({"out": out, "into": into, "bars": int(v.get("bars") or 8), "name": str(v.get("name") or f"Versione {i + 1}"), "nudge": int(v.get("nudge") or 0),
+                    tries.append({"out": out, "into": into, "bars": int(v.get("bars") or 8), "name": str(v.get("name") or lang.t("Version {n}##remix", n=i + 1)), "nudge": int(v.get("nudge") or 0),
                                   "rest": _rest(sources, float(v["voiceOut"]), float(v["voiceIn"]), bar)})
                 tracks, info = build.versions(a, b, tries, halves=halves)
             else:
@@ -141,7 +152,7 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
     durations = _durations(store, sources)
     maps = []
     for i, (p, b) in enumerate(zip(sources, beats)):
-        ctx.progress(0.05 + 0.2 * i, f"Ascolto «{short(p.name)}» frase per frase")
+        ctx.progress(0.05 + 0.2 * i, lang.t("Listening to “{name}” phrase by phrase", name=short(p.name)))
         m = phrases.listen(p, b, align(p, bar, 0, durations.get, b, guest=i > 0, beats=per), ctx.check)
         scale = b.bar * m.song.ratio / bar
         verses = lyrics.sheet(p)
@@ -179,13 +190,13 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         for i, (p, b, m) in enumerate(zip(sources, beats, maps)):
             flat = None
             if b.drift > STEADY:
-                ctx.progress(0.45 + 0.2 * i, f"Raddrizzo il tempo di «{short(p.name)}»")
+                ctx.progress(0.45 + 0.2 * i, lang.t("Evening out the tempo of “{name}”", name=short(p.name)))
                 flat = _straighten(ctx, p, b, b.bar * tempo_ratio(b.bpm, bpm), made.id, durations, 0.45 + 0.2 * i, 0.2)
             song = align(p, bar, m.song.semitones, durations.get, b, flat, guest=i > 0, beats=per)
             song.first, song.last = m.song.first, m.song.last       # gli indici dell'ascolto restano questi
             m.song = song
         ctx.check()
-        ctx.progress(0.9, "Monto le scene")
+        ctx.progress(0.9, lang.t("Assembling the scenes"))
         w = weave.Weaver(maps, plan)
         w.run()
         tracks = weave.tracks(w)
@@ -197,8 +208,9 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         noise = weave.sweeps(w)
         if noise is not None:
             asset = store.add_asset(made.id, noise)
-            tracks.append({"id": new_id("trk"), "src": "", "guest": True, "name": "Salite e colpi", "kind": "audio", "role": "fx", "gainDb": 0.0, "pan": 0.0,
-                           "mute": False, "effects": [], "automation": {}, "clips": [{"start": 0.0, "duration": asset.duration, "assetId": asset.id, "name": "Salite e colpi"}]})
+            risers = lang.t("Risers and hits")
+            tracks.append({"id": new_id("trk"), "src": "", "guest": True, "name": risers, "kind": "audio", "role": "fx", "gainDb": 0.0, "pan": 0.0,
+                           "mute": False, "effects": [], "automation": {}, "clips": [{"start": 0.0, "duration": asset.duration, "assetId": asset.id, "name": risers}]})
         info = {"chords": [{**c, "start": round(c["start"] * bar, 6), "end": round(c["end"] * bar, 6)} for c in w.chords],
                 "sections": [{**s, "start": round(s["start"] * bar, 6), "end": round(s["end"] * bar, 6)} for s in w.sections]}
         _write(store, made.id, tracks, info, [0.0, 0.0], originals[0], maps[0].song.key, False)
@@ -301,7 +313,7 @@ def _levels(ctx: JobContext, sources, beats, songs, mode: str, roles: set[str]) 
         return [min(0.0, gap), min(0.0, -gap)], np.zeros(0)
     part, audio = level(sources[1], roles)
     if part is None or audio is None:
-        raise JobError(f"In «{sources[1].name}» non trovo la parte da prendere: va prima separato in tracce")
+        raise JobError(lang.t("No part to take in “{name}”: separate it into tracks first", name=sources[1].name))
     goal = level(sources[0], roles)[0]
     if goal is None:
         rest = level(sources[0], roles, others=True)[0]
@@ -346,8 +358,10 @@ def _voiced(song, sung: np.ndarray) -> int:
 
 def _choruses(base, guest, move: int) -> float:
     """Quanta parte dei ritornelli del secondo cade sui ritornelli del primo."""
+    from .align import is_chorus
+
     def spans(s):
-        return [(i["start"] / s.bar, i["end"] / s.bar) for i in s.sections if i["label"].lower().startswith(("ritornello", "chorus", "drop"))]
+        return [(i["start"] / s.bar, i["end"] / s.bar) for i in s.sections if is_chorus(i["label"])]
     mine, theirs = spans(base), [(a + move, b + move) for a, b in spans(guest)]
     total = sum(b - a for a, b in theirs)
     return sum(max(0.0, min(b, d) - max(a, c)) for a, b in theirs for c, d in mine) / total if total else 0.0
@@ -355,14 +369,14 @@ def _choruses(base, guest, move: int) -> float:
 
 def _pass(a, b, leave: int | None, enter: int | None, bars: int, style: str, build):
     if leave is None:
-        end = next((s for s in reversed(a.sections) if s["label"].lower().split(" ")[0] in ("finale", "outro", "coda")), None)
+        end = next((s for s in reversed(a.sections) if section_kind(s["label"].split(" ")[0]) == "outro"), None)
         leave = round(end["start"] / a.bar) if end and end["start"] > 8 * a.bar else (a.last - bars) // 4 * 4
     bars = min(bars, max(1, a.last - leave))
     if leave < 1:
-        raise JobError("Il passaggio comincia troppo presto nel primo brano")
+        raise JobError(lang.t("The transition starts too early in the first song"))
     enter = max(0, enter or 0)
     if b.last - enter < bars + 1:
-        raise JobError("Dopo il punto d'ingresso il secondo brano è troppo corto per il passaggio")
+        raise JobError(lang.t("After the entry point the second song is too short for the transition"))
     return build.passage(a, b, leave, enter, bars, style)
 
 

@@ -1,3 +1,4 @@
+import { t } from "../i18n.ts";
 import { api } from "./api.ts";
 import { loadAsk, put } from "./ask.ts";
 import { askOnce, ours, seen, useFinish } from "./finish.ts";
@@ -11,19 +12,19 @@ const id = () => `m${++n}`;
 function looked(projectId: string): void { const f = useFinish.getState().fresh; seen(f && ours(f, projectId, get().room) ? f.projectId : projectId); }
 
 export async function send(text: string, shots: Shot[] = [], tags: Tag[] = []): Promise<void> {
-  const t = text.trim(), projectId = get().projectId;
-  if ((!t && !shots.length) || !projectId) return;
-  if (get().chatBusy) return add(projectId, t, shots, tags);
+  const said = text.trim(), projectId = get().projectId;
+  if ((!said && !shots.length) || !projectId) return;
+  if (get().chatBusy) return add(projectId, said, shots, tags);
   looked(projectId);
   askOnce();
   set((s) => ({
-    chatOpen: true, chatBusy: true, work: { ...s.work, [projectId]: { state: "run", text: "Ci pensa", claude: true } },
-    chat: [...s.chat, { id: id(), role: "user", parts: [...shots.map((s): ChatPart => ({ kind: "image", url: s.url })), ...(t ? [{ kind: "text", text: t, tags } as ChatPart] : [])] }, { id: id(), role: "claude", parts: [], where: projectId }],
+    chatOpen: true, chatBusy: true, work: { ...s.work, [projectId]: { state: "run", text: t("Thinking##claude"), claude: true } },
+    chat: [...s.chat, { id: id(), role: "user", parts: [...shots.map((s): ChatPart => ({ kind: "image", url: s.url })), ...(said ? [{ kind: "text", text: said, tags } as ChatPart] : [])] }, { id: id(), role: "claude", parts: [], where: projectId }],
   }));
-  try { await post(projectId, t, shots, tags); } catch (e) { agentEvent({ kind: "error", message: (e as Error).message }); }
+  try { await post(projectId, said, shots, tags); } catch (e) { agentEvent({ kind: "error", message: (e as Error).message }); }
 }
 
-const post = (projectId: string, t: string, shots: Shot[], tags: Tag[]) => api.agentSend(projectId, t, get().model || undefined, shots.map((s) => s.data), tags, get().effort, get().web);
+const post = (projectId: string, said: string, shots: Shot[], tags: Tag[]) => api.agentSend(projectId, said, get().model || undefined, shots.map((s) => s.data), tags, get().effort, get().web);
 
 /** Un messaggio per chi sta già lavorando. In coda lo mette il server, che dice quando Claude lo ha letto. */
 async function add(projectId: string, text: string, shots: Shot[], tags: Tag[]): Promise<void> {
@@ -46,7 +47,7 @@ export async function edit(w: Waiting): Promise<void> {
   if (!projectId) return;
   try {
     const { message } = await api.agentWithdraw(projectId, w.id);
-    if (message) giveBack([message]); else toast("Claude l'ha già letto");
+    if (message) giveBack([message]); else toast(t("Claude already read it"));
   } catch (e) { oops(e); }
 }
 
@@ -147,7 +148,7 @@ export function agentEvent(e: Record<string, unknown>): void {
       if (typeof e.projectId === "string" && e.projectId !== get().projectId) { follow = e.projectId; location.hash = `#/p/${e.projectId}`; }
       return;
     case "error":
-      patch((m) => ({ ...m, parts: settleSteps(m.parts), error: str(e.message, e.text, e.error) || "La risposta si è interrotta" }));
+      patch((m) => ({ ...m, parts: settleSteps(m.parts), error: str(e.message, e.text, e.error) || t("The reply was cut off") }));
       set({ chatBusy: false });
   }
 }
@@ -156,10 +157,10 @@ export function agentEvent(e: Record<string, unknown>): void {
 function told(text: string, steps: Record<string, unknown>[], tags: unknown): ChatPart[] {
   const all = [...text], out: ChatPart[] = [];      // il server conta i caratteri interi, non le mezze emoji
   let from = 0;
-  const say = (to: number) => { const t = all.slice(from, to).join("").trim(); from = Math.max(from, to); if (t) out.push({ kind: "text", text: t, ...(Array.isArray(tags) && { tags }) }); };
-  for (const t of steps) {
-    if (typeof t.at === "number") say(t.at);
-    out.push({ kind: "step", step: { id: id(), name: toolName(str(t.name)), label: str(t.label) || stepLabel(str(t.name), t.input), state: t.ok === false ? "error" : "done", ...(typeof t.made === "string" && { made: t.made }) } });
+  const say = (to: number) => { const piece = all.slice(from, to).join("").trim(); from = Math.max(from, to); if (piece) out.push({ kind: "text", text: piece, ...(Array.isArray(tags) && { tags }) }); };
+  for (const s of steps) {
+    if (typeof s.at === "number") say(s.at);
+    out.push({ kind: "step", step: { id: id(), name: toolName(str(s.name)), label: str(s.label) || stepLabel(str(s.name), s.input), state: s.ok === false ? "error" : "done", ...(typeof s.made === "string" && { made: s.made }) } });
   }
   say(all.length);
   return out;

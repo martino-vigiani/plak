@@ -15,6 +15,7 @@ import numpy as np
 from . import paths
 from . import files
 from .files import temp_name, write_atomic
+from .lang import t
 from .models import SAMPLE_RATE, Asset
 
 SUFFIXES = (".f32", ".json", ".peaks")
@@ -32,7 +33,7 @@ def as_stereo(audio: np.ndarray) -> np.ndarray:
     if a.ndim == 1:
         a = np.repeat(a[:, None], 2, axis=1)
     if a.ndim != 2 or a.shape[1] not in (1, 2):
-        raise ValueError(f"L'audio deve avere forma (frames, 2), non {a.shape}")
+        raise ValueError(t("Audio must have shape (frames, 2), not {shape}", shape=a.shape))
     if a.shape[1] == 1:
         a = np.repeat(a, 2, axis=1)
     if a.dtype != np.float32:
@@ -122,7 +123,7 @@ def read_peaks(path: Path, level: int = LEVELS[-1]) -> np.ndarray:
     """Un livello del file `.peaks`, come array strutturato (min, max, rms, low, mid, high)."""
     data = path.read_bytes()
     if data[:4] != b"OTPK":
-        raise ValueError("file dei picchi non valido")
+        raise ValueError(t("Invalid peaks file"))
     count = struct.unpack_from("<I", data, 8)[0]
     offset = 12 + 8 * count
     for i in range(count):
@@ -130,7 +131,7 @@ def read_peaks(path: Path, level: int = LEVELS[-1]) -> np.ndarray:
         if frames == level:
             return np.frombuffer(data, _BUCKET, n, offset)
         offset += n * _BUCKET.itemsize
-    raise ValueError(f"livello {level} assente")
+    raise ValueError(t("Level {level} is missing", level=level))
 
 
 # --- volume percepito -----------------------------------------------------

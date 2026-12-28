@@ -23,6 +23,7 @@ import numpy as np
 
 from plak.core import paths, ram
 from plak.core.errors import PlakError
+from plak.core.lang import t
 from plak.core.models import SAMPLE_RATE, Project
 from plak.media.processo import scambio
 
@@ -65,10 +66,10 @@ def prepare(progress: Callable[..., None] | None = None, cancelled: Callable[[],
         (root / "whisper").mkdir(parents=True, exist_ok=True)
         mark, sign = root / "venv/plak-ok", hashlib.sha256(LOCK.read_bytes()).hexdigest()
         if not (mark.is_file() and mark.read_text() == sign):
-            say(0.0, "Preparo chi ascolta le parole, solo la prima volta (circa 4 GB)")
+            say(0.0, t("Setting up the lyrics reader, first time only (about 4 GB)"))
             uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
             if uv is None:
-                raise LyricsError("Per leggere le parole serve «uv» (https://docs.astral.sh/uv)")
+                raise LyricsError(t("Reading lyrics needs “uv” (https://docs.astral.sh/uv)"))
             _install([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")], cancelled)
             _install([uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)], cancelled)
             mark.write_text(sign)
@@ -115,7 +116,7 @@ def recognise(audio: np.ndarray, language: str = "", hint: str = "", progress: C
         with open(box / "err.txt", "w+") as errors:
             while not _listening.acquire(timeout=0.2):
                 if cancelled and cancelled():
-                    raise LyricsError("Annullato")
+                    raise LyricsError(t("Canceled"))
             try:
                 ram.only("parole")
                 child = subprocess.Popen([str(_python()), alone(), str(WORKER), str(box / "job.json")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -126,7 +127,7 @@ def recognise(audio: np.ndarray, language: str = "", hint: str = "", progress: C
             try:
                 for line in child.stdout:
                     if cancelled and cancelled():
-                        raise LyricsError("Annullato")
+                        raise LyricsError(t("Canceled"))
                     if line.startswith("@") and progress:
                         progress(float(line[1:]))
                 child.wait()
@@ -139,7 +140,7 @@ def recognise(audio: np.ndarray, language: str = "", hint: str = "", progress: C
             if child.returncode or not (box / "out.json").exists():
                 errors.seek(0)
                 tail = [r for r in errors.read().strip().splitlines() if r.strip()]
-                raise LyricsError(f"Non sono riuscito a leggere le parole: {(tail or ['processo interrotto'])[-1][:300]}")
+                raise LyricsError(t("Could not read the lyrics: {detail}", detail=(tail or [t("process interrupted")])[-1][:300]))
         got = json.loads((box / "out.json").read_text())
     words = settle(_tidy(got["words"]), mono)
     return {"language": got["language"], "words": words, "lines": lines(words), "version": VERSION}
@@ -330,7 +331,7 @@ def find(verses: list[dict[str, Any]], wanted: str, limit: int = 5) -> list[dict
 
 def rhyme(word: str) -> str:
     """La coda che fa rima: dalla penultima vocale in poi («dito» → «ito»), dall'ultima se è accentata («città» → «a»)."""
-    accented = bool(re.search(r"[àèéìòóù]\W*$", word.lower()))
+    accented = bool(re.search(r"[àèéìòóù]\W*$", word.lower()))  # it
     text = bare(word).replace(" ", "")
     at = [m.start() for m in re.finditer(r"[aeiouy]+", text)]
     if not at:

@@ -30,6 +30,7 @@ from .core.asks import Asks
 from .core.errors import NotFound, PlakError, detail_of, readable, unavailable
 from .core.guard import LocalOnly
 from .core.hub import Hub
+from .core.lang import mark
 from .core.mixdown import clean_name
 from .core.renderer import Renderer
 from .core.store import store
@@ -56,7 +57,7 @@ class Body(BaseModel):
 
 class NewProject(Body):
     model_config = ConfigDict(extra="allow", alias_generator=to_camel, populate_by_name=True)
-    name: str = "Senza titolo"
+    name: str = ""                # senza, «Untitled» nella lingua di chi usa (store.create)
     bpm: float = 120
     key: str = ""
 
@@ -163,7 +164,7 @@ def list_projects():
 def create_project(body: NewProject):
     extra = {k: v for k, v in (body.model_extra or {}).items()}
     if forbidden := set(extra) & {"id", "parent", "tracks", "revision", "created", "updated", "duration"}:
-        raise PlakError(f"Non si possono scegliere: {', '.join(sorted(forbidden))}")
+        raise PlakError(lang.t("These cannot be set: {names}", names=", ".join(sorted(forbidden))))
     project = store.create(body.name, bpm=body.bpm, key=body.key, **extra)
     return _raw(store.get_json(project.id), 201)
 
@@ -260,10 +261,11 @@ def listen(project_id: str, body: ListenBody):
     project = store.get(project_id)
     known = {t.id for t in project.tracks}
     if missing := set(body.track_ids or ()) - known:
-        raise NotFound(f"Tracce inesistenti: {', '.join(sorted(missing))}. Ci sono: {', '.join(t.id + ' (' + t.name + ')' for t in project.tracks)}")
+        raise NotFound(lang.t("Tracks not found: {missing}. Available: {tracks}", missing=", ".join(sorted(missing)),
+                              tracks=", ".join(t.id + " (" + t.name + ")" for t in project.tracks)))
     end = project.duration if body.end is None else min(body.end, project.duration)
     if not 0 <= (body.start or 0) < end:
-        raise PlakError(f"Intervallo non valido: il progetto va da 0 a {project.duration:.1f} s")
+        raise PlakError(lang.t("Invalid range: the project runs from 0 to {end} s", end=f"{project.duration:.1f}"))
     return workers.call("plak.core.mixdown:listen", {
         "project": project.json_dict(), "start": body.start, "end": end, "track_ids": body.track_ids,
         "reference": _reference(project, body.compare_to),
@@ -276,7 +278,7 @@ def piece(project_id: str, start: FiniteFloat, end: FiniteFloat):
     project = store.get(project_id)
     end = min(end, project.duration)
     if not 0 <= start < end or end - start > 30:
-        raise PlakError(f"Un tratto va da 0 a {project.duration:.1f} s ed è lungo al massimo 30 s")
+        raise PlakError(lang.t("A range goes from 0 to {end} s and is at most 30 s long", end=f"{project.duration:.1f}"))
     path = paths.cache_dir() / f"export-{secrets.token_hex(8)}.wav"
     try:
         workers.call("plak.core.mixdown:write_piece", {"project": project.json_dict(), "start": start, "end": end, "path": str(path)})
@@ -293,7 +295,7 @@ def _reference(project, wanted: str | dict[str, Any] | None) -> dict[str, Any] |
         return {"project": other.json_dict(), "trackIds": wanted.get("trackIds")}
     track = next((t for t in project.tracks if t.id == wanted or (wanted in ("original", "originale", "mix") and t.role == "mix")), None)
     if track is None:
-        raise NotFound(f"Non trovo «{wanted}» con cui confrontare: serve l'id di una traccia o \"original\"")
+        raise NotFound(lang.t("Cannot find “{name}” to compare with: give a track id or \"original\"", name=wanted))
     # il confronto si ascolta anche se la traccia è muta nel progetto
     copy = project.model_copy(update={"tracks": [t.model_copy(update={"mute": False}) if t is track else t for t in project.tracks]})
     return {"project": copy.json_dict(), "trackIds": [track.id]}
@@ -319,7 +321,7 @@ def save_track(body: SaveBody):
         core_handlers.settle(store, body.project_id, timeout=300)
         return JSONResponse(saved.save_together(body.project_id, body.pieces, body.name, body.note or "", body.start, body.end), 201)
     if not body.track_id:
-        raise PlakError("Indica la traccia da salvare, o i pezzi di un insieme")
+        raise PlakError(lang.t("Say which track to save, or the parts of a set"))
     return JSONResponse(saved.save(body.project_id, body.track_id, body.name, body.note), 201)
 
 
@@ -407,7 +409,7 @@ def _sheet(project_id: str, track_id: str, hands: str):
     project = store.get(project_id)
     track = next((t for t in project.tracks if t.id == track_id), None)
     if track is None:
-        raise NotFound(f"La traccia «{track_id}» non esiste")
+        raise NotFound(lang.t("Track “{id}” does not exist", id=track_id))
     return sheet, sheet.build(project, track, hands)
 
 
@@ -464,7 +466,7 @@ def upload(file: UploadFile = File(...)):
         raise
     if target.stat().st_size == 0:
         files.remove(folder, paths.cache_dir())
-        raise PlakError("Il file è vuoto")
+        raise PlakError(lang.t("The file is empty"))
     return {"path": str(target), "name": name, "size": target.stat().st_size}
 
 
@@ -472,7 +474,7 @@ def _export(file: str) -> Path:
     root = paths.exports_dir().resolve()
     path = (root / file).resolve() if "\x00" not in file else root
     if path == root or not path.is_relative_to(root) or not path.exists():
-        raise NotFound(f"Il file «{file}» non è tra le esportazioni")
+        raise NotFound(lang.t("“{file}” is not among the exports", file=file))
     return path
 
 
@@ -486,7 +488,7 @@ def reveal_export(file: str):
 def get_export(file: str):
     path = _export(file)
     if path.is_dir():
-        raise PlakError("È una cartella: si apre dal Finder")
+        raise PlakError(lang.t("This is a folder: open it from Finder"))
     return FileResponse(path, filename=path.name)
 
 
@@ -502,13 +504,13 @@ def list_instruments():
 def preview_instrument(instrument_id: str, request: Request, pitch: int = 60, phrase: int = 0):
     catalog = _need("plak.instruments.catalog")
     if not 0 <= pitch <= 127:
-        raise PlakError("«pitch» deve stare tra 0 e 127")
+        raise PlakError(lang.t("“pitch” must be between 0 and 127"))
     try:
         found = catalog.get(instrument_id)
     except Exception:
         found = None
     if found is None:
-        raise NotFound(f"Lo strumento «{instrument_id}» non esiste")
+        raise NotFound(lang.t("Instrument “{id}” does not exist", id=instrument_id))
     tag = hashlib.sha256(f"{instrument_id}|{pitch}|{bool(phrase)}|{core_render_version()}".encode()).hexdigest()[:24]
     path = paths.cache_dir() / "previews" / f"{tag}.wav"
     if not path.exists():
@@ -555,7 +557,7 @@ COMMANDS = ("open", "play", "pause", "seek", "select", "loop", "sheet")
 @api.post("/ui/command")
 async def ui_command(request: Request, body: dict[str, Any]):
     if body.get("command") not in COMMANDS:
-        raise PlakError(f"Comando sconosciuto: {body.get('command')!r}. Ammessi: {', '.join(COMMANDS)}")
+        raise PlakError(lang.t("Unknown command: {command}. Allowed: {names}", command=repr(body.get("command")), names=", ".join(COMMANDS)))
     hub: Hub = request.app.state.hub
     hub._push({**body, "type": "ui.command"})
     return {"ok": bool(hub.clients), "delivered": len(hub.clients)}
@@ -571,7 +573,7 @@ def _room(project_id: str) -> str:
 async def ask(request: Request, body: AskBody):
     """Fa una domanda a chi ascolta e aspetta. `answer` è null se non arriva; `open` è falso se non c'è nessuna finestra."""
     if body.end <= body.start or body.end - body.start > 30:
-        raise PlakError("Il tratto da far sentire dura al massimo 30 s e finisce dopo l'inizio")
+        raise PlakError(lang.t("The range to play is at most 30 s long and ends after it starts"))
     chat = body.chat_id or body.project_id
     for wanted in {chat, body.project_id}:
         await run_in_threadpool(store.get_json, wanted)     # se non esiste lo dice
@@ -610,16 +612,16 @@ def clean_disk(request: Request):
 
 @api.get("/health")
 async def health(request: Request):
-    gaps = dict(request.app.state.missing)
+    gaps = dict(request.app.state.missing)      # capability → (modulo che manca, dettaglio tecnico)
     if "neural" not in gaps:  # il modulo c'è sempre, il modello si installa a parte
         from plak.neural import client
 
         if lack := client.missing():
-            gaps["neural"] = (unavailable("plak.neural.handlers"), f"manca {lack}")
+            gaps["neural"] = ("plak.neural.handlers", f"missing {lack}")
     return {
         "ok": True, "version": VERSION, "pid": os.getpid(), "language": lang.language(),
         "capabilities": {name: name not in gaps for name in (*MODULES, "agent", "engine")},
-        "missing": {name: text for name, (text, _) in gaps.items()},
+        "missing": {name: unavailable(module) for name, (module, _) in gaps.items()},      # la lingua può cambiare a demone acceso
         "detail": {name: detail for name, (_, detail) in gaps.items()}, "jobs": sorted(jobs.REGISTRY),
     }
 
@@ -639,33 +641,33 @@ def put_settings(body: dict[str, Any]):
 
 @api.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
 async def unknown(rest: str):
-    raise NotFound(f"/api/{rest} non esiste")
+    raise NotFound(lang.t("{path} does not exist", path=f"/api/{rest}"))
 
 
 # --- montaggio ----------------------------------------------------------------------------
 
 def _load_modules(app: FastAPI) -> dict[str, tuple[str, str | None]]:
     """Importa i pezzi degli altri moduli. Chi manca non ferma l'avvio: lo dice /api/health."""
-    missing: dict[str, tuple[str, str | None]] = {}  # (per l'utente, tecnico)
+    missing: dict[str, tuple[str, str | None]] = {}  # (modulo, tecnico)
     for capability, module in MODULES.items():
         try:
             importlib.import_module(module)
         except Exception as exc:
-            missing[capability] = (unavailable(module), detail_of(exc))
-            log.warning("%s non disponibile: %s", module, exc)
+            missing[capability] = (module, detail_of(exc))
+            log.warning("%s not available: %s", module, exc)
     try:
         module = importlib.import_module("plak.agent.router")
         app.include_router(module.router)
     except Exception as exc:
-        missing["agent"] = (unavailable("plak.agent"), detail_of(exc))
-        log.warning("chat non disponibile: %s", exc)
+        missing["agent"] = ("plak.agent", detail_of(exc))
+        log.warning("chat not available: %s", exc)
     try:
         native = importlib.import_module("plak.core.engine_native")
         ready = getattr(native, "available", None)
         if callable(ready) and not ready():
-            missing["engine"] = (unavailable("plak.core.engine_native"), "libreria nativa non compilata")
+            missing["engine"] = ("plak.core.engine_native", "native library not built")
     except Exception as exc:
-        missing["engine"] = (unavailable("plak.core.engine_native"), detail_of(exc))
+        missing["engine"] = ("plak.core.engine_native", detail_of(exc))
     return missing
 
 
@@ -687,7 +689,7 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         try:
             pulizia.avvio()
         except OSError:
-            log.exception("pulizia dei file di lavoro non riuscita")
+            log.exception("could not clean up work files")
         store.renderer = renderer or Renderer(store)
         app.state.jobs = jobs.JobManager(store)
         store.busy = app.state.jobs.busy
@@ -722,8 +724,8 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         found = dashboard(path)
         if found is None:
             if path in ("", "index.html"):
-                return Response("La dashboard non è ancora compilata: cd web && npm run build", 503, media_type="text/plain; charset=utf-8")
-            raise NotFound(f"/{path} non esiste")
+                return Response(lang.t("The dashboard is not built yet: cd web && npm run build"), 503, media_type="text/plain; charset=utf-8")
+            raise NotFound(lang.t("{path} does not exist", path=f"/{path}"))
         return found
 
     _errors(app)
@@ -744,12 +746,13 @@ def _errors(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http(_: Request, exc: HTTPException):
-        return answer({404: "Non esiste", 405: "Metodo non ammesso"}.get(exc.status_code, str(exc.detail)), exc.status_code)
+        said = {404: mark("Not found##page"), 405: mark("Method not allowed")}.get(exc.status_code)
+        return answer(lang.t(said) if said else str(exc.detail), exc.status_code)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, exc: RequestValidationError):
-        fields = [".".join(str(p) for p in e["loc"][1:]) or "corpo" for e in exc.errors()]
-        return answer("Richiesta non valida", 422, f"controllare {', '.join(dict.fromkeys(fields))}")
+        fields = [".".join(str(p) for p in e["loc"][1:]) or "body" for e in exc.errors()]
+        return answer(lang.t("Invalid request"), 422, f"check {', '.join(dict.fromkeys(fields))}")
 
     @app.exception_handler(Exception)
     async def broken(_: Request, exc: Exception):

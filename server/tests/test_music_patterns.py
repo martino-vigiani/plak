@@ -268,8 +268,8 @@ def test_richieste_come_le_fa_claude():
     assert set(patterns.genres()) >= {"boombap", "lofi", "trap", "drill", "house", "techno", "dnb", "reggaeton",
                                       "afrobeat", "pop", "rock", "jazz", "bossanova", "funk", "disco", "synthwave",
                                       "ambient"}
-    for bad, word in ((dict(genre="polka"), "polka"), (dict(genre="pop", key="H moll"), "Tonalità"),
-                      (dict(genre="pop", bpm=900), "bpm"), (dict(genre="pop", bars=0), "battute")):
+    for bad, word in ((dict(genre="polka"), "polka"), (dict(genre="pop", key="H moll"), "Key"),
+                      (dict(genre="pop", bpm=900), "bpm"), (dict(genre="pop", bars=0), "bars")):
         with pytest.raises(ValueError, match=word):
             make(**bad)
 
@@ -304,5 +304,5 @@ def test_umore_e_strumenti_scelti():
         assert make("house solare", bars=8, seed=seed).key.endswith("major")
     beat = make("boom bap", bars=16, seed=1, instruments={"melody": "winds.sax.tenor", "texture": "fx.vinyl"})
     assert beat.track("melody").instrument == "winds.sax.tenor" and beat.track("texture").role == "fx"
-    with pytest.raises(ValueError, match="sconosciute"):
+    with pytest.raises(ValueError, match="Unknown parts"):
         make("trap", instruments={"voce": "choir.ah"})

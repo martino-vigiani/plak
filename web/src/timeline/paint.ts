@@ -1,5 +1,6 @@
 /** Disegno di una traccia e del righello. Solo canvas, nessun DOM. */
 import { wantPeaks } from "../audio/peaksCache.ts";
+import { t } from "../i18n.ts";
 import { tone, type Tone } from "../model/color.ts";
 import { chordName, clock } from "../model/format.ts";
 import { laneAt } from "../model/ops.ts";
@@ -210,7 +211,7 @@ const shown = (track: Track): Clip[] => {
 /** Il nome di una clip: dove sta e che cosa si legge. Al bordo sinistro resta fermo mentre la clip scorre. */
 function label(c2: CanvasRenderingContext2D, track: Track, c: Clip, x: number, cw: number): { text: string; left: number; wide: number } | null {
   const own = track.clips.length > 1 && c.name !== track.name ? c.name : "";
-  const name = !c.muted ? own : own ? `${own} · spenta` : "Spenta";
+  const name = !c.muted ? own : own ? t("{name} · off", { name: own }) : t("Off##clip");
   if (!name || cw <= 60) return null;
   c2.font = `500 12px ${FONT}`;
   // Sotto il puntatore si sposta quel tanto che serve alla maniglia della dissolvenza.

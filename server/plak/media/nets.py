@@ -57,8 +57,8 @@ class RoFormer:
         self.w = {k: v.astype(dtype) for k, v in w.items() if k.startswith(("layers.", "final_norm"))}
         # Domande, chiavi, valori e porte escono da una sola moltiplicazione: un terzo di tempo in meno che da due.
         for p in [k.removesuffix("to_qkv.weight") for k in self.w if k.endswith("to_qkv.weight")]:
-            self.w[p + "tutto.weight"] = mx.concatenate([self.w.pop(p + "to_qkv.weight"), self.w.pop(p + "to_gates.weight")])
-            self.w[p + "tutto.bias"] = mx.concatenate([mx.zeros((3 * self.heads * self.dim_head,), dtype), self.w.pop(p + "to_gates.bias")])
+            self.w[p + "tutto.weight"] = mx.concatenate([self.w.pop(p + "to_qkv.weight"), self.w.pop(p + "to_gates.weight")])  # it
+            self.w[p + "tutto.bias"] = mx.concatenate([mx.zeros((3 * self.heads * self.dim_head,), dtype), self.w.pop(p + "to_gates.bias")])  # it
         # Bande della stessa larghezza in un colpo solo: matmul a gruppi invece di 62 strati separati.
         self.gruppi = []
         b = 0
@@ -84,7 +84,7 @@ class RoFormer:
     def _attenzione(self, x: mx.array, p: str) -> mx.array:
         w, (b, n, _) = self.w, x.shape
         h = mx.fast.rms_norm(x, w[p + "norm.gamma"], 1e-12)
-        *qkv, porte = mx.split(mx.addmm(w[p + "tutto.bias"], h, w[p + "tutto.weight"].T), (512, 1024, 1536), -1)
+        *qkv, porte = mx.split(mx.addmm(w[p + "tutto.bias"], h, w[p + "tutto.weight"].T), (512, 1024, 1536), -1)  # it
         q, k, v = (t.reshape(b, n, self.heads, self.dim_head).swapaxes(1, 2) for t in qkv)
         q, k = (mx.fast.rope(t, self.dim_head, traditional=True, base=10_000.0, scale=1.0, offset=0) for t in (q, k))
         y = mx.fast.scaled_dot_product_attention(q, k, v, scale=self.dim_head ** -0.5) * mx.sigmoid(porte).swapaxes(1, 2)[..., None]

@@ -8,16 +8,23 @@ import math
 import re
 from typing import Any
 
+from plak.core.lang import catalog, mark, t
+
 from . import fmt
 from .studio import studio
 
 GOAL = -14.0
 CALM = {"jazz": -16.0, "bossanova": -16.0, "ambient": -16.0}   # generi che vivono di dinamica
 EATEN = 1.0      # dB di volume che il limiter può mangiarsi prima di dire basta
-LOUD = "Volume del brano"
-START, BEAT, EQUAL = "Volumi di partenza", "Volumi del beat", "Volume pareggiato"
-FOLLOWS = {START, BEAT, EQUAL}   # passi scritti in coda a un altro comando: `undo_changes` li toglie insieme a quello
+LOUD = mark("Song volume")
+START, BEAT, EQUAL = mark("Starting levels"), mark("Beat levels"), mark("Matched volume")
+FOLLOWS = (START, BEAT, EQUAL)   # passi scritti in coda a un altro comando: `undo_changes` li toglie insieme a quello
 _ROW = re.compile(r"^(-?\d+(?:\.\d+)?) LUFS")
+
+
+def written(*labels: str) -> set[str]:
+    """Come quelle voci possono stare nello storico: la lingua di quando sono state scritte può non essere quella di adesso."""
+    return {text for label in labels for text in (label, catalog("it").get(label, label))}
 
 
 def _listen(pid: str) -> dict[str, Any]:
@@ -40,8 +47,8 @@ def match(pid: str, track_id: str, name: str, goal: float | None) -> str:
         return ""
     move = round(2 * max(-12.0, min(12.0, goal - now))) / 2
     gain = float(next(t for t in studio.project(pid)["tracks"] if t["id"] == track_id).get("gainDb") or 0)
-    studio.apply(pid, [{"op": "track.update", "trackId": track_id, "patch": {"gainDb": round(gain + move, 1)}}], EQUAL)
-    return f", volume pareggiato ({fmt.db(move)})"
+    studio.apply(pid, [{"op": "track.update", "trackId": track_id, "patch": {"gainDb": round(gain + move, 1)}}], t(EQUAL))
+    return f", volume matched ({fmt.db(move)})"
 
 
 def _sum(values: list[float]) -> float:
@@ -61,7 +68,7 @@ def reach(pid: str, goal: float, report: dict[str, Any] | None = None, label: st
     report = report or _listen(pid)
     now = (report.get("metrics") or {}).get("lufs")
     if now is None:
-        return "Il brano è muto: niente da misurare.", report
+        return "The song is silent: nothing to measure.", report
     expected, pushed = now, 0.0      # quanto dovrebbe suonare senza limiter
     for _ in range(3):
         step = goal - now
@@ -70,16 +77,16 @@ def reach(pid: str, goal: float, report: dict[str, Any] | None = None, label: st
         room = EATEN - max(0.0, expected - now)
         if step > 0 and pushed and room <= 0.2:
             break
-        _set_master(pid, _master(pid) + step, label)
+        _set_master(pid, _master(pid) + step, t(label))
         pushed += step
         expected += step
         report = _listen(pid)
         now = report["metrics"]["lufs"]
     eaten = max(0.0, expected - now)
-    text = f"Brano a {fmt.num(now)} LUFS, picco {fmt.num(report['metrics'].get('truePeakDb') or 0)} dBTP (master {fmt.db(_master(pid))})."
+    text = f"Song at {fmt.num(now)} LUFS, peak {fmt.num(report['metrics'].get('truePeakDb') or 0)} dBTP (master {fmt.db(_master(pid))})."
     if goal - now > 0.4 or eaten > EATEN + 0.3:
-        text += (f" Il limiter si mangia {fmt.num(eaten)} dB: per salire ancora arrotonda le punte (di solito la batteria: "
-                 "`saturation` drive 0.5, o `compressor` con makeupDb) invece di alzare il master.")
+        text += (f" The limiter eats {fmt.num(eaten)} dB: to go louder, round off the peaks (usually the drums: "
+                 "`saturation` drive 0.5, or `compressor` with makeupDb) instead of raising the master.")
     return text, report
 
 
@@ -101,7 +108,7 @@ def beat(pid: str, parts: dict[str, str], genre: str, new: bool) -> tuple[str, l
     if genre in CALM:
         targets["drums"] -= 6 if genre == "jazz" else 3
     rows = report["metrics"]["tracks"]
-    if any(p == "bass" and re.search(r"soprattutto (?:30|45) Hz", str(rows.get(n))) for n, p in parts.items()):
+    if any(p == "bass" and re.search(r"(?:mostly|soprattutto) (?:30|45) Hz", str(rows.get(n))) for n, p in parts.items()):     # it
         targets["bass"] -= 2.5      # un basso tutto sub pesa più di quanto dicano i LUFS
     tracks = {t["name"]: t for t in studio.project(pid)["tracks"]}
     ops, after = [], dict(heard)
@@ -116,11 +123,11 @@ def beat(pid: str, parts: dict[str, str], genre: str, new: bool) -> tuple[str, l
                         "patch": {"gainDb": round(float(tracks[name].get("gainDb") or 0) + move, 1)}})
     if not new:
         if ops:
-            studio.apply(pid, ops, BEAT)
-        return "Volumi regolati su quelli del brano.", []
+            studio.apply(pid, ops, t(BEAT))
+        return "Levels set against the rest of the song.", []
     goal = CALM.get(genre, GOAL)
     guess = (report["metrics"].get("lufs") or -18) + _sum(list(after.values())) - _sum(list(heard.values()))
     ops.append({"op": "master.update", "patch": {"gainDb": round(max(-24.0, min(24.0, _master(pid) + goal - guess)), 1)}})
-    studio.apply(pid, ops, START)
+    studio.apply(pid, ops, t(START))
     text, report = reach(pid, goal, label=START)
     return text, [fmt.finding(f) for f in report.get("findings") or []]

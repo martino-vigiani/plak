@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.errors import PlakError
 from plak.core.models import Project, Track
 from plak.music import lyrics
@@ -50,7 +51,7 @@ def sung(p: Project, start: float, end: float, track_id: str | None = None, canc
 
     start, end = max(0.0, start), min(end, p.duration)
     if end - start > LONGEST:
-        raise HearError(f"Troppo in una volta: al massimo {LONGEST:g} secondi")
+        raise HearError(lang.t("Too much at once: {seconds} seconds at most", seconds=f"{LONGEST:g}"))
     if end - start < 0.1 or not (tracks := voices(p, track_id)):
         return []
     dry = [t.model_copy(update={"effects": [], "mute": False, "solo": False, "automation": {k: v for k, v in t.automation.items() if k == "gainDb"}}) for t in tracks]
@@ -77,8 +78,10 @@ def phrase(p: Project, wanted: str, track_id: str | None = None, cancelled: Call
     found = places(p, wanted, track_id, 1)
     if not found or found[0]["like"] < SAME:
         known = any(lyrics.known(c.asset_id) for t in voices(p, track_id) for c in t.clips if c.asset_id)
-        near = f". Di simile c'è «{found[0]['text']}»" if found else ""
-        raise HearError(f"Non sento «{wanted[:80]}» nelle voci accese{near}" if known else "Le parole di questo progetto non sono ancora state lette: prima serve `read_lyrics`")
+        if not known:
+            raise HearError(lang.t("The lyrics of this project have not been read yet: `read_lyrics` comes first"))
+        raise HearError(lang.t("“{wanted}” is not in the voices that are on. Something similar: “{near}”", wanted=wanted[:80], near=found[0]["text"]) if found else
+                        lang.t("“{wanted}” is not in the voices that are on", wanted=wanted[:80]))
     best = found[0]
     near = match(sung(p, best["start"] - 1.5, best["end"] + 1.5, best["trackId"], cancelled, listen), wanted, 1)
     if near and near[0]["like"] >= best["like"] - 0.2:

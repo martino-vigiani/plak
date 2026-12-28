@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { language, locale, mark, t } from "../i18n.ts";
 import { num } from "../model/format.ts";
 import { api, type Quota as Read } from "../state/api.ts";
 import { useStore } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 import { cx } from "../ui/ui.tsx";
 
-const NAMES = { five_hour: "5 ore", seven_day: "Settimana" } as const;
-const hour = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" }), day = new Intl.DateTimeFormat("it-IT", { weekday: "long" });
-const percent = (v: number) => (v > 0 && v < 0.1 ? "meno dello 0,1%" : `${num(v, v < 10 ? 1 : 0)}%`);
+const NAMES = { five_hour: mark("5 hours"), seven_day: mark("Week") } as const;
+const hour = new Intl.DateTimeFormat(locale, { hour: language === "it" ? "2-digit" : "numeric", minute: "2-digit" }), day = new Intl.DateTimeFormat(locale, { weekday: "long" });
+const percent = (v: number) => (v > 0 && v < 0.1 ? t("less than 0.1%") : `${num(v, v < 10 ? 1 : 0)}%`);
 const left = (used: number) => Math.max(0, Math.round(100 - used));
-/** «resta il 62%», «resta l'85%». */
-const rests = (used: number) => { const n = left(used); return n === 0 ? "finita" : `resta ${n === 8 || n === 11 || (n > 79 && n < 90) ? "l'" : "il "}${n}%`; };
+/** «resta il 62%», «resta l'85%»: Italian has two articles, so there are two texts. */
+const rests = (used: number) => { const n = left(used); return n === 0 ? t("used up") : t(n === 8 || n === 11 || (n > 79 && n < 90) ? "{n}% left##vowel" : "{n}% left", { n }); };
 const R = 16.25, ROUND = 2 * Math.PI * R;
 
 /**
@@ -36,21 +37,21 @@ export function Quota() {
   }, [next, turn]);
   if (!agent || !read?.windows.length) return null;
   const windows = read.windows, first = windows[0] as (typeof windows)[number], week = windows.at(-1) as typeof first, rest = left(week.used);
-  const says = windows.map((w) => `${NAMES[w.id]}: ${rests(w.used)}`).join(" · ");
+  const says = windows.map((w) => `${t(NAMES[w.id])}: ${rests(w.used)}`).join(" · ");
   return (
     <div className="quotas">
-      <button ref={ref} type="button" className={cx("quota", Math.min(left(first.used), rest) <= 10 && "low")} aria-label={`Quote di Claude. ${says}`} aria-haspopup="dialog" aria-expanded={open} data-tip={open ? undefined : says} onClick={() => setOpen((o) => !o)}>
+      <button ref={ref} type="button" className={cx("quota", Math.min(left(first.used), rest) <= 10 && "low")} aria-label={t("Claude limits. {list}", { list: says })} aria-haspopup="dialog" aria-expanded={open} data-tip={open ? undefined : says} onClick={() => setOpen((o) => !o)}>
         <svg viewBox="0 0 36 36" aria-hidden><circle cx="18" cy="18" r={R} />{rest > 0 && <circle cx="18" cy="18" r={R} strokeDasharray={`${(ROUND * rest) / 100} ${ROUND}`} />}</svg>
         {left(first.used)}
       </button>
-      <Popover anchor={ref} open={open} onClose={close} label="Quote di Claude" width={280}>
+      <Popover anchor={ref} open={open} onClose={close} label={t("Claude limits")} width={280}>
         <div className="quota-more">
           {windows.map((w) => (
             <div key={w.id}>
-              <b>{NAMES[w.id]}</b><b>{rests(w.used)}</b>
+              <b>{t(NAMES[w.id])}</b><b>{rests(w.used)}</b>
               <i aria-hidden style={{ "--used": Math.min(100, w.used), "--here": Math.min(w.used, w.here), "--least": w.here > 0 ? "2px" : 0 } as React.CSSProperties} />
-              <span>{percent(w.here)} nel progetto</span>
-              <span>{w.resetsAt ? `riparte ${w.id === "five_hour" ? "" : `${day.format(w.resetsAt * 1000)} `}alle ${hour.format(w.resetsAt * 1000)}` : ""}</span>
+              <span>{t("{percent} in this project", { percent: percent(w.here) })}</span>
+              <span>{w.resetsAt ? t(w.id === "five_hour" ? "resets at {time}" : "resets {day} at {time}", { day: day.format(w.resetsAt * 1000), time: hour.format(w.resetsAt * 1000) }) : ""}</span>
             </div>
           ))}
         </div>

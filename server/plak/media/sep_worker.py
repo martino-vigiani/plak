@@ -11,6 +11,8 @@ import mlx.core as mx
 import numpy as np
 import soxr
 
+from plak.core import lang
+
 from . import ckpt, nets, strumenti
 from .servizio import Contesto, condivisa, servi
 
@@ -19,9 +21,9 @@ _modelli: dict[str, object] = {}
 # (classe, passo in campioni a 44,1 kHz, traccia che raccoglie il residuo, testo)
 MARGINE = nets.SR
 _TIPI = {
-    "6stem": (nets.RoFormer, nets.RoFormer.chunk // 4 * 3, "other", "Separazione delle tracce"),
-    "drums": (nets.DrumSep, nets.DrumSep.chunk // 4 * 3, "cymbals", "Separazione dei pezzi della batteria"),
-    "mega": (nets.Mega, nets.Mega.chunk // 4 * 3, "other", "Riconosco gli altri strumenti"),
+    "6stem": (nets.RoFormer, nets.RoFormer.chunk // 4 * 3, "other", lang.mark("Separating the tracks##model")),
+    "drums": (nets.DrumSep, nets.DrumSep.chunk // 4 * 3, "cymbals", lang.mark("Separating the drum pieces")),
+    "mega": (nets.Mega, nets.Mega.chunk // 4 * 3, "other", lang.mark("Recognizing the other instruments")),
 }
 
 
@@ -113,6 +115,7 @@ def _modello(nome: str, pesi: str):
 def separa(ctx: Contesto, model: str, audio: str, frame: int, nomi: list[str], pesi: str) -> dict:
     """`audio`: memoria comune (tracce, frame, 2) nell'ordine di `nomi`; il mix arriva nel posto del residuo, le tracce tornano ognuna nel suo."""
     _, passo, resto, testo = _TIPI[model]
+    testo = lang.t(testo)
     ctx.avanza(0.0, testo)
     voci = dict(zip(nomi, np.frombuffer(condivisa(audio, len(nomi) * frame * 8), np.float32).reshape(len(nomi), frame, 2)))
     mix = voci[resto]
@@ -121,7 +124,7 @@ def separa(ctx: Contesto, model: str, audio: str, frame: int, nomi: list[str], p
     ctx.controlla()
     y = separa_44k(net, np.ascontiguousarray(x), passo, ctx, testo, 0.02, 0.95)
     mx.clear_cache()  # prima di rifinire: i due picchi di memoria non si sommano
-    ctx.avanza(0.95, "Rifinitura delle tracce")
+    ctx.avanza(0.95, lang.t("Refining the tracks"))
 
     def torna(i: int) -> None:
         if net.stems[i] != resto:
@@ -143,7 +146,7 @@ def riconosci(ctx: Contesto, audio: str, frame: int, nomi: list[str], pesi: str,
     Prima un blocco su tre: se lì c'è uno strumento solo, o niente che si capisca, dividere non cambierebbe l'audio e ci si ferma,
     a meno che nei tratti saltati l'orecchio senta uno strumento nuovo. `a_fondo` li fa tutti."""
     voci = dict(zip(nomi, np.frombuffer(condivisa(audio, len(nomi) * frame * 8), np.float32).reshape(len(nomi), frame, 2)))
-    testo = _TIPI["mega"][3]
+    testo = lang.t(_TIPI["mega"][3])
     ctx.avanza(0.0, testo)
     trovati = strumenti.conferma(voci)
     if not strumenti.vale_la_pena(voci):

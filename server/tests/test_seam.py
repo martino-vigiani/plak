@@ -251,7 +251,7 @@ def test_lavoro(bench, monkeypatch):
     from plak.mcp import t_verifica
     monkeypatch.setattr(t_verifica.studio, "project", lambda ref: bench.p.json_dict())
     text = t_verifica.show({"projectId": bench.p.id, "result": r})
-    assert "Difetti: " in text.splitlines()[0] and "«esco»" in text and "Rimedio:" in text and "Testo sentito" in text and len(text) < 1500
+    assert "Difetti: " in text.splitlines()[0] and "«esco»" in text and "Fix: " in text and "Words heard" in text and len(text) < 1500
 
 
 def test_senza_punto_lo_chiede(bench):

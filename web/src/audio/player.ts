@@ -1,5 +1,6 @@
 /** Accesso al motore audio: si carica a parte e nel frattempo la dashboard è già usabile. */
 import type { AudioEngine } from "../engine/types.ts";
+import { t } from "../i18n.ts";
 import type { Project } from "../types.ts";
 import { get, oops, set } from "../state/store.ts";
 
@@ -18,7 +19,7 @@ async function build(): Promise<AudioEngine> {
 /** Senza motore non si finge di suonare: la riproduzione si ferma e un avviso resta finché non si ricarica. */
 function broken(e: unknown): void {
   console.error(e);
-  const why = e instanceof Error && e.name === "EngineFailure" ? e.message : "Il motore audio non parte.";
+  const why = e instanceof Error && e.name === "EngineFailure" ? e.message : t("The audio engine won’t start.");
   set({ playing: false, buffering: false, engineError: why });
 }
 
@@ -27,7 +28,7 @@ export function loadEngine(): Promise<AudioEngine> {
     engine = e;
     e.on("state", () => set({ playing: e.playing, buffering: e.buffering }));
     e.on("ended", () => set({ playing: false }));
-    e.on("error", (d) => d instanceof Error && d.name === "EngineFailure" ? broken(d) : get().conn !== "offline" && oops(d instanceof Error ? d : typeof d === "string" ? d : "L'audio si è interrotto"));
+    e.on("error", (d) => d instanceof Error && d.name === "EngineFailure" ? broken(d) : get().conn !== "offline" && oops(d instanceof Error ? d : typeof d === "string" ? d : t("The audio cut out")));
     if (project) e.setProject(heard(project));
     if (parked) e.seek(parked);
     applyLoop();

@@ -8,6 +8,8 @@ import mlx.core as mx
 import numpy as np
 import soxr
 
+from plak.core import lang
+
 from .musica import accordi, beat, forma, reti
 from .servizio import Contesto, condivisa, servi
 
@@ -20,7 +22,7 @@ def converti(ctx: Contesto, cartella: str, dest: str) -> dict:
     ss, ts = d / "sheetsage2-refined", d / "tsumugi-chords"
     teste = {"beat": "beat-v7u", "melodia": "melody-m4", "massima": "chord-detail-c3", "sezioni": "section-s3", "tonalita": "key-k10"}
     pesi = reti.converti(mx.load(str(ss / "sheetsage2/model.safetensors")),
-                         {n: mx.load(str(ss / f"heads/{f}.safetensors")) for n, f in teste.items()} | {"accordi": mx.load(str(ts / "chord-model.safetensors"))})
+                         {n: mx.load(str(ss / f"heads/{f}.safetensors")) for n, f in teste.items()} | {"accordi": mx.load(str(ts / "chord-model.safetensors"))})  # it
     for f in ("semi_tables.npz", "chord_lm.npz"):
         with np.load(ts / f) as z:
             pesi |= {f"conta.{k}": mx.array(z[k].astype(np.float32)) for k in z.files}
@@ -42,7 +44,7 @@ def _ascolta(ctx: Contesto, w: reti.Pesi, mono: np.ndarray) -> dict[str, np.ndar
     def passo() -> None:
         nonlocal fatti
         fatti += 1
-        ctx.avanza(0.05 + 0.55 * fatti / (len(finestre) * (reti.STATI - 1)), "Tempo e tonalità")
+        ctx.avanza(0.05 + 0.55 * fatti / (len(finestre) * (reti.STATI - 1)), lang.t("Tempo and key"))
 
     with ThreadPoolExecutor(2) as fili:
         for a in finestre:
@@ -68,13 +70,13 @@ def _ascolta(ctx: Contesto, w: reti.Pesi, mono: np.ndarray) -> dict[str, np.ndar
 
 def analizza(ctx: Contesto, audio: str, frame: int, pesi: str) -> dict:
     """`audio`: nome della memoria comune, float32 stereo a 48 kHz, interlacciato. Restituisce i dati grezzi dei modelli, in secondi."""
-    ctx.avanza(0.02, "Tempo e tonalità")
+    ctx.avanza(0.02, lang.t("Tempo and key"))
     w = mx.load(pesi)
     x = np.frombuffer(condivisa(audio, frame * 8), np.float32).reshape(-1, 2)
-    f = _ascolta(ctx, {k: v for k, v in w.items() if not k.startswith(("accordi.", "conta."))}, soxr.resample(x.mean(1), 48_000, 24_000, "HQ").astype(np.float32))
+    f = _ascolta(ctx, {k: v for k, v in w.items() if not k.startswith(("accordi.", "conta."))}, soxr.resample(x.mean(1), 48_000, 24_000, "HQ").astype(np.float32))  # it
     w = {k: v for k, v in mx.load(pesi).items() if not k.startswith("encoder.")}   # l'encoder ha finito: la sua memoria torna al Mac
     mx.clear_cache()
-    ctx.avanza(0.62, "Tempo e tonalità")
+    ctx.avanza(0.62, lang.t("Tempo and key"))
     out = beat.segui(f) | {"keys": [], "sections": [], "chords": []}
     b, primi = np.array(out["beats"]), np.array(out["downbeats"])
     if len(b) < 2:
@@ -82,11 +84,11 @@ def analizza(ctx: Contesto, audio: str, frame: int, pesi: str) -> dict:
     d = forma.ingressi(f, b, primi)
     bordi = np.append(b[d["inizi"]], max(frame / 48_000, b[-1]))
     out["keys"] = forma.tonalita(reti.sotto(w, "tonalita."), d, bordi)
-    ctx.avanza(0.68, "Sezioni del brano")
+    ctx.avanza(0.68, lang.t("Song sections"))
     out["sections"] = forma.sezioni(reti.sotto(w, "sezioni."), d, bordi)
-    ctx.avanza(0.7, "Accordi")
+    ctx.avanza(0.7, lang.t("Chords"))
     onda = np.ascontiguousarray(soxr.resample(x, 48_000, reti.ACCORDI_SR, "HQ").T.astype(np.float32))
-    p = accordi.probabilita(reti.Accordi(reti.sotto(w, "accordi.")), onda, out, lambda q: ctx.avanza(0.7 + 0.28 * q, "Accordi"))
+    p = accordi.probabilita(reti.Accordi(reti.sotto(w, "accordi.")), onda, out, lambda q: ctx.avanza(0.7 + 0.28 * q, lang.t("Chords")))  # it
     out["chords"] = accordi.scegli(*p, out, accordi.tabelle({k: np.array(v).astype(float) for k, v in reti.sotto(w, "conta.").items()}))
     mx.clear_cache()
     return out

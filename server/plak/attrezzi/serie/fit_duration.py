@@ -1,14 +1,17 @@
-"""Accorcia o allunga il brano: toglie o ripete battute, con giunture dove non si sentono."""
+"""Shortens or lengthens the song: removes or repeats bars, with joins you don’t hear."""
 import numpy as np
 
-PARAMETRI = {"durata": ("", "quella voluta: «2:30» oppure secondi"),
-             "anteprima": (False, "vero = dice solo cosa farebbe, senza toccare niente")}
+from plak.core import lang
+
+PARAMETERS = {"duration": ("", "the length you want: “2:30” or seconds"),
+              "preview": (False, "true = only says what it would do, without touching anything")}
+ALIASES = {"durata": "duration", "anteprima": "preview"}  # it
 SR = 48_000
 INCROCIO, ANTICIPO = 0.02, 0.012
 
 
 def _battute(o):
-    p = o.progetto
+    p = o.project
     d = list(p["downbeats"] or [])
     passo = float(np.median(np.diff(d))) if len(d) > 1 else 60 / p["bpm"] * p["timeSignature"][0]
     d = d or [0.0]
@@ -106,7 +109,7 @@ def _pezzo(c, a, b, dove, entra, esce, midi):
 
 def _rimonta(o, pezzi):
     """Le operazioni che rimettono in fila i pezzi [a, b) del brano: clip, automazioni, griglia, accordi e sezioni."""
-    p = o.progetto
+    p = o.project
     dove = np.cumsum([0.0] + [b - a for a, b in pezzi])
     stacco = [k > 0 and abs(a - pezzi[k - 1][1]) > 1e-6 for k, (a, _) in enumerate(pezzi)] + [False]
     ops = []
@@ -149,26 +152,26 @@ def _t(s):
     return f"{int(s // 60)}:{s % 60:04.1f}"
 
 
-def esegui(o, durata, anteprima):
-    p = o.progetto
+def run(o, duration, preview):
+    p = o.project
     dur = p["duration"]
     if dur <= 0:
-        raise ValueError("Il progetto è vuoto: prima importa un brano")
-    if not str(durata).strip():
-        raise ValueError("Indica la durata voluta, per esempio «2:30» o 150 secondi")
-    meta = o.secondi(durata)
+        raise ValueError("The project is empty: import a song first")
+    if not str(duration).strip():
+        raise ValueError("Give the length you want, for example “2:30” or 150 seconds")
+    meta = o.seconds(duration)
     d = _battute(o)
     n = int(np.sum(d[1:] <= dur + 0.05))
     passo = float(np.median(np.diff(d)))
     if n < 4:
-        raise ValueError("Il brano è troppo corto per lavorare a battute: ne servono almeno quattro")
+        raise ValueError("The song is too short to work in bars: it needs at least four")
     if abs(meta - dur) <= passo / 2:
-        raise ValueError(f"Il brano dura già {_t(dur)}: a meno di mezza battuta ({passo / 2:.1f} s) non si sposta")
+        raise ValueError(f"The song already lasts {_t(dur)}: it won’t move by less than half a bar ({passo / 2:.1f} s)")
     if meta < passo * 3:
-        raise ValueError(f"Così corto non si può: servono almeno {_t(passo * 3)}")
+        raise ValueError(f"It can’t be that short: at least {_t(passo * 3)} are needed")
     x = np.concatenate([o.audio(None, da, min(dur, da + 30)).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)])
     s = _somiglianze(x, d, n)
-    parole = [w for riga in o.parole() for w in riga["words"]]
+    parole = [w for riga in o.lyrics() for w in riga["words"]]
     rotte = [float(any(w["start"] + 0.04 < t < w["end"] - 0.04 for w in parole)) for t in d]
     canto = np.array([np.mean([any(w["start"] < t < w["end"] for w in parole) for t in np.linspace(d[i], d[i + 1], 16)])
                       for i in range(n)])
@@ -177,7 +180,7 @@ def esegui(o, durata, anteprima):
     fiacche = (forza < 0.25 * np.percentile(forza, 65)).astype(float)
     scelte = _scegli(s, d[: n + 1], rotte, canto, fiacche, abs(meta - dur), allunga)
     if not scelte:
-        raise ValueError("Non trovo battute intere da usare: prova con una durata più lontana da quella di adesso")
+        raise ValueError("No whole bars to use: try a length further from the current one")
     taglio = lambda t: max(0.0, float(t) - ANTICIPO)
     pezzi, pos = [], 0.0
     for i, k, volte, _ in scelte:
@@ -196,21 +199,21 @@ def esegui(o, durata, anteprima):
                 pezzi[k] = (_aggiusta(x, pezzi[k - 1][1], a), b)
     pezzi = [(a, b) for a, b in pezzi if b - a > 0.02]
     nuova = sum(b - a for a, b in pezzi)
-    verbo = "ripeto" if allunga else "tolgo"
-    cosa = "; ".join(f"battute {i + 1}–{i + k} ({_t(d[i])}–{_t(d[i + k])}){f' {volte} volte' if volte > 1 else ''}, "
-                     f"giuntura simile al {simile:.0%}" for i, k, volte, simile in scelte)
+    verbo = "repeating" if allunga else "removing"
+    cosa = "; ".join(f"bars {i + 1}–{i + k} ({_t(d[i])}–{_t(d[i + k])}){f' {volte} times' if volte > 1 else ''}, "
+                     f"join {simile:.0%} alike" for i, k, volte, simile in scelte)
     giunte = np.cumsum([b - a for a, b in pezzi])[:-1]
     stacchi = [float(g) for g, prima, dopo in zip(giunte, pezzi, pezzi[1:]) if abs(dopo[0] - prima[1]) > 1e-6]
-    testo = f"Da {_t(dur)} a {_t(nuova)}: {verbo} {cosa}. Giunture nel brano nuovo a {', '.join(_t(g) for g in stacchi)}."
-    if anteprima:
-        return "Farei così (niente è cambiato). " + testo
+    testo = f"From {_t(dur)} to {_t(nuova)}: {verbo} {cosa}. Joins in the new song at {', '.join(_t(g) for g in stacchi)}."
+    if preview:
+        return "This is what I would do (nothing changed). " + testo
     if min(simile for *_, simile in scelte) < 0.75:
-        testo += " Dove la somiglianza è sotto il 75% il passaggio può sentirsi: controllalo."
-    o.applica(_rimonta(o, pezzi), f"{'Allungato' if allunga else 'Accorciato'} a {_t(nuova)}")
-    return testo + " Ascolta un paio di battute attorno a ogni giuntura."
+        testo += " Where the likeness is under 75% the join may be heard: check it."
+    o.apply(_rimonta(o, pezzi), lang.t("Lengthened to {time}", time=_t(nuova)) if allunga else lang.t("Shortened to {time}", time=_t(nuova)))
+    return testo + " Listen to a couple of bars around each join."
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(2 * SR)) / SR
     colpi = np.where(t % 0.5 < 0.1, 1.0, 0.25) * np.minimum(1, (t % 0.5) / 0.005)
 
@@ -218,23 +221,23 @@ def prova(o):
         return np.tile((0.3 * colpi * np.sin(2 * np.pi * f * t)).astype(np.float32), quante)
 
     x = np.concatenate([giro(200, 4), giro(600, 8), giro(1500, 4)])
-    tid = o.nuova_traccia("Synth", np.stack([x, x], 1), ruolo="synth")
-    o.applica([{"op": "automation.set", "trackId": tid, "param": "gainDb",
+    tid = o.new_track("Synth", np.stack([x, x], 1), role="synth")
+    o.apply([{"op": "automation.set", "trackId": tid, "param": "gainDb",
                 "points": [{"time": 24.0, "value": 0.0}, {"time": 32.0, "value": -12.0}]},
                {"op": "project.update", "patch": {"sections": [{"start": 0, "end": 8, "label": "Intro"},
-                {"start": 8, "end": 24, "label": "Strofa"}, {"start": 24, "end": 32, "label": "Finale"}]}}], "Base")
-    assert "niente è cambiato" in esegui(o, "24", True) and o.progetto["duration"] == 32
-    testo = esegui(o, "0:24", False)
-    assert abs(o.progetto["duration"] - 24) < 0.05 and "100%" in testo, testo
-    sezioni = [(s["label"], round(s["start"]), round(s["end"])) for s in o.progetto["sections"]]
-    assert sezioni == [("Intro", 0, 8), ("Strofa", 8, 16), ("Finale", 16, 24)], sezioni
-    punti = o.traccia(tid)["automation"]["gainDb"]
+                {"start": 8, "end": 24, "label": "Verse"}, {"start": 24, "end": 32, "label": "Outro"}]}}], "Base")
+    assert "nothing changed" in run(o, "24", True) and o.project["duration"] == 32
+    testo = run(o, "0:24", False)
+    assert abs(o.project["duration"] - 24) < 0.05 and "100%" in testo, testo
+    sezioni = [(s["label"], round(s["start"]), round(s["end"])) for s in o.project["sections"]]
+    assert sezioni == [("Intro", 0, 8), ("Verse", 8, 16), ("Outro", 16, 24)], sezioni
+    punti = o.track(tid)["automation"]["gainDb"]
     assert abs(max(q["time"] for q in punti) - 24) < 0.05 and min(q["value"] for q in punti) < -11.9
-    y = o.audio(tid, asciutta=True)[:, 0]
-    assert np.abs(np.diff(y)).max() < 0.075 and np.abs(y).max() < 0.45, "scatto alla giuntura"
+    y = o.audio(tid, dry=True)[:, 0]
+    assert np.abs(np.diff(y)).max() < 0.075 and np.abs(y).max() < 0.45, "click at the join"
     quanta = lambda da, f: abs(np.exp(-2j * np.pi * f * np.arange(SR) / SR) @ y[int(da * SR): int(da * SR) + SR])
     assert quanta(2, 200) > 10 * quanta(2, 600) and quanta(10, 600) > 10 * quanta(10, 200) and quanta(18, 1500) > 10 * quanta(18, 600)
-    testo = esegui(o, "32", False)
-    assert abs(o.progetto["duration"] - 32) < 0.05 and "ripeto" in testo, testo
-    y = o.audio(tid, asciutta=True)[:, 0]
+    testo = run(o, "32", False)
+    assert abs(o.project["duration"] - 32) < 0.05 and "repeating" in testo, testo
+    y = o.audio(tid, dry=True)[:, 0]
     assert np.abs(np.diff(y)).max() < 0.075 and abs(y[int(10 * SR): int(11 * SR)]).max() > 0.2

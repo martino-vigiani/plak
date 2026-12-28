@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from plak.core import lang
+
 _TIPI = {"FloatStorage": np.dtype("<f4"), "HalfStorage": np.dtype("<f2"), "DoubleStorage": np.dtype("<f8"),
          "LongStorage": np.dtype("<i8"), "IntStorage": np.dtype("<i4"), "BoolStorage": np.dtype("?")}
 
@@ -21,7 +23,7 @@ def _tensore(storage, offset, size, stride, *_):
         return storage[offset].copy()
     fine = offset + sum((n - 1) * s for n, s in zip(size, stride)) + 1 if all(size) else offset
     if offset < 0 or any(s < 0 for s in stride) or fine > len(storage):
-        raise pickle.UnpicklingError("tensore fuori dai suoi dati")
+        raise pickle.UnpicklingError(lang.t("tensor outside its data"))
     v = np.lib.stride_tricks.as_strided(storage[offset:], size, [s * storage.itemsize for s in stride])
     return np.ascontiguousarray(v)
 
@@ -38,7 +40,7 @@ class _Lettore(pickle.Unpickler):
             return OrderedDict
         if module == "torch" and name in _TIPI:
             return _TIPI[name]
-        raise pickle.UnpicklingError(f"oggetto non ammesso nei pesi: {module}.{name}")
+        raise pickle.UnpicklingError(lang.t("object not allowed in the weights: {name}", name=f"{module}.{name}"))
 
     def persistent_load(self, pid):
         _, tipo, chiave, *_ = pid

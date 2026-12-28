@@ -8,24 +8,30 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from plak.core.lang import mark, t
 from plak.mcp.fmt import clean
 
 from .claude import PREFIX, WEB, unsafe
-from .labels import label
+from .labels import action, arg, label
 
 log = logging.getLogger("plak.agent")
 
 _PROJECT = re.compile(r"\bprj_[0-9a-f]{10}\b")
 _LOGIN = re.compile(r"not logged in|please run /login|invalid api key|authentication_error|oauth token .*expired", re.I)
 _LIMIT = re.compile(r"usage limit|hit your .{0,30}limit|limit (reached|exceeded)|rate.?limit|out of .{0,20}usage", re.I)
+# Ciò che rispondono gli strumenti e che la chat deve riconoscere.
+_QUOTED = re.compile(r"«[^»]*»|“[^”]*”")                                  # nomi: li sceglie chiunque
+_NAMED = re.compile(r"[«“]([^«»“”]+)[»”][\s(]{1,2}(prj_\w+)")
+_CHOSEN = re.compile(r"The user chose “(.*?)”(?: \([^()]*\))?\.")             # `ask_user`
+_ENDED = re.compile(r"Job finished \((remix|import)\b")                          # `wait_for_job`
 
 MESSAGES = {
-    "login": "Claude non è collegato su questo Mac. Nel Terminale scrivi «claude», fai l'accesso con /login e riprova.",
-    "limit": "Hai raggiunto il limite d'uso di Claude.",
-    "overloaded": "Claude in questo momento è sovraccarico: riprova tra poco.",
-    "unsafe": "Chat fermata: claude è partito con strumenti che non sono di Plak.",
-    "timeout": "Ci sta mettendo troppo: ho fermato la richiesta. Quello già fatto resta (si può annullare).",
-    "missing": "Non trovo il programma «claude» su questo Mac: installa Claude Code e riprova.",
+    "login": mark("Claude isn’t signed in on this Mac. In Terminal, type “claude”, sign in with /login and try again."),
+    "limit": mark("You’ve reached your Claude usage limit."),
+    "overloaded": mark("Claude is overloaded right now: try again in a bit."),
+    "unsafe": mark("Chat stopped: claude started with tools that aren’t Plak’s."),
+    "timeout": mark("It’s taking too long, so I stopped the request. What’s already done stays (you can undo it)."),
+    "missing": mark("Can’t find the “claude” program on this Mac: install Claude Code and try again."),
 }
 
 
@@ -36,7 +42,8 @@ class Unsafe(Exception):
     pass
 
 
-_MADE = {"manage_forks": "Creato un fork", "manage_projects": "Creato il progetto", "create_beat": "Creato il beat", "remix_songs": "Creato il remix", "import_song": "Importato"}
+_MADE = {"manage_forks": mark("Created a fork “{name}”"), "manage_projects": mark("Created the project “{name}”"),
+         "create_beat": mark("Created the beat “{name}”"), "remix_songs": mark("Created the remix “{name}”"), "import_song": mark("Imported “{name}”")}
 
 
 class Translator:
@@ -97,8 +104,8 @@ class Translator:
         before = self.text, self.tools
         self.text = self.answer = ""
         self.tools = [t for t in self.tools if t["ok"] is None]     # quelli ancora in corso finiscono di là
-        for t in self.tools:
-            t["at"] = 0
+        for item in self.tools:
+            item["at"] = 0
         return before[0], [t for t in before[1] if t["ok"] is not None]
 
     def _on_command_lifecycle(self, event: dict[str, Any]) -> None:
@@ -109,13 +116,13 @@ class Translator:
         if event.get("subtype") != "init":
             return
         if extra := unsafe(event, self.web):
-            self.error = ("unsafe", f"{MESSAGES['unsafe']} ({', '.join(extra[:5])})")
+            self.error = ("unsafe", f"{t(MESSAGES['unsafe'])} ({', '.join(extra[:5])})")
             raise Unsafe(self.error[1])
         self.session_id = event.get("session_id")
-        log.info("claude: modello %s, sessione %s, %d strumenti: %s", event.get("model"), self.session_id,
-                 len(event.get("tools", [])), " ".join(t.removeprefix(PREFIX) for t in event.get("tools", [])))
+        log.info("claude: model %s, session %s, %d tools: %s", event.get("model"), self.session_id,
+                 len(event.get("tools", [])), " ".join(n.removeprefix(PREFIX) for n in event.get("tools", [])))
         if any(s.get("status") == "failed" for s in event.get("mcp_servers", [])):
-            self.error = ("error", "Gli strumenti di Plak non si sono avviati. Riprova.")
+            self.error = ("error", t("Plak’s tools didn’t start. Try again."))
             raise Unsafe(self.error[1])
 
     def _on_stream_event(self, event: dict[str, Any]) -> None:
@@ -161,22 +168,24 @@ class Translator:
             text = raw if isinstance(raw, str) else "\n".join(
                 b.get("text", "") for b in raw or [] if isinstance(b, dict) and b.get("type") == "text")
             ok = not block.get("is_error")
-            item = next((t for t in self.tools if t["id"] == block.get("tool_use_id")), None)
+            item = next((i for i in self.tools if i["id"] == block.get("tool_use_id")), None)
             if item:
                 item["ok"] = ok
+                done = action(item["name"], item["args"])
                 creating = item["name"] in ("create_beat", "import_song", "remix_songs") or (
-                    item["name"] == "manage_projects" and item["args"].get("azione") in ("crea", "duplica", "apri")) or (
-                    item["name"] == "manage_forks" and item["args"].get("azione") in ("crea", "sposta")) or (
-                    item["name"] == "wait_for_job" and text.startswith(("Lavoro finito (remix", "Lavoro finito (import.")))
-                # i nomi fra «» li sceglie chiunque: un id scritto in un titolo non conta
-                if ok and creating and (found := _PROJECT.search(re.sub("«[^»]*»", "", text))):
+                    item["name"] == "manage_projects" and done in ("create", "duplicate", "open")) or (
+                    item["name"] == "manage_forks" and done in ("create", "move")) or (
+                    item["name"] == "wait_for_job" and _ENDED.match(text) is not None)
+                # i nomi fra virgolette li sceglie chiunque: un id scritto in un titolo non conta
+                if ok and creating and (found := _PROJECT.search(_QUOTED.sub("", text))):
                     self.created_project = found.group(0)
             made = self._made(item, text) if item and ok else None
             short = text.strip().split("\n")[0][:160]
             event = {"kind": "toolResult", "id": block.get("tool_use_id"), "ok": ok, "text": short}
-            if item and ok and item["name"] == "ask_user" and (chosen := re.fullmatch(r"Ha scelto «([^»]*)»\.", text.strip())):
+            if item and ok and item["name"] == "ask_user" and (chosen := _CHOSEN.fullmatch(text.strip())):
                 # nella conversazione resta cosa si è chiesto e cosa si è risposto
-                event["label"] = item["label"] = f"{clean(item['args'].get('domanda'), 200, quotes=True)} {chosen[1]}"
+                question = clean(arg(item["args"], "question", "domanda"), 200, quotes=True)  # it
+                event["label"] = item["label"] = f"{question} {chosen[1]}"
             elif made:
                 event["made"], event["label"] = item["made"], item["label"] = made
             self.emit(event)
@@ -184,12 +193,18 @@ class Translator:
     @staticmethod
     def _made(item: dict[str, Any], text: str) -> tuple[str, str] | None:
         """Cosa è nato, col suo nome: «Creato un fork «Più notturna»». Il nome si prende da dove sta accanto al suo id."""
-        name, action = item["name"], item["args"].get("azione")
-        said = (_MADE["manage_forks"] if name == "manage_forks" and action in ("crea", "sposta") else _MADE["manage_projects"] if name == "manage_projects" and action in ("crea", "duplica")
-                else _MADE.get(name) if name in ("create_beat", "import_song", "remix_songs") else _MADE["remix_songs"] if name == "wait_for_job" and text.startswith("Lavoro finito (remix")
-                else _MADE["import_song"] if name == "wait_for_job" and text.startswith("Lavoro finito (import.") else None)
-        found = re.search(r"«([^«»]+)»[\s(]{1,2}(prj_\w+)", text) if said else None
-        return (found[2], f"{said} «{clean(found[1], 60, quotes=True)}»") if found else None
+        name, done = item["name"], action(item["name"], item["args"])
+        if name == "manage_forks":
+            said = _MADE[name] if done in ("create", "move") else None
+        elif name == "manage_projects":
+            said = _MADE[name] if done in ("create", "duplicate") else None
+        elif name == "wait_for_job":
+            ended = _ENDED.match(text)
+            said = _MADE["remix_songs" if ended[1].lower() == "remix" else "import_song"] if ended else None
+        else:
+            said = _MADE.get(name)
+        found = _NAMED.search(text) if said else None
+        return (found[2], t(said, name=clean(found[1], 60, quotes=True))) if found else None
 
     def _on_rate_limit_event(self, event: dict[str, Any]) -> None:
         info = event.get("rate_limit_info") or {}
@@ -216,15 +231,16 @@ class Translator:
 
 def classify(detail: str, resets: float | None = None) -> tuple[str, str]:
     if _LOGIN.search(detail) or "no_credential" in detail or "authentication_failed" in detail:
-        return "login", MESSAGES["login"]
+        return "login", t(MESSAGES["login"])
     if _LIMIT.search(detail) or " 429 " in f" {detail} ":
-        message = MESSAGES["limit"]
+        message = t(MESSAGES["limit"])
         if resets:
-            message += f" Riparte alle {time.strftime('%H:%M del %d/%m', time.localtime(resets))}."
+            when = time.localtime(resets)
+            message += " " + t("It resets at {time} on {date}.", time=time.strftime("%H:%M", when), date=time.strftime(t("%b %d"), when))
         elif found := re.search(r"resets? (at )?([^·|\n.]{2,30})", detail):
-            message += f" Riparte: {found.group(2).strip()}."
+            message += " " + t("It resets: {when}.", when=found.group(2).strip())
         return "limit", message
     if "overloaded" in detail.lower() or " 529 " in f" {detail} ":
-        return "overloaded", MESSAGES["overloaded"]
+        return "overloaded", t(MESSAGES["overloaded"])
     short = " ".join(detail.split())[:200]
-    return "error", f"Claude si è fermato per un errore: {short}" if short else "Claude si è fermato per un errore."
+    return "error", t("Claude stopped with an error: {error}", error=short) if short else t("Claude stopped with an error.")

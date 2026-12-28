@@ -1,7 +1,7 @@
 """Analisi musicale: tempo, battute, metro, tonalità, accordi, sezioni.
 
 I modelli girano in un processo a parte (analisi_worker.py), che si chiude da solo appena ha finito; qui si preparano
-i pesi e si traducono i risultati nel vocabolario di Plak: accordi semplici sui beat, etichette in italiano.
+i pesi e si traducono i risultati nel vocabolario di Plak: accordi semplici sui beat, etichette nella lingua dell'utente.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from plak.core import ram
+from plak.core import lang, ram
 from plak.core.harmony import transpose_key
 
 from . import weights
@@ -65,9 +65,9 @@ def prepara(progress: Progress | None = None, cancelled: Cancelled | None = None
     dest = convertito()
     if dest.exists():
         return
-    weights.scarica_tutti(weights.ANALISI, "i modelli dell'analisi", progress, cancelled)
+    weights.scarica_tutti(weights.ANALISI, lang.mark("the analysis models"), progress, cancelled)
     if progress:
-        progress(1.0, "Preparazione dei modelli, solo la prima volta")
+        progress(1.0, lang.t("Preparing the models, first time only"))
     dest.parent.mkdir(exist_ok=True)
     _processo.chiama("converti", {"cartella": str(weights.cartella()), "dest": str(dest)}, None, cancelled)
     for p in weights.ANALISI:
@@ -171,8 +171,9 @@ def _accordi(chords: list[dict], beats: np.ndarray, durata: float) -> list[dict]
     return [{**t, "start": round(t["start"], 4), "end": round(t["end"], 4)} for t in tratti if t["end"] > t["start"]]
 
 
-_ETICHETTE = {"intro": "Intro", "verse": "Strofa", "pre-chorus": "Pre-ritornello", "prechorus": "Pre-ritornello", "chorus": "Ritornello",
-              "bridge": "Ponte", "interlude": "Strumentale", "inst": "Strumentale", "solo": "Strumentale", "outro": "Finale", "silence": "Silenzio"}
+_ETICHETTE = {"intro": lang.mark("Intro"), "verse": lang.mark("Verse##section"), "pre-chorus": lang.mark("Pre-chorus"), "prechorus": lang.mark("Pre-chorus"), "chorus": lang.mark("Chorus##section"),
+              "bridge": lang.mark("Bridge##section"), "interlude": lang.mark("Instrumental##section"), "inst": lang.mark("Instrumental##section"), "solo": lang.mark("Instrumental##section"),
+              "outro": lang.mark("Outro##section"), "silence": lang.mark("Silence##section")}
 _SICURE = ("intro", "outro", "silence")
 
 
@@ -186,7 +187,7 @@ def _sezioni(sections: list[dict], durata: float) -> list[dict]:
 
     def nome(tipo: str) -> str:
         if {"verse", "chorus"} <= tipi or tipo in _SICURE:
-            return _ETICHETTE.get(tipo, tipo.capitalize())
+            return lang.t(_ETICHETTE[tipo]) if tipo in _ETICHETTE else tipo.capitalize()
         return lettere.setdefault(tipo, chr(ord("A") + len(lettere)))
 
     out: list[dict] = []

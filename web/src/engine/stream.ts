@@ -180,7 +180,7 @@ export class PcmStream {
       if (total) asset.frames = Math.floor(total / BYTES);
       return { data: new Float32Array(0), frames: 0, heard: false };
     }
-    if (!r.ok) throw Object.assign(new Error("Una traccia non si riesce a leggere"), { fatal: r.status === 404 });
+    if (!r.ok) throw Object.assign(new Error("Can’t read a track"), { fatal: r.status === 404 });
     let body = await r.arrayBuffer();
     if (r.status === 206) {
       const total = Number(r.headers.get("content-range")?.split("/")[1]);

@@ -147,7 +147,7 @@ class Renderer:
             except Exception as exc:
                 if self._closed:
                     return
-                log.warning("resa %s non riuscita: %s (%s)", asset_id, exc, detail_of(exc))
+                log.warning("render %s failed: %s (%s)", asset_id, exc, detail_of(exc))
                 error = readable(exc)
             with self._cond:
                 owners = [p for p, tasks in self._wanted.items() if asset_id in tasks]
@@ -155,7 +155,7 @@ class Renderer:
                 try:
                     self.store.finish_render(owner, asset_id, error)
                 except Exception:
-                    log.exception("resa %s non registrata in %s", asset_id, owner)
+                    log.exception("render %s not recorded in %s", asset_id, owner)
             with self._cond:
                 self._running.pop(asset_id, None)
                 for owner in owners:

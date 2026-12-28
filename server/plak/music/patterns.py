@@ -12,6 +12,7 @@ import secrets
 import unicodedata
 from dataclasses import dataclass, field, replace
 
+from plak.core.lang import mark, t
 from plak.core.models import Chord, Note, Section, new_id
 
 from . import patterns_harmony as harmony
@@ -22,7 +23,9 @@ from .patterns_levels import LEVELS
 from .patterns_lines import Arpeggio, Bass, Melody
 from .theory import FLATS, SCALES, SHARPS, parse_key, uses_flats
 
-LABELS = ("intro", "A", "B", "break", "finale")
+LABELS = ("intro", "A", "B", "break", "finale")     # ids: "finale" is the outro
+# the name each part of the form takes in the project
+_SECTION = {"intro": mark("intro##section"), "A": "A", "B": "B", "break": mark("break##section"), "finale": mark("outro##section")}
 
 
 @dataclass
@@ -75,22 +78,24 @@ class Beat:
         if include_bpm:
             patch["bpm"] = self.bpm
         ops = [{"op": "project.update", "patch": patch}]
-        for t in self.tracks:
+        origin = (t("beat {genre}, seed {seed}, variant {variant}", genre=self.name, seed=self.seed, variant=self.variant) if self.variant
+                  else t("beat {genre}, seed {seed}", genre=self.name, seed=self.seed))
+        for track in self.tracks:
             ops.append({"op": "track.add", "track": {
-                "id": t.id, "name": t.name, "kind": "midi", "role": t.role, "instrument": t.instrument,
-                "gainDb": t.gain_db, "pan": t.pan, "origin": f"beat {self.name}, seme {self.seed}" + (f", variante {self.variant}" if self.variant else ""),
-                "effects": [{"type": e["type"], "params": dict(e["params"])} for e in t.effects],
+                "id": track.id, "name": track.name, "kind": "midi", "role": track.role, "instrument": track.instrument,
+                "gainDb": track.gain_db, "pan": track.pan, "origin": origin,
+                "effects": [{"type": e["type"], "params": dict(e["params"])} for e in track.effects],
                 "clips": [{"name": c.name, "start": c.start, "duration": c.duration,
-                           "notes": [n.json_dict() for n in c.notes]} for c in t.clips]}})
+                           "notes": [n.json_dict() for n in c.notes]} for c in track.clips]}})
         return ops
 
     def summary(self) -> str:
         names = [c.name for c in self.chords]
         turn = [n for i, n in enumerate(names) if i == 0 or n != names[i - 1]][:8]
         form = " · ".join(f"{s.label} {round((s.end - s.start) * self.bpm / 240)}" for s in self.sections)
-        return (f"{self.name}, {self.bpm:g} bpm, {self.key}, {self.bars} battute, seme {self.seed}{f', variante {self.variant}' if self.variant else ''}\n"
-                f"Accordi: {' '.join(turn)}\nForma (battute): {form}\n"
-                "Tracce: " + ", ".join(f"{t.name} ({t.instrument})" for t in self.tracks))
+        return (f"{self.name}, {self.bpm:g} bpm, {self.key}, {self.bars} bars, seed {self.seed}{f', variant {self.variant}' if self.variant else ''}\n"
+                f"Chords: {' '.join(turn)}\nForm (bars): {form}\n"
+                "Tracks: " + ", ".join(f"{x.name} ({x.instrument})" for x in self.tracks))
 
 
 # --- scelte ---------------------------------------------------------------------
@@ -113,12 +118,12 @@ def genre_id(text: str) -> str:
              if re.search(rf"(?<![a-z]){re.escape(_plain(a))}(?![a-z])", wanted)]
     if found:
         return found[-1] if "bossa" in wanted else found[0]
-    raise ValueError(f"Genere «{text}» sconosciuto. Disponibili: {', '.join(GENRES)}. Esempio: lofi")
+    raise ValueError(f"Unknown genre “{text}”. Available: {', '.join(GENRES)}. Example: lofi")
 
 
 # parole che dicono l'umore, dentro al nome del genere («trap scuro»): modo, giri, timbri e registro
-MOODS = {"scuro": r"scur|dark|cup[oi]|cupa|trist|sad|malinconic|cattiv|evil|aggressiv",
-         "solare": r"allegr|solar|felic|happy|estiv|summer|luminos"}
+MOODS = {"scuro": r"dark|sad|melanchol|gloomy|evil|aggressiv|scur|cup[oi]|cupa|trist|malinconic|cattiv",  # it
+         "solare": r"happy|bright|sunny|cheerful|summer|allegr|solar|felic|estiv|luminos"}  # it
 _TIMBRES = {
     "scuro": {"pad.dark", "choir.oo", "strings.ensemble", "piano.grand", "bell.church", "bell.fm", "bass.808.dist", "bass.reese",
               "bass.sub", "pad.lofi", "strings.violins", "synth.poly", "guitar.electric.distortion", "keys.fm.soft"},
@@ -138,7 +143,7 @@ def _mood_turns(options: tuple[str, ...], mood: str) -> tuple[str, ...]:
 
 
 _ITALIAN = {"do": "C", "re": "D", "mi": "E", "fa": "F", "sol": "G", "la": "A", "si": "B"}
-_KEY = re.compile(r"^\s*(do|re|mi|fa|sol|la|si|[a-g])\s*(#|♯|diesis|b|♭|bemolle)?\s*"
+_KEY = re.compile(r"^\s*(do|re|mi|fa|sol|la|si|[a-g])\s*(#|♯|sharp|diesis|flat|b|♭|bemolle)?\s*"  # it
                   r"(m|min|minor|minore|maj|major|maggiore|dorian|dorico|phrygian|frigio|lydian|lidio|mixolydian|misolidio)?\s*$",
                   re.IGNORECASE)
 _MODES = {"m": "minor", "min": "minor", "minor": "minor", "minore": "minor", "dorico": "dorian", "frigio": "phrygian",
@@ -149,9 +154,9 @@ def normalize_key(text: str) -> str:
     """«la minore», «F#m», «Bb major» → «A minor», «F# minor», «Bb major»."""
     m = _KEY.match(str(text))
     if not m:
-        raise ValueError(f"Tonalità «{text}» non capita. Esempi: «A minor», «F# major», «la minore»")
+        raise ValueError(f"Key “{text}” not understood. Examples: “A minor”, “F# major”, “Bbm”")
     note = _ITALIAN.get(m[1].lower(), m[1].upper())
-    sign = {"#": "#", "♯": "#", "diesis": "#", "b": "b", "♭": "b", "bemolle": "b"}.get((m[2] or "").lower(), "")
+    sign = {"#": "#", "♯": "#", "sharp": "#", "diesis": "#", "b": "b", "♭": "b", "flat": "b", "bemolle": "b"}.get((m[2] or "").lower(), "")  # it
     mode = (m[3] or "").lower() or None
     mode = mode if mode in SCALES else _MODES[mode]
     tonic, _ = parse_key(note + sign)
@@ -239,8 +244,8 @@ def _fx(kind: str, **params) -> dict:
     return {"type": kind, "params": params}
 
 
-_NAMES = {"kick": "Cassa", "drums": "Batteria", "perc": "Percussioni", "bass": "Basso", "chords": "Accordi",
-          "pad": "Tappeto", "arp": "Arpeggio", "melody": "Melodia", "texture": "Vinile"}
+_NAMES = {"kick": mark("Kick"), "drums": mark("Drums"), "perc": mark("Percussion"), "bass": mark("Bass"), "chords": mark("Chords"),
+          "pad": mark("Pad"), "arp": mark("Arpeggio"), "melody": mark("Melody"), "texture": mark("Vinyl")}
 
 
 # batterie registrate da vero: i colpi superano di 20 dB la media e terrebbero basso tutto il brano
@@ -354,7 +359,7 @@ def _clips(spans: list, hits: list[tuple[int, Hit]], bpm: float, swing: float, s
             span = math.floor(span * 1e6) / 1e6
             kept.append(Note(pitch=h.pitch, start=begin, duration=max(0.001, span), velocity=round(min(1.0, h.vel), 3)))
         if kept:
-            clips.append(BeatClip(label, round(start, 6), round(length, 6), kept[::-1]))
+            clips.append(BeatClip(t(_SECTION[label]), round(start, 6), round(length, 6), kept[::-1]))
     return clips
 
 
@@ -371,7 +376,7 @@ def _double(track: BeatTrack, rng: random.Random) -> BeatTrack:
                               velocity=round(min(1.0, max(0.1, n.velocity * (1 + rng.gauss(0, 0.05)))), 3)))
         clips.append(BeatClip(c.name, c.start, c.duration, sorted(notes, key=lambda n: (n.start, n.pitch))))
     effects = [{"type": e["type"], "params": dict(e["params"])} for e in track.effects]
-    return BeatTrack(f"{track.name} (destra)", track.role, track.part, track.instrument, track.gain_db, -track.pan, effects, clips)
+    return BeatTrack(t("{name} (right)", name=track.name), track.role, track.part, track.instrument, track.gain_db, -track.pan, effects, clips)
 
 
 def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, seed: int | None = None,
@@ -384,29 +389,29 @@ def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, 
     """
     g, mood, instruments = GENRES[genre_id(genre)], mood_of(genre), dict(instruments or {})
     if unknown := set(instruments) - set(_NAMES):
-        raise ValueError(f"Parti sconosciute: {', '.join(sorted(unknown))}. Ci sono: {', '.join(_NAMES)}")
+        raise ValueError(f"Unknown parts: {', '.join(sorted(unknown))}. There are: {', '.join(_NAMES)}")
     if "pad" in instruments:
         g = replace(g, pad=True)
     if "arp" in instruments and not g.arp:
         g = replace(g, arp="16")
-    form = list(sections or plan(int(bars)))
+    form = [("finale" if label == "outro" else label, size) for label, size in sections or plan(int(bars))]
     for label, size in form:
         if label not in LABELS or size < 1:
-            raise ValueError(f"Sezione «{label}» di {size} battute non valida: {', '.join(LABELS)}. Esempio: [('intro', 4), ('A', 8)]")
+            raise ValueError(f"Section “{label}” of {size} bars is not valid: intro, A, B, break, outro. Example: [('intro', 4), ('A', 8)]")
     total = sum(size for _, size in form)
     if not 1 <= total <= 256:
-        raise ValueError(f"Le battute vanno da 1 a 256, non {total}. Esempio: bars=8")
+        raise ValueError(f"bars goes from 1 to 256, not {total}. Example: bars=8")
     seed = secrets.randbelow(1_000_000) if seed is None else int(seed)
 
     def rng(what: str) -> random.Random:
-        fresh = f":{variant}" if variant and what not in ("base", "strumenti") else ""
+        fresh = f":{variant}" if variant and what not in ("base", "strumenti") else ""  # it
         return random.Random(f"{g.id}:{seed}:{what}{fresh}")
 
     setup = rng("base")
     tempo = setup.randint(*g.bpm)
     tempo = float(bpm) if bpm else float(tempo)
     if not 40 <= tempo <= 240:
-        raise ValueError(f"bpm deve stare tra 40 e 240, non {tempo:g}. Esempio: bpm=92")
+        raise ValueError(f"bpm must be between 40 and 240, not {tempo:g}. Example: bpm=92")
     modes = {"scuro": "minor", "solare": "major"}
     keys = [k for k in g.keys if not mood or k.endswith(modes[mood])] or [f"{k.split()[0]} {modes[mood]}" for k in g.keys]
     own_key = setup.choice(keys)
@@ -437,7 +442,7 @@ def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, 
     harmonies = [e.chord for e in chords]
     shapes = harmony.voicings(g, harmonies)
 
-    pick = rng("strumenti")
+    pick = rng("strumenti")  # it
     drum_kit = instruments.get("drums") or (_instrument(pick, g.instruments["drums"]) if g.drums else "")
     chosen = {part: drum_kit for part in ("kick", "drums") if drum_kit}
     for part in _NAMES:
@@ -453,11 +458,11 @@ def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, 
     g = replace(g, bass_range=(max(g.bass_range[0], floor), g.bass_range[1]),
                 melody_range=_within(g.melody_range, bands["melody"]))
 
-    kit = Kit(g, rng("batteria"))
-    bass = Bass(g, key, rng("basso"))
+    kit = Kit(g, rng("batteria"))  # it
+    bass = Bass(g, key, rng("basso"))  # it
     tune = Melody(g, key, rng("melodia"))
     arp = Arpeggio(g, rng("arpeggio")) if g.arp else None
-    comp_rng = rng("accordi")
+    comp_rng = rng("accordi")  # it
     comp_a = comp_rng.choice(g.comp)
     comp_b = comp_rng.choice(g.comp)
     pad_shapes = harmony.voicings(g, harmonies, low=60, high=81, voices=3) if g.pad else []
@@ -516,16 +521,15 @@ def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, 
             add("texture", [Hit(first_bar * 4.0, size * 4.0, 60, 0.8)])
 
     tracks: list[BeatTrack] = []
-    for part, name in _NAMES.items():
+    for part, english in _NAMES.items():
         instrument = chosen.get(part)
-        if part == "texture" and instrument == "fx.rain":
-            name = "Pioggia"
+        name = t("Rain") if part == "texture" and instrument == "fx.rain" else t(english)
         if not hits[part] or not instrument:
             continue
         if part in bands:
             for _, h in hits[part]:
                 h.pitch = _fold(h.pitch, bands[part])
-        kick_track = next((t.id for t in tracks if t.part == "kick"), "")
+        kick_track = next((x.id for x in tracks if x.part == "kick"), "")
         gain, pan, effects = _mix(g, part, tempo, kick_track, instrument)
         clips = _clips(spans, hits[part], tempo, swing, swing8, mono=part in ("bass", "melody"),
                        drums=part in ("kick", "drums", "perc"))
@@ -543,6 +547,6 @@ def make(genre: str, *, bpm: float | None = None, key: str = "", bars: int = 8, 
             listed[-1] = listed[-1].model_copy(update={"end": end})
         else:
             listed.append(Chord(start=start, end=end, name=e.chord.name))
-    parts = [Section(start=round(f * 4 * spb, 6), end=round((f + n) * 4 * spb, 6), label=label) for label, f, n in spans]
+    parts = [Section(start=round(f * 4 * spb, 6), end=round((f + n) * 4 * spb, 6), label=t(_SECTION[label])) for label, f, n in spans]
     return Beat(g.id, g.name, tempo, key, total, seed, swing if g.swing8 == (50, 50) else swing8,
                 round(total * 4 * spb, 6), tracks, listed, parts, variant)

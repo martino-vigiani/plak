@@ -87,6 +87,6 @@ def servi(funzioni: dict, quiete: float = 300.0) -> None:
             fine = {"annullato": True}
         except Exception as e:
             traceback.print_exc()
-            fine = {"errore": f"{type(e).__name__}: {e}"}
+            fine = {"errore": f"{type(e).__name__}: {e}"}  # it
         aperti.pop(m["id"], None)
         scrivi({"id": m["id"], **fine})

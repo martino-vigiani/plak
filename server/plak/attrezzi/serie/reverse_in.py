@@ -1,30 +1,33 @@
-"""Coda rovesciata che cresce e porta dentro a una parola o a un colpo."""
+"""A reversed tail that swells into a word or a hit."""
 import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt
 
-PARAMETRI = {"punto": ("", "l'attacco a cui portare: l'inizio di una parola o di un colpo («battuta 9», secondi)"),
-             "traccia": ("voce", "da quale traccia prendere il suono"),
-             "movimenti": (4.0, "quanto dura la salita, in movimenti (4 = una battuta)"),
-             "livello": (-6.0, "volume in dB rispetto al suono di partenza")}
+from plak.core import lang
+
+PARAMETERS = {"at": ("", "the onset to lead into: the start of a word or a hit (“bar 9”, seconds)"),
+              "track": ("vocals", "which track to take the sound from"),
+              "beats": (4.0, "how long the swell lasts, in beats (4 = one bar)"),
+              "level": (-6.0, "volume in dB relative to the source sound")}
+ALIASES = {"punto": "at", "traccia": "track", "movimenti": "beats", "livello": "level"}  # it
 SR = 48_000
 
 
-def esegui(o, punto, traccia, movimenti, livello):
-    if not punto:
-        raise ValueError("Indica «punto»: l'attacco a cui deve portare, per esempio «battuta 9»")
-    t = o.traccia(traccia)
-    dur, movimento = o.progetto["duration"], 60 / o.progetto["bpm"]
-    a = o.secondi(punto)
+def run(o, at, track, beats, level):
+    if not at:
+        raise ValueError("Give `at`: the onset to lead into, for example “bar 9”")
+    t = o.track(track)
+    dur, movimento = o.project["duration"], 60 / o.project["bpm"]
+    a = o.seconds(at)
     if a >= dur - 0.05:
-        raise ValueError(f"Il punto è alla fine del brano o oltre ({dur:.1f} s): serve un suono subito dopo")
-    x = np.array(o.audio(t["id"], a, min(dur, a + movimento), asciutta=True), np.float64)
+        raise ValueError(f"The point is at the end of the song or past it ({dur:.1f} s): a sound is needed right after it")
+    x = np.array(o.audio(t["id"], a, min(dur, a + movimento), dry=True), np.float64)
     picco = float(np.abs(x).max(initial=0))
     if picco < 1e-3:
-        raise ValueError(f"Subito dopo il punto «{t['name']}» è in silenzio: sposta il punto sull'attacco o cambia traccia")
-    lungo = min(max(0.5, min(16.0, float(movimenti))) * movimento, a)
+        raise ValueError(f"“{t['name']}” is silent right after the point: move the point onto the onset or change track")
+    lungo = min(max(0.5, min(16.0, float(beats))) * movimento, a)
     n = int(lungo * SR)
     if n < SR // 5:
-        raise ValueError("Il punto è troppo vicino all'inizio del brano: davanti non c'è spazio per la salita")
+        raise ValueError("The point is too close to the start of the song: there is no room before it for the swell")
     f = min(480, len(x) // 4)
     x[:f // 4] *= np.linspace(0, 1, f // 4)[:, None]
     x[len(x) - f:] *= np.linspace(1, 0, f)[:, None]
@@ -36,28 +39,28 @@ def esegui(o, punto, traccia, movimenti, livello):
     su = int(n * 0.25)
     y[:su] *= np.linspace(0, 1, su)[:, None]
     y[n - 240:] *= np.linspace(1, 0, 240)[:, None]
-    y *= min(0.9, picco * 10 ** (float(livello) / 20)) / max(1e-9, np.abs(y).max())
+    y *= min(0.9, picco * 10 ** (float(level) / 20)) / max(1e-9, np.abs(y).max())
     inizio = max(0.0, a - n / SR)
-    nome = f"Reverse a {o.battuta(a)}"
-    o.applica([{"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "gainDb": t["gainDb"], "pan": t["pan"],
-                "clips": [{"start": inizio, "duration": n / SR, "assetId": o.nuovo_audio(y), "name": nome}]}}], nome)
-    return (f"Coda rovesciata di «{t['name']}» da battuta {o.battuta(inizio)} a {o.battuta(a)} ({inizio:.2f}–{a:.2f} s), "
-            f"sulla traccia «{nome}».")
+    nome = lang.t("Reverse at {bar}", bar=o.bar(a))
+    o.apply([{"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "gainDb": t["gainDb"], "pan": t["pan"],
+                "clips": [{"start": inizio, "duration": n / SR, "assetId": o.new_audio(y), "name": nome}]}}], nome)
+    return (f"Reversed tail of “{t['name']}” from bar {o.bar(inizio)} to {o.bar(a)} ({inizio:.2f}–{a:.2f} s), "
+            f"on the track “{nome}”.")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(8 * SR)) / SR
     x = (0.4 * np.sin(2 * np.pi * 600 * t) * ((t >= 4) & (t < 4.5))).astype(np.float32)
-    o.nuova_traccia("Voce", np.stack([x, x], 1), ruolo="vocals")
-    testo = esegui(o, "4", "voce", 4.0, -6.0)
+    voce = o.new_track("Vocals", np.stack([x, x], 1), role="vocals")
+    testo = run(o, "4", "vocals", 4.0, -6.0)
     assert "2.00–4.00" in testo, testo
-    y = o.audio(o.traccia("Reverse a 3")["id"], asciutta=True)[:, 0]
+    y = o.audio(next(q["id"] for q in o.tracks() if q["id"] != voce), dry=True)[:, 0]
     forza = lambda da, a: float(np.sqrt(np.mean(y[int(da * SR): int(a * SR)] ** 2)))
     assert forza(2.0, 2.5) < forza(2.5, 3.0) < forza(3.5, 3.99) and np.abs(y[int(4.0 * SR) + 100:]).max(initial=0) < 1e-4
     assert np.abs(y).max() < 0.21 and abs(y[int(2 * SR)]) < 1e-3
     for dove in ("6", "0.05", "7.99", ""):
         try:
-            esegui(o, dove, "voce", 4.0, -6.0)
+            run(o, dove, "vocals", 4.0, -6.0)
         except ValueError as e:
             assert len(str(e)) > 20
         else:

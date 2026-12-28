@@ -14,6 +14,7 @@ from typing import NamedTuple
 from xml.sax.saxutils import escape, unescape
 
 from plak.core.errors import PlakError
+from plak.core.lang import mark, t
 from plak.core.models import Project, Track
 
 from .theory import is_minor, parse_key
@@ -27,7 +28,7 @@ BASES = {96: 1, 48: 2, 24: 3, 12: 4, 6: 5, 3: 6}   # posto in TYPES quando il mo
 UNITS = {1: "whole", 2: "half", 4: "quarter", 8: "eighth", 16: "16th"}
 STEPS = "FCGDAEB"                              # la linea delle quinte
 MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
-HANDS = {"both": "Mano destra e sinistra", "right": "Mano destra", "left": "Mano sinistra"}
+HANDS = {"both": mark("Both hands"), "right": mark("Right hand"), "left": mark("Left hand")}
 
 
 class SheetError(PlakError, ValueError):
@@ -434,14 +435,14 @@ class Score:
 
 def build(project: Project, track: Track, hands: str = "both", title: str = "") -> Score:
     if hands not in HANDS:
-        raise SheetError(f"«{hands}» non è una mano: {', '.join(HANDS)}")
+        raise SheetError(t("“{hands}” is not a hand: {options}", hands=hands, options=", ".join(HANDS)))
     if track.kind != "midi":
-        raise SheetError("Per lo spartito servono le note: prima «Trasforma in note»")
+        raise SheetError(t("Sheet music needs notes: first “Turn into notes”"))
     if track.role in DRUMS:
-        raise SheetError("Lo spartito c'è per le tracce con note, non per la batteria")
+        raise SheetError(t("Sheet music is for tracks with notes, not for drums"))
     tones = collect(track)
     if not tones:
-        raise SheetError("Qui non ci sono ancora note da scrivere")
+        raise SheetError(t("There are no notes to write here yet"))
     grid = steady(project)
     quantize(tones, grid)
     middle = sorted(t.pitch for t in tones)[len(tones) // 2]
@@ -449,8 +450,8 @@ def build(project: Project, track: Track, hands: str = "both", title: str = "") 
     if two:
         split_hands(tones)
     else:
-        for t in tones:
-            t.hand = 0 if middle >= 57 else 1
+        for tone in tones:
+            tone.hand = 0 if middle >= 57 else 1
     # ogni mano ha i suoi tempi: terzine sopra e ottavi sotto restano tali
     metres = [quantize([t for t in tones if t.hand == h], grid) for h in (0, 1)]
     if project.time_signature[1] == 8 and project.time_signature[0] % 3 == 0:
@@ -458,7 +459,7 @@ def build(project: Project, track: Track, hands: str = "both", title: str = "") 
             m.group = 3
     wanted = {"both": (0, 1), "right": (0,), "left": (1,)}[hands] if two else (tones[0].hand,)
     if two and not any(t.hand in wanted for t in tones):
-        raise SheetError(f"{HANDS[hands]}: qui non suona niente")
+        raise SheetError(t("{hands}: nothing plays here", hands=t(HANDS[hands])))
     fifths, minor = key_of(tones, project.key)
     first, last = min(t.a for t in tones), max(t.b for t in tones)
     bars = [Bar(round(a * DIV), round(b * DIV), grid.bar_index(a) + 1) for a, b in grid.bar_beats(first / DIV, last / DIV)]
@@ -661,7 +662,7 @@ def pages(score: Score, scale: int = 78, small: bool = False) -> list[str]:
                     **dict.fromkeys(("pageMarginLeft", "pageMarginRight", "pageMarginTop", "pageMarginBottom"), 60 if small else 160), "breaks": "auto",
                     "header": "auto", "footer": "none", "spacingStaff": 9, "spacingSystem": 12})
     if not kit.loadData(score.xml):
-        raise SheetError("Lo spartito non si è potuto disegnare")
+        raise SheetError(t("The sheet music could not be drawn"))
     first, *rest = [kit.renderToSVG(n + 1) for n in range(kit.getPageCount())]
     return [_HEAD.sub(_fit, first, count=1), *rest]
 

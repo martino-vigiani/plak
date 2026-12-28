@@ -1,10 +1,13 @@
-"""Stutter: ripete l'ultimo quarto, ottavo o sedicesimo subito prima di un punto."""
+"""Stutter: repeats the last quarter, eighth or sixteenth right before a point."""
 import numpy as np
 
-PARAMETRI = {"punto": ("", "dove finisce lo stutter, di solito l'attacco di un ritornello: «battuta 9»"),
-             "fetta": ("1/8", "lunghezza di ogni ripetizione: 1/4, 1/8, 1/16, 1/32"),
-             "ripetizioni": (4, "quante volte, da 2 a 32"),
-             "tracce": ("tutte", "«tutte» o una sola: «batteria», «voce»")}
+from plak.core import lang
+
+PARAMETERS = {"at": ("", "where the stutter ends, usually the start of a chorus: “bar 9”"),
+              "slice": ("1/8", "length of each repeat: 1/4, 1/8, 1/16, 1/32"),
+              "repeats": (4, "how many times, 2 to 32"),
+              "tracks": ("all", "“all” or a single one: “drums”, “vocals”")}
+ALIASES = {"punto": "at", "fetta": "slice", "ripetizioni": "repeats", "tracce": "tracks"}  # it
 SR = 48_000
 
 
@@ -13,7 +16,7 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
     ops, toccate, note = [], [], None
     for t in quali:
         midi = t["kind"] == "midi"
-        x = o.audio(t["id"], da, a, asciutta=not midi)
+        x = o.audio(t["id"], da, a, dry=not midi)
         if np.abs(x).max(initial=0) < 1e-4:
             continue
         y = trasforma(np.array(x, np.float64))
@@ -45,32 +48,32 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
             elif not testa:
                 ops.append({"op": "clip.remove", **base})
         ops.append({"op": "clip.add", "trackId": t["id"], "clip": {"name": nome, "start": da, "duration": len(y) / SR,
-                    "assetId": o.nuovo_audio(y), "fadeIn": 0.004, "fadeOut": 0.004}})
+                    "assetId": o.new_audio(y), "fadeIn": 0.004, "fadeOut": 0.004}})
     if note is not None:
         ops.append({"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "clips": [
-            {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.nuovo_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
+            {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.new_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
     if not toccate:
-        raise ValueError("Lì non suona niente: scegli un altro punto o un'altra traccia")
-    o.applica(ops, f"{nome} a battuta {o.battuta(a)}")
+        raise ValueError("Nothing plays there: pick another point or another track")
+    o.apply(ops, lang.t("{name} at bar {bar}", name=nome, bar=o.bar(a)))
     return toccate
 
 
-def esegui(o, punto, fetta, ripetizioni, tracce):
-    if not punto:
-        raise ValueError("Indica «punto»: dove deve finire lo stutter, per esempio «battuta 9»")
+def run(o, at, slice, repeats, tracks):
+    if not at:
+        raise ValueError("Give `at`: where the stutter must end, for example “bar 9”")
     try:
-        num, den = (int(v) for v in str(fetta).split("/"))
-        lunga = 60 / o.progetto["bpm"] * 4 * num / den
+        num, den = (int(v) for v in str(slice).split("/"))
+        lunga = 60 / o.project["bpm"] * 4 * num / den
         assert lunga >= 0.02
     except (ValueError, ZeroDivisionError, AssertionError):
-        raise ValueError("«fetta» si scrive come frazione di nota: 1/4, 1/8, 1/16, 1/32") from None
-    a, quante = o.secondi(punto), int(min(32, max(2, ripetizioni)))
-    dur = o.progetto["duration"]
+        raise ValueError("`slice` is written as a note fraction: 1/4, 1/8, 1/16, 1/32") from None
+    a, quante = o.seconds(at), int(min(32, max(2, repeats)))
+    dur = o.project["duration"]
     da = a - quante * lunga
     if a > dur + 0.01:
-        raise ValueError(f"Il punto è oltre la fine del brano ({dur:.1f} s)")
+        raise ValueError(f"The point is past the end of the song ({dur:.1f} s)")
     if da < 0:
-        raise ValueError(f"Il punto è troppo vicino all'inizio: ci stanno al massimo {int(a // lunga)} ripetizioni da {fetta}")
+        raise ValueError(f"The point is too close to the start: at most {int(a // lunga)} repeats of {slice} fit")
     a = min(a, dur)
 
     def ripeti(x):
@@ -81,29 +84,29 @@ def esegui(o, punto, fetta, ripetizioni, tracce):
         pezzo[m - f:] *= np.linspace(1, 0, f)[:, None]
         return np.tile(pezzo, (len(x) // m + 1, 1))[: len(x)]
 
-    quali = o.tracce() if tracce in ("", "tutte") else [o.traccia(tracce)]
-    toccate = _sostituisci(o, quali, da, a, ripeti, "Stutter")
-    return (f"Stutter di {quante} × {fetta} da battuta {o.battuta(da)} a {o.battuta(a)} ({da:.2f}–{a:.2f} s) "
-            f"su {', '.join(toccate)}. Ascolta da una battuta prima.")
+    quali = o.tracks() if tracks in ("", "all", "tutte") else [o.track(tracks)]  # it
+    toccate = _sostituisci(o, quali, da, a, ripeti, lang.t("Stutter"))
+    return (f"Stutter of {quante} × {slice} from bar {o.bar(da)} to {o.bar(a)} ({da:.2f}–{a:.2f} s) "
+            f"on {', '.join(toccate)}. Listen from one bar before.")
 
 
-def prova(o):
+def test(o):
     rng = np.random.default_rng(1)
     x = (rng.uniform(-0.3, 0.3, int(8 * SR))).astype(np.float32)
-    tid = o.nuova_traccia("Batteria", np.stack([x, x], 1), ruolo="drums")
-    o.nuova_traccia("Vuota", np.zeros((SR * 8, 2), np.float32))
-    testo = esegui(o, "4", "1/8", 4, "tutte")
-    assert "3.00–4.00" in testo and "Vuota" not in testo, testo
-    y = o.audio(tid, asciutta=True)[:, 0]
+    tid = o.new_track("Drums", np.stack([x, x], 1), role="drums")
+    o.new_track("Blank", np.zeros((SR * 8, 2), np.float32))
+    testo = run(o, "4", "1/8", 4, "all")
+    assert "3.00–4.00" in testo and "Blank" not in testo, testo
+    y = o.audio(tid, dry=True)[:, 0]
     fetta = lambda s: y[int(s * SR) + 300: int((s + 0.25) * SR) - 300]
     assert all(np.abs(fetta(s) - x[int(3 * SR) + 300: int(3.25 * SR) - 300]).max() < 1e-4 for s in (3.0, 3.25, 3.5, 3.75))
     for da, a in ((0.0, 2.9), (4.1, 7.9)):     # ai bordi estremi il motore sfuma 2 ms
         assert np.abs(y[int(da * SR): int(a * SR)] - x[int(da * SR): int(a * SR)]).max() < 1e-4
-    esegui(o, "8", "1/16", 4, "batteria")
-    assert abs(o.progetto["duration"] - 8) < 0.01
+    run(o, "8", "1/16", 4, "drums")
+    assert abs(o.project["duration"] - 8) < 0.01
     try:
-        esegui(o, "0.2", "1/4", 4, "tutte")
+        run(o, "0.2", "1/4", 4, "all")
     except ValueError as e:
-        assert "troppo vicino" in str(e)
+        assert "too close" in str(e)
     else:
-        raise AssertionError("doveva rifiutare")
+        raise AssertionError("should have refused")

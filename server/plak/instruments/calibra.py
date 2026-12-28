@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 
+from plak.core.lang import t
 from plak.core.models import Note
 from plak.core.paths import instruments_dir
 
@@ -90,7 +91,7 @@ def misura(s: catalog.Strumento) -> dict:
     x = rendi_senza_taratura(s, note, durata)
     l, picco = sonorita(x), float(np.abs(x).max())
     if not np.isfinite(l) or picco < 1e-4:
-        raise RuntimeError(f"{s.info.id}: muto nella frase di prova")
+        raise RuntimeError(t("{id}: silent in the test phrase", id=s.info.id))
     mira = -30.0 if s.motore == "t" else -17.0 if s.kit else -18.5 if s.info.polyphonic else -20.0
     g = 10 ** ((mira - l) / 20)
     g = min(g, 1.0 / picco)  # i suoni brevi e i sub non devono mangiarsi tutto il margine
@@ -105,16 +106,17 @@ def misura(s: catalog.Strumento) -> dict:
 
 def tara(solo: set[str] | None = None, rifai: bool = True) -> dict[str, dict]:
     dest = instruments_dir() / "taratura.json"
-    vecchia = json.loads(dest.read_text())["strumenti"] if dest.exists() else {}
+    vecchia = json.loads(dest.read_text())["strumenti"] if dest.exists() else {}  # it
     nuova = dict(vecchia)
     t0 = time.time()
     for i in catalog.list_instruments():
         if (solo and i.id not in solo) or (not rifai and i.id in vecchia):
             continue
         nuova[i.id] = misura(catalog.strumento(i.id))
-        print(f"  {i.id:34s} { {k: v for k, v in nuova[i.id].items() if k != 'acc'} } corrette {len(nuova[i.id].get('acc', {}))}", flush=True)
+        valori = {k: v for k, v in nuova[i.id].items() if k != "acc"}
+        print(t("  {id:34s} {values} corrected {n}", id=i.id, values=str(valori), n=len(nuova[i.id].get("acc", {}))), flush=True)
     tmp = dest.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"versione": VERSIONE, "strumenti": nuova}, separators=(",", ":")))
+    tmp.write_text(json.dumps({"versione": VERSIONE, "strumenti": nuova}, separators=(",", ":")))  # it
     os.replace(tmp, dest)
-    print(f"  taratura in {time.time() - t0:.0f} s", flush=True)
+    print(t("  calibrated in {seconds:.0f} s", seconds=time.time() - t0), flush=True)
     return nuova

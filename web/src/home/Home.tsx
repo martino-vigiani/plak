@@ -1,6 +1,7 @@
 import { ArrowRight, AudioLines, Blend, CircleAlert, Copy, Drum, FileAudio, GitBranch, GitBranchPlus, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ago, clock, keyName, num, plural, youtubeUrl } from "../model/format.ts";
+import { plural, t } from "../i18n.ts";
+import { ago, clock, keyName, num, youtubeUrl } from "../model/format.ts";
 import { newProject, removeProject, run } from "../state/actions.ts";
 import { api } from "../state/api.ts";
 import { send } from "../state/chat.ts";
@@ -8,7 +9,7 @@ import { below, families, type Families } from "../state/roads.ts";
 import { get, oops, remember, set, useStore } from "../state/store.ts";
 import { openProject, refreshProjects } from "../state/sync.ts";
 import type { ProjectSummary } from "../types.ts";
-import { themeMenu } from "../studio/theme.ts";
+import { languageMenu, themeMenu } from "../studio/theme.ts";
 import { cx, Icon, IconButton, openMenu } from "../ui/ui.tsx";
 import { Activity } from "../ui/Activity.tsx";
 import { focusChat } from "../ui/focus.ts";
@@ -16,7 +17,7 @@ import { useFlow, useFresh } from "../ui/motion.ts";
 import { chooseFile, useDrop } from "./files.ts";
 import { Line } from "./Line.tsx";
 
-const ASK = "Un beat lo-fi a 82 bpm, con un piano caldo";
+const ASK = t("A lo-fi beat at 82 bpm with a warm piano");
 const isImport = (type: string) => type === "import.url" || type === "import.file";
 
 export function Home() {
@@ -35,7 +36,7 @@ export function Home() {
   useEffect(() => {
     if (!job || job.id !== jobId) return;
     if (job.status === "done") { setJobId(null); if (goal && document.visibilityState === "visible") void openProject(goal); else void refreshProjects(); }
-    if (job.status === "error") { setError(job.error ?? "L'importazione non è riuscita"); setJobId(null); }
+    if (job.status === "error") { setError(job.error ?? t("The import failed")); setJobId(null); }
     if (job.status === "cancelled") setJobId(null);
   }, [job, jobId, goal]);
 
@@ -44,7 +45,7 @@ export function Home() {
     if (!v) return;
     setError(null);
     if (url) { setJobId(await run("import.url", { url })); return; }
-    if (/^https?:\/\//i.test(v)) { setError("Questo link non è di YouTube. Si può anche trascinare qui un file audio."); return; }
+    if (/^https?:\/\//i.test(v)) { setError(t("This isn’t a YouTube link. You can also drop an audio file here.")); return; }
     const id = await newProject(v.length > 40 ? `${v.slice(0, 38).trimEnd()}…` : v);
     if (id) { while (!get().project) await new Promise((r) => setTimeout(r, 30)); set({ chatOpen: true }); void send(v); }
   };
@@ -52,45 +53,45 @@ export function Home() {
   return (
     <div className="home">
       <header><span className="mark"><AudioLines size={20} strokeWidth={2} aria-hidden />Plak</span>
-        <nav><a className="btn" href="#/projects">My Projects</a><Activity /><More /></nav>
+        <nav><a className="btn" href="#/projects">{t("My Projects")}</a><Activity /><More /></nav>
       </header>
       <main>
         <section className={cx("start", over && "over")}>
-          <h1 className="sr">Comincia un progetto</h1>
+          <h1 className="sr">{t("Start a project")}</h1>
           {busy && job ? (
             <div className="importing" aria-live="polite">
-              <p className="big">{job.message || "In coda"}</p>
+              <p className="big">{job.message || t("Queued")}</p>
               <span className="num pct" aria-hidden>{Math.round(job.progress * 100)}%</span>
             </div>
           ) : (
             <form className="paste" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-              <input ref={input} value={over ? "" : text} aria-label={asking ? "Descrivi un beat a Claude" : "Link di YouTube, oppure la descrizione di un beat"} aria-invalid={!!error} aria-describedby={error ? "start-err" : undefined}
-                placeholder={over ? "Lascia qui il file" : asking ? ASK : "Incolla un link di YouTube"} spellCheck={false} autoComplete="off" enterKeyHint="go"
+              <input ref={input} value={over ? "" : text} aria-label={t(asking ? "Describe a beat to Claude" : "A YouTube link, or a beat description")} aria-invalid={!!error} aria-describedby={error ? "start-err" : undefined}
+                placeholder={over ? t("Drop the file here") : asking ? ASK : t("Paste a YouTube link")} spellCheck={false} autoComplete="off" enterKeyHint="go"
                 onChange={(e) => { setText(e.target.value); setPulse((n) => n + 1); setError(null); }}
                 onPaste={(e) => { const v = e.clipboardData.getData("text"); if (youtubeUrl(v) && !text) { e.preventDefault(); setText(v.trim()); setPulse((n) => n + 1); } }} />
-              {text.trim() && <button type="submit" className="btn main big" disabled={!online}>{url ? <>Apri il brano<Icon icon={ArrowRight} /></> : /^https?:/i.test(text) ? <>Apri<Icon icon={ArrowRight} /></> : <>Crea con Claude<Icon icon={ArrowRight} /></>}</button>}
+              {text.trim() && <button type="submit" className="btn main big" disabled={!online}>{url ? <>{t("Open song")}<Icon icon={ArrowRight} /></> : /^https?:/i.test(text) ? <>{t("Open")}<Icon icon={ArrowRight} /></> : <>{t("Create with Claude")}<Icon icon={ArrowRight} /></>}</button>}
             </form>
           )}
           <Line seed={url ?? (job ? job.id : "")} open={!!url || !!over} progress={busy && job ? job.progress : null} pulse={pulse} />
           {error && <p className="err" id="start-err" role="alert"><Icon icon={CircleAlert} size={18} />{error}</p>}
           {busy && job ? (
             <div className="ways">
-              <button type="button" className="btn main" disabled={!goal} onClick={() => goal && void openProject(goal)}>{goal ? "Entra subito" : "Tra poco si può entrare"}</button>
-              <button type="button" className="btn" onClick={() => void api.cancelJob(job.id).catch(oops)}>Interrompi</button>
-              {goal && <span className="dim">Le tracce arrivano man mano, dentro il progetto.</span>}
+              <button type="button" className="btn main" disabled={!goal} onClick={() => goal && void openProject(goal)}>{t(goal ? "Open now" : "Ready to open soon")}</button>
+              <button type="button" className="btn" onClick={() => void api.cancelJob(job.id).catch(oops)}>{t("Cancel##job")}</button>
+              {goal && <span className="dim">{t("Tracks show up in the project as they’re ready.")}</span>}
             </div>
           ) : !error && (
             <div className="ways">
-              <button type="button" className="btn" onClick={() => chooseFile(began)}><Icon icon={FileAudio} size={16} />Scegli un file</button>
-              <button type="button" className="btn" onClick={() => void newProject()}><Icon icon={Plus} size={16} />Parti da zero</button>
-              <button type="button" className="btn" aria-pressed={asking} onClick={() => { setAsking(true); input.current?.focus(); }}><Icon icon={Drum} size={16} />Descrivi un beat</button>
+              <button type="button" className="btn" onClick={() => chooseFile(began)}><Icon icon={FileAudio} size={16} />{t("Choose a file")}</button>
+              <button type="button" className="btn" onClick={() => void newProject()}><Icon icon={Plus} size={16} />{t("Start from scratch")}</button>
+              <button type="button" className="btn" aria-pressed={asking} onClick={() => { setAsking(true); input.current?.focus(); }}><Icon icon={Drum} size={16} />{t("Describe a beat")}</button>
             </div>
           )}
         </section>
         <section className="shelf" aria-labelledby="shelf-t">
-          {projects && projects.length > 0 && <h2 id="shelf-t">My Projects</h2>}
+          {projects && projects.length > 0 && <h2 id="shelf-t">{t("My Projects")}</h2>}
           {projects === null ? <div className="wait" aria-busy={online}>{online && [0, 1, 2].map((i) => <i key={i} />)}</div>
-            : projects.length === 0 ? <p className="first">Il primo brano aperto resta qui, pronto da riprendere.</p>
+            : projects.length === 0 ? <p className="first">{t("The first song you open stays here, ready to pick up.")}</p>
               : <Shelf projects={projects} />}
         </section>
       </main>
@@ -99,14 +100,14 @@ export function Home() {
 }
 
 export const More = () => (
-  <IconButton icon={MoreHorizontal} label="Altro" menu onClick={(e) => openMenu(e.currentTarget, "Altro", [{ label: "Cerca un comando", keys: "⌘K", run: () => set({ dialog: "commands" }) }, { label: "Scorciatoie", keys: "?", run: () => set({ dialog: "shortcuts" }) }, "-", { title: "Aspetto" }, ...themeMenu()])} />
+  <IconButton icon={MoreHorizontal} label={t("More")} menu onClick={(e) => openMenu(e.currentTarget, t("More"), [{ label: t("Search commands"), keys: "⌘K", run: () => set({ dialog: "commands" }) }, { label: t("Shortcuts"), keys: "?", run: () => set({ dialog: "shortcuts" }) }, "-", { title: t("Appearance") }, ...themeMenu(), "-", { title: t("Language") }, ...languageMenu()])} />
 );
 
 /** Aspetta che il progetto sia sullo schermo; rinuncia se non si apre o se intanto si va altrove. */
 async function opened(id: string): Promise<boolean> {
   for (let i = 0; i < 200; i++) {
     const s = get();
-    if (s.project?.id === id && document.querySelector("#chiedi")) return true;
+    if (s.project?.id === id && document.querySelector("#chiedi")) return true; // it
     if (s.projectError || (i > 10 && s.projectId !== id)) return false;
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -139,15 +140,15 @@ function Roads({ of, last }: { of: string; last: ProjectSummary }) {
 /** `song`: la riga di un brano. Porta il suo nome e apre `p`, la versione su cui si è lavorato per ultima; le altre stanno sotto. */
 const ProjectRow = memo(function ProjectRow({ p, song = p, kin = 0, open, onOpen, branch, last }: { p: ProjectSummary; song?: ProjectSummary; kin?: number; open?: boolean; onOpen?: () => void; branch?: boolean; last?: boolean }) {
   const actions = (at: { x: number; y: number } | HTMLElement) => openMenu(at, p.name, [
-    { label: "Crea una variante", icon: GitBranchPlus, run: () => void api.fork(p.id, {}).then((v) => openProject(v.id), oops) },
-    { label: "Fai un remix con…", icon: Blend, run: () => void openProject(p.id).then(() => opened(p.id)).then((ok) => { if (ok) focusChat("Fai un remix di questo brano con "); }) },
-    { label: "Duplica", icon: Copy, run: () => void api.duplicate(p.id).then(refreshProjects, oops) },
+    { label: t("Create a variant"), icon: GitBranchPlus, run: () => void api.fork(p.id, {}).then((v) => openProject(v.id), oops) },
+    { label: t("Remix with…"), icon: Blend, run: () => void openProject(p.id).then(() => opened(p.id)).then((ok) => { if (ok) focusChat(t("Remix this song with ")); }) },
+    { label: t("Duplicate"), icon: Copy, run: () => void api.duplicate(p.id).then(refreshProjects, oops) },
     // Un brano con varianti si toglie una versione alla volta, dall'elenco sotto: qui non si saprebbe quale.
-    ...(kin ? [] : [{ label: "Elimina", icon: Trash2, run: () => removeProject(p) }]),
+    ...(kin ? [] : [{ label: t("Delete"), icon: Trash2, run: () => removeProject(p) }]),
   ]);
   const arriving = useStore((s) => Object.values(s.jobs).some((j) => j.projectId === p.id && isImport(j.type) && (j.status === "running" || j.status === "queued")));
-  const from = p !== song ? `Ultima versione: ${p.name}` : branch ? [!p.parent && "Versione di partenza", last && "La più recente"].filter(Boolean).join(", ") : p.parent && `variante di ${p.parent.song}`;
-  const meta = [from, p.trackCount ? plural(p.trackCount, "traccia", "tracce") : arriving ? "in arrivo" : "vuoto", p.key && keyName(p.key), p.bpm && p.trackCount ? `${num(p.bpm, 0)} bpm` : "", !from && !branch && p.source.artist].filter(Boolean).join(" · ");
+  const from = p !== song ? t("Latest version: {name}", { name: p.name }) : branch ? [!p.parent && t("Original version"), last && t("Most recent")].filter(Boolean).join(", ") : p.parent && t("variant of {name}", { name: p.parent.song });
+  const meta = [from, p.trackCount ? plural(p.trackCount, "{n} track", "{n} tracks") : t(arriving ? "on the way" : "empty"), p.key && keyName(p.key), p.bpm && p.trackCount ? `${num(p.bpm, 0)} bpm` : "", !from && !branch && p.source.artist].filter(Boolean).join(" · ");
   return (
     <div className="prow" onContextMenu={(e) => { e.preventDefault(); actions({ x: e.clientX, y: e.clientY }); }}>
       <a href={`#/p/${p.id}`} className="pmain">
@@ -155,8 +156,8 @@ const ProjectRow = memo(function ProjectRow({ p, song = p, kin = 0, open, onOpen
         <Overview data={p.overview} />
         <span className="pwhen num"><span>{p.duration ? clock(p.duration) : "–"}</span><small>{ago(p.updated)}</small></span>
       </a>
-      {kin > 0 && <button type="button" className="branches num" aria-expanded={open} aria-label={`${open ? "Chiudi" : "Mostra"} ${plural(kin, "la variante", "le varianti")} di ${song.name}`} data-tip={plural(kin, "variante", "varianti")} onClick={onOpen}><Icon icon={GitBranch} size={16} />{kin}</button>}
-      <IconButton small quiet icon={MoreHorizontal} label={`Azioni per ${p.name}`} menu onClick={(e) => actions(e.currentTarget)} />
+      {kin > 0 && <button type="button" className="branches num" aria-expanded={open} aria-label={open ? plural(kin, "Hide {n} variant of {name}", "Hide {n} variants of {name}", { name: song.name }) : plural(kin, "Show {n} variant of {name}", "Show {n} variants of {name}", { name: song.name })} data-tip={plural(kin, "{n} variant", "{n} variants")} onClick={onOpen}><Icon icon={GitBranch} size={16} />{kin}</button>}
+      <IconButton small quiet icon={MoreHorizontal} label={t("Actions for {name}", { name: p.name })} menu onClick={(e) => actions(e.currentTarget)} />
     </div>
   );
 });
@@ -165,5 +166,5 @@ function Overview({ data }: { data: number[] }) {
   const w = 600, h = 48, n = data.length, step = w / Math.max(1, n);
   let d = "";
   for (let i = 0; i < n; i++) { const v = Math.max(0.6, (data[i] as number) * (h / 2 - 1)); d += `M${(i * step + step / 2).toFixed(1)} ${(h / 2 - v).toFixed(1)}v${(v * 2).toFixed(1)}`; }
-  return <svg className="over" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>{n ? <path d={d} vectorEffect="non-scaling-stroke" /> : <path className="flat" d={`M0 ${h / 2}H${w}`} vectorEffect="non-scaling-stroke" />}</svg>;
+  return <svg className="over" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>{n ? <path d={d} vectorEffect="non-scaling-stroke" /> : <path className="flat" d={`M0 ${h / 2}H${w}`} vectorEffect="non-scaling-stroke" />}</svg>; // it
 }

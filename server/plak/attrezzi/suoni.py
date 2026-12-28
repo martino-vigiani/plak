@@ -1,9 +1,11 @@
 """Suoni calcolati, già pronti per un programmino: archi, organo, synth, tastiere, chitarra, basso, batteria, salite e botti.
 
-Una parte è una lista di note (movimento, durata, altezza MIDI, forza); i movimenti si contano da `da` e seguono il tempo vero del
-brano. `suona` la trasforma in audio, `metti` la porta al volume giusto rispetto al resto e la scrive in una traccia."""
+Una parte è una lista di note (movimento, durata, altezza MIDI, forza); i movimenti si contano da `start` e seguono il tempo vero del
+brano. `play` la trasforma in audio, `place` la porta al volume giusto rispetto al resto e la scrive in una traccia.
+I nomi sono inglesi; quelli italiani di prima (funzioni, argomenti, strumenti, pezzi della batteria) valgono ancora."""
 from __future__ import annotations
 
+import functools
 import re
 import zlib
 
@@ -18,41 +20,59 @@ SCALE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 MAGGIORE, MINORE = (0, 2, 4, 5, 7, 9, 11), (0, 2, 3, 5, 7, 8, 10, 11)
 
 
+def _anche(**vecchi: str):
+    """Gli argomenti per nome valgono anche col nome italiano di prima: `vecchio="new"`. Gemello di quello del Banco."""
+    def su(f):
+        @functools.wraps(f)
+        def g(*args, **kwargs):
+            for vecchio, nuovo in vecchi.items():
+                if vecchio in kwargs:
+                    if nuovo in kwargs:
+                        raise TypeError(f"{f.__name__}() got both {vecchio!r} and {nuovo!r}")
+                    kwargs[nuovo] = kwargs.pop(vecchio)
+            return f(*args, **kwargs)
+        return g
+    return su
+
+
 # --- la parte -----------------------------------------------------------------------------------------
 
-def altezza(nome: str) -> int:
+@_anche(nome="name")
+def pitch(name: str) -> int:
     """«F#4», «Bb3» → numero MIDI (C4 = 60)."""
-    m = re.fullmatch(r"([A-Ga-g])([#b]*)(-?\d)", nome.strip())
+    m = re.fullmatch(r"([A-Ga-g])([#b]*)(-?\d)", name.strip())
     if not m:
-        raise ValueError(f"Nota «{nome}» non capita: si scrive come F#4 o Bb3")
+        raise ValueError(f"Note “{name}” not understood: write it like F#4 or Bb3")
     return SCALE[m[1].upper()] + m[2].count("#") - m[2].count("b") + 12 * (int(m[3]) + 1)
 
 
-def note(testo: str, da: float = 0.0, forza: float = 1.0) -> list[tuple[float, float, int, float]]:
+@_anche(testo="text", da="start", forza="velocity")
+def notes(text: str, start: float = 0.0, velocity: float = 1.0) -> list[tuple[float, float, int, float]]:
     """«F#4:2 -:1 C4+E4+G4:4 | A4:1!» → note. Dopo i due punti la durata in movimenti, «-» è una pausa, «+» un accordo, «!» un accento."""
-    fatte, dove = [], float(da)
-    for pezzo in testo.replace("|", " ").split():
+    fatte, dove = [], float(start)
+    for pezzo in text.replace("|", " ").split():
         cosa, _, quanto = pezzo.rpartition(":")
         forte = "!" in pezzo
         cosa = cosa.replace("!", "")
         try:
             durata = float(quanto.rstrip("!"))
         except ValueError:
-            raise ValueError(f"«{pezzo}» non capito: nota:durata, per esempio F#4:2") from None
+            raise ValueError(f"“{pezzo}” not understood: note:length, e.g. F#4:2") from None
         if not cosa or durata <= 0:
-            raise ValueError(f"«{pezzo}» non capito: nota:durata, per esempio F#4:2")
+            raise ValueError(f"“{pezzo}” not understood: note:length, e.g. F#4:2")
         if cosa != "-":
-            fatte += [(dove, durata, altezza(n), forza * (1.25 if forte else 1.0)) for n in cosa.split("+")]
+            fatte += [(dove, durata, pitch(n), velocity * (1.25 if forte else 1.0)) for n in cosa.split("+")]
         dove += durata
     return fatte
 
 
-def accordi(o, da: str | float = 0.0, a: str | float | None = None) -> list[tuple[float, float, str]]:
-    """Gli accordi del brano fra due punti, coi tempi in movimenti contati da `da`: [(movimento, durata, «F#m»)]."""
-    quando = _Tempo(o, da)
-    fine = o.progetto["duration"] if a is None else o.secondi(a)
+@_anche(da="start", a="end")
+def chords(o, start: str | float = 0.0, end: str | float | None = None) -> list[tuple[float, float, str]]:
+    """Gli accordi del brano fra due punti, coi tempi in movimenti contati da `start`: [(movimento, durata, «F#m»)]."""
+    quando = _Tempo(o, start)
+    fine = o.project["duration"] if end is None else o.seconds(end)
     fatti = []
-    for c in o.progetto["chords"]:
+    for c in o.project["chords"]:
         x, y = max(c["start"], quando.inizio), min(c["end"], fine)
         if y - x > 0.05 and c["name"] != "N":
             i, j = quando.movimento(x), quando.movimento(y)
@@ -60,19 +80,20 @@ def accordi(o, da: str | float = 0.0, a: str | float | None = None) -> list[tupl
     return fatti
 
 
-def stonate(o, parte: list, da: str | float = 0.0) -> list[str]:
+@_anche(parte="part", da="start")
+def off_key(o, part: list, start: str | float = 0.0) -> list[str]:
     """Le note lunghe che non stanno né nella tonalità né nell'accordo di quel momento."""
-    quando, tono = _Tempo(o, da), (o.progetto.get("key") or "").split()
+    quando, tono = _Tempo(o, start), (o.project.get("key") or "").split()
     m = re.match(r"([A-G])([#b]?)", tono[0]) if tono else None
     if not m:
         return []
     base = SCALE[m[1]] + (m[2] == "#") - (m[2] == "b")
     scala = {(base + g) % 12 for g in (MINORE if tono[-1].lower().startswith("min") else MAGGIORE)}
     male = []
-    for n in parte:
+    for n in part:
         t = quando(n[0] + min(n[1], 1) / 2)
-        if n[1] >= 0.5 and n[2] % 12 not in scala | next((_dentro(c["name"]) for c in o.progetto["chords"] if c["start"] <= t < c["end"]), set()):
-            male.append(f"{_nome(n[2])} a battuta {o.battuta(quando(n[0]))}")
+        if n[1] >= 0.5 and n[2] % 12 not in scala | next((_dentro(c["name"]) for c in o.project["chords"] if c["start"] <= t < c["end"]), set()):
+            male.append(f"{_nome(n[2])} at bar {o.bar(quando(n[0]))}")
     return male
 
 
@@ -94,10 +115,10 @@ class _Tempo:
     """Movimenti contati da un punto del brano ↔ secondi, seguendo i movimenti veri."""
 
     def __init__(self, o, da: str | float) -> None:
-        self.inizio = float(o.secondi(da)) if isinstance(da, str) else float(da)
-        passi = np.asarray(o.movimenti(), dtype=float)
+        self.inizio = float(o.seconds(da)) if isinstance(da, str) else float(da)
+        passi = np.asarray(o.beats(), dtype=float)
         if len(passi) < 2:
-            passi = np.arange(0, o.progetto["duration"] + 8, 60 / (o.progetto["bpm"] or 120))
+            passi = np.arange(0, o.project["duration"] + 8, 60 / (o.project["bpm"] or 120))
         largo = float(np.median(np.diff(passi)))
         prima, dopo = int(passi[0] / largo) + 2, 64
         self.passi = np.r_[passi[0] - largo * np.arange(prima, 0, -1), passi, passi[-1] + largo * np.arange(1, dopo + 1)]
@@ -118,9 +139,13 @@ def _hz(m):
     return 440.0 * 2 ** ((np.asarray(m, float) - 69) / 12)
 
 
-def filtra(x, tipo: str, hz, ordine: int = 2):
-    """`tipo`: «low», «high» o «band» (due frequenze)."""
-    return sosfilt(butter(ordine, hz, tipo, fs=SR, output="sos"), x, axis=0)
+@_anche(tipo="kind", ordine="order")
+def filter(x, kind: str, hz, order: int = 2):
+    """`kind`: «low», «high» o «band» (due frequenze)."""
+    return sosfilt(butter(order, hz, kind, fs=SR, output="sos"), x, axis=0)
+
+
+filtra = filter
 
 
 def _campana(x, hz, db, q=0.8):
@@ -168,22 +193,26 @@ def _sega(giri, passo):
     return y
 
 
-def stanza(x, secondi: float = 1.8, quanto: float = 0.35, seme: int = 5):
-    """Riverbero di sala: `secondi` di coda, `quanto` se ne sente. Restituisce il suono con la sala."""
-    r, t = np.random.default_rng(seme), _t(secondi * 1.35)
+@_anche(secondi="seconds", quanto="amount", seme="seed")
+def room(x, seconds: float = 1.8, amount: float = 0.35, seed: int = 5):
+    """Riverbero di sala: `seconds` di coda, `amount` se ne sente. Restituisce il suono con la sala."""
+    r, t = np.random.default_rng(seed), _t(seconds * 1.35)
     ir, comune = np.zeros((len(t), 2)), r.standard_normal(len(t))
     for lato in (0, 1):
         w = 0.35 * comune + 0.94 * r.standard_normal(len(t))
         for lo, hi, k, g in ((120, 500, 1.05, 0.62), (500, 2000, 1.0, 1.0), (2000, 5000, 0.68, 0.62), (5000, 11000, 0.4, 0.26)):
             b = filtra(w, "band", [lo, hi])
-            ir[:, lato] += b / b.std() * g * 10 ** (-3 * t / (secondi * k))
+            ir[:, lato] += b / b.std() * g * 10 ** (-3 * t / (seconds * k))
         ir[:, lato] *= np.clip((t - 0.016) / 0.035, 0, 1)
         for _ in range(16):
             i = int(r.uniform(0.009, 0.075) * SR)
             ir[i, lato] += r.choice([-1, 1]) * r.uniform(4, 11) * np.exp(-i / SR / 0.05)
     ir /= np.sqrt((ir ** 2).sum(0).mean())
     m = filtra(0.8 * x + 0.2 * x[:, ::-1], "high", 170)
-    return x + quanto * np.stack([fftconvolve(m[:, c], ir[:, c])[:len(x)] for c in (0, 1)], 1)
+    return x + amount * np.stack([fftconvolve(m[:, c], ir[:, c])[:len(x)] for c in (0, 1)], 1)
+
+
+stanza = room
 
 
 def _voci(parte):
@@ -360,8 +389,9 @@ def _canna(hz, durata, spettro, r):
 
 
 def _organo(parte, registro: str):
+    registro = _REGISTRATION.get(registro, registro)
     if registro not in _REGISTRI:
-        raise ValueError(f"Registro «{registro}»: scegli fra {', '.join(_REGISTRI)}")
+        raise ValueError(f"Registration “{registro}”: pick one of {', '.join(_REGISTRATION)}")
     r = np.random.default_rng(7)
 
     def una(t, durata, m, v, dove):
@@ -470,46 +500,53 @@ def _flauto(t0, durata, m, v, dove, r, prima=None):
     _posa(dove, _orli(y * e, 0, .02), t0, .6 * v, .1)
 
 
-_NOTE = {"synth": (_synth, 1.1, .16), "pad": (_pad, 1.8, .25), "rhodes": (_rhodes, 1.2, .14), "piano": (_piano, 2.2, .22), "chitarra": (_chitarra, 1.4, .18),
-         "808": (_808, 0, 0), "flauto": (_flauto, 1.8, .25), "organo": (None, 2.2, .42), "archi": (None, 1.9, .42)}
+_NOTE = {"synth": (_synth, 1.1, .16), "pad": (_pad, 1.8, .25), "rhodes": (_rhodes, 1.2, .14), "piano": (_piano, 2.2, .22), "chitarra": (_chitarra, 1.4, .18),  # it
+         "808": (_808, 0, 0), "flauto": (_flauto, 1.8, .25), "organo": (None, 2.2, .42), "archi": (None, 1.9, .42)}  # it
 STRUMENTI = tuple(_NOTE)
+# il nome che si usa → quello di dentro (che resta: decide anche il caso con cui suona, quindi il suono)
+_ENGLISH = {"strings": "archi", "organ": "organo", "guitar": "chitarra", "flute": "flauto"}  # it
+_REGISTRATION = {"soft": "raccolto", "bright": "chiaro", "full": "pieno"}  # it
+INSTRUMENTS = tuple(next((e for e, i in _ENGLISH.items() if i == s), s) for s in STRUMENTI)
 _LEGATE = ("synth", "flauto", "808")
 
 
-def suona(o, strumento: str, parte: list, da: str | float = 0.0, dinamica: list | None = None, *, sala: float | None = None,
-          quanti: int | None = None, corti: bool = False, tremolo: bool = False, registro: str = "pieno"):
-    """La parte in audio stereo: il primo campione è l'istante `da`. `dinamica`: [(movimento, 0-1)…], quanto cresce e cala.
-    Archi: `corti` (spiccato), `tremolo`, `quanti` esecutori per linea. Organo: `registro` raccolto, chiaro o pieno. `sala`: quanto riverbero (0-1)."""
+@_anche(strumento="instrument", parte="part", da="start", dinamica="dynamics", sala="room", quanti="players", corti="staccato",
+        registro="registration")
+def play(o, instrument: str, part: list, start: str | float = 0.0, dynamics: list | None = None, *, room: float | None = None,
+         players: int | None = None, staccato: bool = False, tremolo: bool = False, registration: str = "full"):
+    """La parte in audio stereo: il primo campione è l'istante `start`. `dynamics`: [(movimento, 0-1)…], quanto cresce e cala.
+    Archi: `staccato` (spiccato), `tremolo`, `players` esecutori per linea. Organo: `registration` soft, bright o full. `room`: quanto riverbero (0-1)."""
+    strumento = _ENGLISH.get(instrument, instrument)
     if strumento not in _NOTE:
-        raise ValueError(f"«{strumento}» non c'è: {', '.join(STRUMENTI)}")
-    if not parte:
-        raise ValueError("La parte è vuota: servono note")
+        raise ValueError(f"There is no “{instrument}”: {', '.join(INSTRUMENTS)}")
+    if not part:
+        raise ValueError("The part is empty: it needs notes")
     una, secondi, bagnato = _NOTE[strumento]
-    tempo = _Tempo(o, da)
+    tempo = _Tempo(o, start)
     # sotto zero non si va: le note prima di `da` sono un errore di conto, meglio dirlo
-    if min(n[0] for n in parte) < -1e-6:
-        raise ValueError("Una nota comincia prima di «da»: i movimenti partono da 0")
+    if min(n[0] for n in part) < -1e-6:
+        raise ValueError("A note starts before `start`: beats count from 0")
 
     def quando(b):
         return tempo(b) - tempo.inizio
 
-    fine = max(float(quando(n[0] + n[1])) for n in parte)
+    fine = max(float(quando(n[0] + n[1])) for n in part)
     lungo = int((fine + max(.8, secondi)) * SR)
-    punti = sorted(dinamica or [(0, .7)])
+    punti = sorted(dynamics or [(0, .7)])
     dove_t, quanto_v = [float(quando(p[0])) for p in punti], [float(np.clip(p[1], 0, 1)) for p in punti]
 
     def spinta(t):
         return np.interp(t, dove_t, quanto_v)
 
-    parte = sorted(parte)
+    parte = sorted(part)
     r = np.random.default_rng(78)
-    if strumento == "archi":
+    if strumento == "archi":  # it
         linee = _voci(parte)
-        esecutori = quanti or max(3, min(7, int(2500 / max(1.0, fine * len(linee)))))
-        x = _archi(linee, quando, lungo, spinta, esecutori, corti, tremolo).astype(float)
+        esecutori = players or max(3, min(7, int(2500 / max(1.0, fine * len(linee)))))
+        x = _archi(linee, quando, lungo, spinta, esecutori, staccato, tremolo).astype(float)
     else:
         x = np.zeros((lungo, 2))
-        voce = _organo(parte, registro) if strumento == "organo" else None
+        voce = _organo(parte, registration) if strumento == "organo" else None
         for linea in (_voci(parte) if strumento in _LEGATE else [parte]):
             prima = None
             for i, (b, durata, m, v) in enumerate(linea):
@@ -525,8 +562,11 @@ def suona(o, strumento: str, parte: list, da: str | float = 0.0, dinamica: list 
                 prima = (b + durata, m)
         x *= 10 ** ((spinta(np.arange(lungo) / SR) - .7) * 20 / 20)[:, None]
     x /= max(1e-9, np.abs(x).max()) / .5
-    quanta = bagnato if sala is None else sala
+    quanta = bagnato if room is None else room
     return _orli(stanza(x, secondi, quanta) if quanta and secondi else x, 0, .05)
+
+
+suona = play
 
 
 # --- batteria e passaggi ------------------------------------------------------------------------------
@@ -572,27 +612,31 @@ def _crash(r, dura=2.4):
     return _orli(np.stack(y, 1), .001, .1)
 
 
-_COLPI = {"cassa": (_cassa_b, .62, 0), "rullante": (_rullante, .40, 0), "charleston": (lambda r: _piatto(r, .022), .17, .14),
-          "aperto": (lambda r: _piatto(r, .13), .14, -.25), "rim": (_rim, .10, .5), "crash": (_crash, .16, 0)}
+_COLPI = {"cassa": (_cassa_b, .62, 0), "rullante": (_rullante, .40, 0), "charleston": (lambda r: _piatto(r, .022), .17, .14),  # it
+          "aperto": (lambda r: _piatto(r, .13), .14, -.25), "rim": (_rim, .10, .5), "crash": (_crash, .16, 0)}  # it
+# il nome che si usa → quello di dentro (che resta: decide anche il caso con cui suona, quindi il suono)
+_LANES = {"kick": "cassa", "snare": "rullante", "hihat": "charleston", "open": "aperto", "rim": "rim", "crash": "crash"}  # it
 
 
-def batteria(o, schema: dict[str, str], da: str | float = 0.0, battute: int = 1, swing: float = 0.0):
-    """`schema`: {"cassa": "x...x...|x.....x.", "rullante": "....x...", "charleston": "x.x.x.x5"}: ogni segno è un sedicesimo, «x» forte, 1-9 più piano, «r» rullata, «.» niente.
-    Lo schema si ripete finché durano le `battute`. Strumenti: cassa, rullante, charleston, aperto, rim, crash. `swing` 0-0.3."""
-    if sbagliati := set(schema) - set(_COLPI):
-        raise ValueError(f"«{sbagliati.pop()}» non c'è: {', '.join(_COLPI)}")
-    tempo, per = _Tempo(o, da), int(o.progetto["timeSignature"][0])
-    x = np.zeros((int((float(tempo(battute * per)) - tempo.inizio + 1.5) * SR), 2))
-    for nome, riga in schema.items():
+@_anche(schema="pattern", da="start", battute="bars")
+def drums(o, pattern: dict[str, str], start: str | float = 0.0, bars: int = 1, swing: float = 0.0):
+    """`pattern`: {"kick": "x...x...|x.....x.", "snare": "....x...", "hihat": "x.x.x.x5"}: ogni segno è un sedicesimo, «x» forte, 1-9 più piano, «r» rullata, «.» niente.
+    Si ripete finché durano le `bars`. Pezzi: kick, snare, hihat, open, rim, crash. `swing` 0-0.3."""
+    if sbagliati := {nome for nome in pattern if _LANES.get(nome, nome) not in _COLPI}:
+        raise ValueError(f"There is no “{sbagliati.pop()}”: {', '.join(_LANES)}")
+    tempo, per = _Tempo(o, start), int(o.project["timeSignature"][0])
+    x = np.zeros((int((float(tempo(bars * per)) - tempo.inizio + 1.5) * SR), 2))
+    for chiave, riga in pattern.items():
+        nome = _LANES.get(chiave, chiave)
         fai, forte, lato = _COLPI[nome]
         r = np.random.default_rng(zlib.crc32(nome.encode()))
         varianti, segni = [fai(r) for _ in range(4)], riga.replace("|", "").replace(" ", "")
-        for i in range(battute * per * 4):
+        for i in range(bars * per * 4):
             c = segni[i % len(segni)] if segni else "."
             if c in ".-":
                 continue
             if c not in "xXr123456789":
-                raise ValueError(f"«{c}» nello schema di «{nome}» non si capisce: x, 1-9, r o punto")
+                raise ValueError(f"“{c}” in the “{chiave}” pattern isn’t understood: x, 1-9, r or a dot")
             v = 1.0 if c in "xX" else .6 if c == "r" else int(c) / 10
             for k in range(3 if c == "r" else 1):
                 t = float(tempo((i + k / 3) / 4 + (swing / 4 if i % 2 else 0))) - tempo.inizio
@@ -600,43 +644,54 @@ def batteria(o, schema: dict[str, str], da: str | float = 0.0, battute: int = 1,
     return x
 
 
-def salita(o, fino_a: str | float, movimenti: float = 8, nota: str | None = None):
-    """Una salita di tensione che finisce esatta su `fino_a`. `nota` (es. «D4») aggiunge un accordo che scivola in su. Restituisce (audio, inizio in secondi)."""
-    fine = o.secondi(fino_a) if isinstance(fino_a, str) else float(fino_a)
+batteria = drums
+
+
+@_anche(fino_a="until", movimenti="beats", nota="note")
+def riser(o, until: str | float, beats: float = 8, note: str | None = None):
+    """Una salita di tensione che finisce esatta su `until`. `note` (es. «D4») aggiunge un accordo che scivola in su. Restituisce (audio, inizio in secondi)."""
+    fine = o.seconds(until) if isinstance(until, str) else float(until)
     tempo = _Tempo(o, fine)
-    inizio = max(0.0, float(tempo(-movimenti)))
+    inizio = max(0.0, float(tempo(-beats)))
     n, r = int((fine - inizio - .05) * SR), np.random.default_rng(3)
     if n < SR // 4:
-        raise ValueError("Prima di quel punto non c'è spazio per la salita")
+        raise ValueError("There’s no room for a riser before that point")
     u = np.arange(n) / n
     # il rumore si apre: fasce sempre più alte che entrano una dopo l'altra
     x, bianco = np.zeros((n, 2)), r.standard_normal((n, 2))
     for k, c in enumerate(np.geomspace(400, 9000, 8)):
         x += filtra(bianco, "band", [c * .75, c * 1.33]) * np.exp(-.5 * ((u - (k + .6) / 8) / .16) ** 2)[:, None]
     x = x / (np.abs(x).max() + 1e-9) * (10 ** ((-34 + 34 * u ** .8) / 20))[:, None] + .10 * filtra(r.standard_normal((n, 2)), "high", 6000) * (u ** 4)[:, None]
-    if nota:
+    if note:
         for j, (g, forte) in enumerate(((0, 1), (7, .8), (12, .9))):
             for cent in (-9, 0, 9):
-                passo = _hz(altezza(nota) + g + 12 * np.clip((u - .5) / .5, 0, 1) ** 2.6 + cent / 100) / SR
+                passo = _hz(pitch(note) + g + 12 * np.clip((u - .5) / .5, 0, 1) ** 2.6 + cent / 100) / SR
                 s = _sega(np.cumsum(passo) + r.uniform(), passo) * forte * (10 ** ((-32 + 30 * u ** .75) / 20)) * .22
                 x += (filtra(s, "low", 1200) * (1 - u) + filtra(s, "low", 7000) * u)[:, None] * ([.8, .5], [.5, .8], [.65, .65])[(j + (cent > 0)) % 3]
-    for k in range(int(movimenti)):
-        for j in range(1 if k < movimenti / 2 else 2 if k < movimenti * .75 else 4):
-            passi = 1 if k < movimenti / 2 else 2 if k < movimenti * .75 else 4
-            q = (k + j / passi) / movimenti
-            t = float(tempo(-movimenti + k + j / passi)) - inizio
+    for k in range(int(beats)):
+        for j in range(1 if k < beats / 2 else 2 if k < beats * .75 else 4):
+            passi = 1 if k < beats / 2 else 2 if k < beats * .75 else 4
+            q = (k + j / passi) / beats
+            t = float(tempo(-beats + k + j / passi)) - inizio
             if q >= .4 and t >= 0:
                 _posa(x, _rullante(r, 1 + .7 * q)[:SR // 6], t, 10 ** ((-26 + 16 * q) / 20))
     return _orli(stanza(x, 1.1, .2), .01, .02), inizio
 
 
-def botto(o, dove: str | float, nota: str | None = None):
-    """Il colpo che apre un ritornello: piatto, cassa e un basso profondo su `nota` (es. «F#1»). Restituisce (audio, inizio in secondi)."""
+salita = riser
+
+
+@_anche(dove="at", nota="note")
+def impact(o, at: str | float, note: str | None = None):
+    """Il colpo che apre un ritornello: piatto, cassa e un basso profondo su `note` (es. «F#1»). Restituisce (audio, inizio in secondi)."""
     r, x = np.random.default_rng(9), np.zeros((int(3.5 * SR), 2))
     _posa(x, _cassa_b(r), 0, .7)
     _posa(x, _crash(r, 3.2), 0, .22)
-    _808(0, 2.2, altezza(nota) if nota else 30, .55, x, r)
-    return stanza(x, 1.8, .12), (o.secondi(dove) if isinstance(dove, str) else float(dove))
+    _808(0, 2.2, pitch(note) if note else 30, .55, x, r)
+    return stanza(x, 1.8, .12), (o.seconds(at) if isinstance(at, str) else float(at))
+
+
+botto = impact
 
 
 # --- nel brano ----------------------------------------------------------------------------------------
@@ -646,7 +701,7 @@ def _k(x):
     return lfilter([1, -2, 1], [1, -1.99004745483398, .99007225036621], y, axis=0)
 
 
-def forte(x) -> float:
+def loudness(x) -> float:
     """Il volume che si percepisce (LUFS): contano solo i momenti in cui suona."""
     if len(x) < SR // 10:
         return -120.0
@@ -660,27 +715,31 @@ def forte(x) -> float:
     return round(float(-.691 + 10 * np.log10(p.mean())), 1)
 
 
-def metti(o, nome: str, audio, da: str | float = 0.0, sotto: float = 7.0, ruolo: str = "other", voce_libera: float = 2.0) -> str:
-    """Scrive il suono in una traccia nuova, `sotto` LU sotto a ciò che suona in quel tratto, e dice com'è venuto.
-    `voce_libera`: di quanti dB si scansa mentre la voce canta (0 = mai). Una parte in primo piano: 3-4; un accompagnamento: 6-9; un tappeto: 10-12."""
+forte = loudness
+
+
+@_anche(nome="name", da="start", sotto="below", ruolo="role", voce_libera="duck")
+def place(o, name: str, audio, start: str | float = 0.0, below: float = 7.0, role: str = "other", duck: float = 2.0) -> str:
+    """Scrive il suono in una traccia nuova, `below` LU sotto a ciò che suona in quel tratto, e dice com'è venuto.
+    `duck`: di quanti dB si scansa mentre la voce canta (0 = mai). Una parte in primo piano: 3-4; un accompagnamento: 6-9; un tappeto: 10-12."""
     x = np.asarray(audio, float)
     if x.ndim == 1:
         x = np.stack([x, x], 1)
-    inizio = o.secondi(da) if isinstance(da, str) else float(da)
+    inizio = o.seconds(start) if isinstance(start, str) else float(start)
     if not np.isfinite(x).all() or np.abs(x).max() < 1e-6:
-        raise ValueError("Il suono è vuoto o rovinato: controlla il codice prima di metterlo nel brano")
-    fine = min(inizio + len(x) / SR, float(o.progetto["duration"]))
-    brano = np.asarray(o.audio(None, inizio, fine), float) if fine - inizio > .5 and o.tracce() else np.zeros((0, 2))
-    if ruolo not in ("bass", "drums"):
+        raise ValueError("The sound is empty or broken: check the code before placing it in the song")
+    fine = min(inizio + len(x) / SR, float(o.project["duration"]))
+    brano = np.asarray(o.audio(None, inizio, fine), float) if fine - inizio > .5 and o.tracks() else np.zeros((0, 2))
+    if role not in ("bass", "drums"):
         x = filtra(x, "high", 60)
-    if voce_libera and brano.shape[0] and (canta := o.tracce("vocals")):
+    if duck and brano.shape[0] and (canta := o.tracks("vocals")):
         v = sum(np.asarray(o.audio(t["id"], inizio, fine), float).mean(1) for t in canta)
         n = SR // 50
         e = 10 * np.log10(np.array([np.mean(v[i:i + n] ** 2) for i in range(0, len(v), n)]) + 1e-9)
         c = gaussian_filter1d(maximum_filter1d(np.clip((e + 38) / 8, 0, 1), 9), 6)
-        x[:len(v)] *= 10 ** (-voce_libera * np.interp(np.arange(min(len(x), len(v))) / n, np.arange(len(c)), c) / 20)[:, None]
+        x[:len(v)] *= 10 ** (-duck * np.interp(np.arange(min(len(x), len(v))) / n, np.arange(len(c)), c) / 20)[:, None]
     sua, resto = forte(x), forte(brano)
-    bersaglio = (resto - sotto) if resto > -60 else -18.0
+    bersaglio = (resto - below) if resto > -60 else -18.0
     x *= 10 ** ((bersaglio - sua) / 20)
     picco = float(np.abs(x).max())
     if picco > .89:
@@ -689,8 +748,12 @@ def metti(o, nome: str, audio, da: str | float = 0.0, sotto: float = 7.0, ruolo:
     suona_ = np.array([np.abs(x[i:i + n]).max() for i in range(0, len(x), n)]) > .02 * np.abs(x).max()
     dentro = np.flatnonzero(suona_)
     buco = max((int(b - a) for a, b in zip(dentro, dentro[1:])), default=0) / 10
-    o.nuova_traccia(nome, x.astype(np.float32), inizio, ruolo)
-    return (f"«{nome}» da battuta {o.battuta(inizio)} a {o.battuta(min(fine, inizio + dentro[-1] / 10))}, {forte(x):g} LUFS"
-            + (f", {resto - forte(x):.1f} sotto al resto" if resto > -60 else "")
-            + f"; suona per l'{100 * suona_.mean():.0f}% del tratto, silenzio più lungo {buco:.1f} s"
-            + (f"; picco {20 * np.log10(np.abs(x).max()):.1f} dB" if picco > .5 else "") + ".")
+    o.new_track(name, x.astype(np.float32), inizio, role)
+    return (f"“{name}” from bar {o.bar(inizio)} to {o.bar(min(fine, inizio + dentro[-1] / 10))}, {forte(x):g} LUFS"
+            + (f", {resto - forte(x):.1f} below the rest" if resto > -60 else "")
+            + f"; it plays for {100 * suona_.mean():.0f}% of the span, longest silence {buco:.1f} s"
+            + (f"; peak {20 * np.log10(np.abs(x).max()):.1f} dB" if picco > .5 else "") + ".")
+
+
+metti = place
+altezza, note, accordi, stonate = pitch, notes, chords, off_key

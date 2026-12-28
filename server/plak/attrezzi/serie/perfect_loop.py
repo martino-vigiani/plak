@@ -1,14 +1,15 @@
-"""Il giro di N battute che si ripete meglio, con quanto combaciano i due bordi."""
+"""The N-bar loop that repeats best, with how well its two edges match."""
 import numpy as np
 
-PARAMETRI = {"battute": (4, "lunghezza del giro"),
-             "da": ("", "cerca solo da qui («battuta 9», «ritornello»), vuoto = tutto"),
-             "a": ("", "cerca fino a qui, vuoto = alla fine")}
+PARAMETERS = {"bars": (4, "loop length"),
+              "start": ("", "search only from here (“bar 9”, “chorus”), empty = the whole song"),
+              "end": ("", "search up to here, empty = to the end")}
+ALIASES = {"battute": "bars", "da": "start", "a": "end"}  # it
 SR = 48_000
 
 
 def _battute(o):
-    p = o.progetto
+    p = o.project
     d = list(p["downbeats"] or [])
     passo = float(np.median(np.diff(d))) if len(d) > 1 else 60 / p["bpm"] * p["timeSignature"][0]
     d = d or [0.0]
@@ -18,7 +19,7 @@ def _battute(o):
 
 
 def _mix(o):
-    dur = o.progetto["duration"]
+    dur = o.project["duration"]
     return np.concatenate([o.audio(None, da, min(dur, da + 30)).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)])
 
 
@@ -41,23 +42,23 @@ def _simili(a, b, pavimento):
     return max(0.0, 1.0 - float(np.abs(np.maximum(a, pavimento) - np.maximum(b, pavimento)).mean()) / 20)
 
 
-def esegui(o, battute, da, a):
-    dur, n = o.progetto["duration"], int(battute)
+def run(o, bars, start, end):
+    dur, n = o.project["duration"], int(bars)
     if n < 1:
-        raise ValueError("Il giro deve durare almeno una battuta")
+        raise ValueError("A loop must last at least one bar")
     if dur <= 0:
-        raise ValueError("Il progetto è vuoto: prima importa un brano")
+        raise ValueError("The project is empty: import a song first")
     d = _battute(o)
     intere = int(np.sum(d[1:] <= dur + 0.05))
-    primo = o.secondi(da) if da else 0.0
-    ultimo = o.secondi(a) if a else dur
+    primo = o.seconds(start) if start else 0.0
+    ultimo = o.seconds(end) if end else dur
     inizi = [i for i in range(intere - n + 1) if d[i] >= primo - 0.1 and d[i + n] <= ultimo + 0.1]
     if not inizi:
-        raise ValueError(f"Lì non ci stanno {n} battute intere: allarga «da»/«a» o accorcia il giro")
+        raise ValueError(f"{n} whole bars don’t fit there: widen `start`/`end` or shorten the loop")
     x = _mix(o)
     impronte = [_impronta(x, d[i], d[i + 1]) for i in range(intere)]
-    parole = [w for riga in o.parole() for w in riga["words"]]
-    battito = 60 / o.progetto["bpm"]
+    parole = [w for riga in o.lyrics() for w in riga["words"]]
+    battito = 60 / o.project["bpm"]
     forte = float(np.sqrt(np.mean(x ** 2)))
     pav = float(np.percentile(impronte, 99)) - 45
 
@@ -77,7 +78,7 @@ def esegui(o, battute, da, a):
         voto = 0.5 * bordi + 0.5 * (bordi if ripete is None else ripete) - 0.08 * rotte
         voti.append((voto, -i, i, bordi, ripete, rotte))
     if not voti:
-        raise ValueError("In quel tratto c'è quasi silenzio: scegline un altro")
+        raise ValueError("That span is almost silent: pick another one")
     scelti = []
     for v in sorted(voti, reverse=True):
         if all(abs(v[2] - w[2]) >= n for w in scelti):
@@ -86,13 +87,13 @@ def esegui(o, battute, da, a):
             break
     righe = []
     for _, _, i, bordi, ripete, rotte in scelti:
-        nota = f", si ripete uguale al {ripete:.0%}" if ripete is not None else ""
-        nota += ", attenzione: un bordo cade su una parola" if rotte else ""
-        righe.append(f"battute {i + 1}–{i + n} (da {d[i]:.2f} a {d[i + n]:.2f} s): bordi simili al {bordi:.0%}{nota}")
-    return f"Giri di {n} battute, il migliore per primo.\n" + "\n".join(righe)
+        nota = f", it repeats {ripete:.0%} alike" if ripete is not None else ""
+        nota += ", careful: an edge falls on a word" if rotte else ""
+        righe.append(f"bars {i + 1}–{i + n} (from {d[i]:.2f} to {d[i + n]:.2f} s): edges {bordi:.0%} alike{nota}")
+    return f"{n}-bar loops, best first.\n" + "\n".join(righe)
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(2 * SR)) / SR
     colpi = np.where(t % 0.5 < 0.1, 1.0, 0.25)
 
@@ -100,8 +101,8 @@ def prova(o):
         return (0.3 * colpi * np.sin(2 * np.pi * f * t)).astype(np.float32)
 
     x = np.concatenate([battuta(f) for f in (110, 170, 500, 500, 500, 500, 900, 1500)])
-    o.nuova_traccia("Synth", np.stack([x, x], 1), ruolo="synth")
-    testo = esegui(o, 2, "", "")
+    o.new_track("Synth", np.stack([x, x], 1), role="synth")
+    testo = run(o, 2, "", "")
     primo = testo.split("\n")[1]
-    assert primo.startswith(("battute 3–4", "battute 4–5")) and "bordi simili al 100%" in primo, testo
-    assert "battute 1–1" in esegui(o, 1, "", "battuta 2")
+    assert primo.startswith(("bars 3–4", "bars 4–5")) and "edges 100% alike" in primo, testo
+    assert "bars 1–1" in run(o, 1, "", "bar 2")

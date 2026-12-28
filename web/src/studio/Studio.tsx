@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dock } from "../chat/Dock.tsx";
 import { useDrop } from "../home/files.ts";
+import { t } from "../i18n.ts";
 import { openProject } from "../state/sync.ts";
 import { set, useStore } from "../state/store.ts";
 import { Roll, Timeline } from "../timeline/Timeline.tsx";
@@ -21,14 +22,14 @@ export default function Studio() {
   const error = useStore((s) => s.projectError);
   const over = useDrop(stay);
   // Il pannello si scarica appena la pagina è ferma, così al primo clic c'è già.
-  useEffect(() => { const t = setTimeout(() => { SidePanel.preload(); Roll.preload(); }, 300); return () => clearTimeout(t); }, []);
+  useEffect(() => { const timer = setTimeout(() => { SidePanel.preload(); Roll.preload(); }, 300); return () => clearTimeout(timer); }, []);
 
   if (error) {
     return (
       <main className="lost">
-        <h1>Progetto non trovato</h1>
-        <p className="dim">{error}. Forse è stato eliminato da un'altra finestra.</p>
-        <button type="button" className="btn main" onClick={() => void openProject(null)}>Torna ai progetti</button>
+        <h1>{t("Project not found")}</h1>
+        <p className="dim">{t("{error}. It may have been deleted from another window.", { error })}</p>
+        <button type="button" className="btn main" onClick={() => void openProject(null)}>{t("Back to projects")}</button>
       </main>
     );
   }
@@ -40,7 +41,7 @@ export default function Studio() {
         <Aura />
         <Dock />
         <Quota />
-        {over && project && <div className="dropping">{over === "image" ? "Lascia l'immagine: la vede Claude" : "Lascia il file: diventa una nuova traccia"}</div>}
+        {over && project && <div className="dropping">{t(over === "image" ? "Drop the image: Claude will see it" : "Drop the file to add it as a new track")}</div>}
       </main>
       <Wing narrow={narrow} />
     </div>
@@ -86,13 +87,13 @@ function Wing({ narrow }: { narrow: boolean }) {
 function Aura() {
   const busy = useStore((s) => s.chatBusy), at = useStore((s) => s.aiAt);
   const [near, setNear] = useState(false);
-  useEffect(() => { if (!at) return; setNear(true); const t = setTimeout(() => setNear(false), 3500); return () => clearTimeout(t); }, [at]);
+  useEffect(() => { if (!at) return; setNear(true); const timer = setTimeout(() => setNear(false), 3500); return () => clearTimeout(timer); }, [at]);
   return <div className={cx("aura", (busy || near) && "on")} aria-hidden />;
 }
 
 function Skeleton() {
   return (
-    <div className="skeleton" aria-busy="true" aria-label="Apro il progetto">
+    <div className="skeleton" aria-busy="true" aria-label={t("Opening the project")}>
       {Array.from({ length: 6 }, (_, i) => <div key={i} style={{ animationDelay: `${i * 60}ms` }}><i /><b /></div>)}
     </div>
   );

@@ -8,13 +8,14 @@ import numpy as np
 import soxr
 from scipy.signal import butter, sosfilt
 
+from plak.core.lang import t
 from . import campioni as K
 
 OS = 384_000
 SR = 48_000
 
 # mappa GM: nota -> pezzo
-GM = {35: "cassa2", 36: "cassa", 37: "bordo", 38: "rullante", 39: "clap", 40: "rullante2", 41: "tom1", 42: "chiuso", 43: "tom1", 44: "chiuso",
+GM = {35: "cassa2", 36: "cassa", 37: "bordo", 38: "rullante", 39: "clap", 40: "rullante2", 41: "tom1", 42: "chiuso", 43: "tom1", 44: "chiuso",  # it
       45: "tom2", 46: "aperto", 47: "tom2", 48: "tom3", 49: "crash", 50: "tom3", 51: "ride", 53: "campana", 54: "tamburello", 56: "campanaccio",
       57: "crash", 59: "ride", 62: "conga3", 63: "conga2", 64: "conga1", 69: "shaker", 70: "shaker", 75: "claves"}
 TRASPOSTI = {41: -2, 45: -1, 48: -1}
@@ -141,7 +142,7 @@ PANNO = dict(chiuso=.12, aperto=.12, tom1=-.35, tom2=-.05, tom3=.3, crash=-.3, r
 
 
 def _pezzo(k: dict, nome: str, r, v: float) -> np.ndarray:
-    if nome in ("cassa", "cassa2", "rullante", "rullante2", "chiuso", "aperto"):
+    if nome in ("cassa", "cassa2", "rullante", "rullante2", "chiuso", "aperto"):  # it
         return k[nome](r, v)
     if nome[:-1] == "tom":
         return tom(r, k["tom"][int(nome[-1]) - 1])
@@ -178,8 +179,8 @@ def costruisci(p: K.Pacco) -> None:
     for sid, k in KIT.items():
         reg, indici = [], {}
         for nota, nome in GM.items():
-            strati = ((0, 70, .55), (71, 104, .8), (105, 127, 1.0)) if nome.startswith("rullante") else ((0, 127, 1.0),)
-            giri = 3 if nome in ("rullante", "rullante2", "chiuso", "clap", "shaker", "tamburello") else 1
+            strati = ((0, 70, .55), (71, 104, .8), (105, 127, 1.0)) if nome.startswith("rullante") else ((0, 127, 1.0),)  # it
+            giri = 3 if nome in ("rullante", "rullante2", "chiuso", "clap", "shaker", "tamburello") else 1  # it
             for lv, hv, forza in strati:
                 for g in range(giri):
                     ch = (nome, lv, g)
@@ -196,4 +197,4 @@ def costruisci(p: K.Pacco) -> None:
                                 "rr": [g + 1, giri], "vt": .85, "a": .0005, "h": 0, "d": 0, "s": 1, "r": .02, "un": True,
                                 **({"gr": 1, "ob": 1} if nome in ("chiuso", "aperto") else {})})
         p.strumenti[sid] = {"regioni": reg, "lo": min(GM), "hi": max(GM)}
-        print(f"  {sid:20s} {len(indici)} colpi", flush=True)
+        print(t("  {id:20s} {n} hits", id=sid, n=len(indici)), flush=True)

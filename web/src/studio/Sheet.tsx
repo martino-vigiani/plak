@@ -1,6 +1,7 @@
 import { Download, Pause, Play, Printer, X } from "lucide-react";
 import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { player } from "../audio/player.ts";
+import { mark, t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
 import { api, type Hands, type Sheet as Score } from "../state/api.ts";
 import { trackById, useStore } from "../state/store.ts";
@@ -9,7 +10,7 @@ import { useModal, useNarrow } from "../ui/hooks.ts";
 import { Icon, IconButton, Seg } from "../ui/ui.tsx";
 import "../styles/sheet.css";
 
-const HANDS: [Hands, string][] = [["both", "Due mani"], ["right", "Destra"], ["left", "Sinistra"]];
+const HANDS: [Hands, string][] = [["both", mark("Both hands")], ["right", mark("Right##hand")], ["left", mark("Left##hand")]];
 
 /** Lo spartito a tutta pagina: segue la musica, e un clic su una nota ci porta il cursore. */
 export default function Sheet() {
@@ -41,23 +42,23 @@ export default function Sheet() {
       onKeyDown={(e) => { if (e.key === " " && !(e.target as Element).closest("button, a")) { e.preventDefault(); player.toggle(); } }}
       onClose={onClose}>
       <header>
-        <h1 id="sheet-t" className="cut">{name ?? "Spartito"}</h1>
-        {whole && <Seg role="radiogroup" aria-label="Quale mano">{HANDS.map(([k, n]) => <label key={k}><input type="radio" name="hand" checked={hands === k} onChange={() => setHands(k)} />{n}</label>)}</Seg>}
+        <h1 id="sheet-t" className="cut">{name ?? t("Sheet music")}</h1>
+        {whole && <Seg role="radiogroup" aria-label={t("Which hand")}>{HANDS.map(([k, n]) => <label key={k}><input type="radio" name="hand" checked={hands === k} onChange={() => setHands(k)} />{t(n)}</label>)}</Seg>}
         <span className="tools">
-          <IconButton icon={playing ? Pause : Play} label={playing ? "Pausa" : "Ascolta"} keys="Spazio" onClick={() => player.toggle()} />
-          <IconButton icon={Printer} label="Stampa o salva in PDF" disabled={!score} onClick={() => score && print(score)} />
-          {projectId && id && score && <a className="ico" href={api.sheetFile(projectId, id, hands)} download aria-label="Scarica in MusicXML" data-tip="Scarica in MusicXML"><Icon icon={Download} /></a>}
-          <IconButton icon={X} label="Chiudi" onClick={() => ref.current?.close()} />
+          <IconButton icon={playing ? Pause : Play} label={t(playing ? "Pause" : "Play")} keys={t("Space")} onClick={() => player.toggle()} />
+          <IconButton icon={Printer} label={t("Print or save as PDF")} disabled={!score} onClick={() => score && print(score)} />
+          {projectId && id && score && <a className="ico" href={api.sheetFile(projectId, id, hands)} download aria-label={t("Download as MusicXML")} data-tip={t("Download as MusicXML")}><Icon icon={Download} /></a>}
+          <IconButton icon={X} label={t("Close")} onClick={() => ref.current?.close()} />
         </span>
       </header>
-      <div className="paper" ref={paper} tabIndex={0} aria-label="Pagine dello spartito" onClick={jump}>
-        {error ? <p className="none" role="alert">{error}</p> : score ? <Pages pages={score.pages} /> : <p className="none dim" role="status">{track ? "Scrivo lo spartito" : "Questa traccia non c'è più"}</p>}
+      <div className="paper" ref={paper} tabIndex={0} aria-label={t("Sheet music pages")} onClick={jump}>
+        {error ? <p className="none" role="alert">{error}</p> : score ? <Pages pages={score.pages} /> : <p className="none dim" role="status">{t(track ? "Writing the sheet music" : "This track is gone")}</p>}
       </div>
     </dialog>
   );
 }
 
-const Pages = memo(({ pages }: { pages: string[] }) => <>{pages.map((svg, i) => <div key={i} className="page" role="img" aria-label={`Pagina ${i + 1} di ${pages.length}`} dangerouslySetInnerHTML={{ __html: svg }} />)}</>);
+const Pages = memo(({ pages }: { pages: string[] }) => <>{pages.map((svg, i) => <div key={i} className="page" role="img" aria-label={t("Page {page} of {total}", { page: i + 1, total: pages.length })} dangerouslySetInnerHTML={{ __html: svg }} />)}</>);
 
 /** Colora le note che suonano, senza passare da React, e tiene in vista il rigo. */
 function useFollow(paper: RefObject<HTMLDivElement | null>, score: Score | null): void {

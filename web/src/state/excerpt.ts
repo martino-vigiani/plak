@@ -1,6 +1,7 @@
 /** Un pezzo da far sentire: suona da un punto a un altro, anche con alcune tracce soltanto, e poi tutto torna com'era. Il progetto non cambia. */
 import { create } from "zustand";
 import { player } from "../audio/player.ts";
+import { t } from "../i18n.ts";
 import { clock } from "../model/format.ts";
 import type { Link } from "../model/links.ts";
 import type { Project } from "../types.ts";
@@ -59,13 +60,13 @@ useStore.subscribe((s, p) => {
 });
 
 const same = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const find = (p: Project, names: string[]): string[] => names.flatMap((n) => p.tracks.filter((t) => t.id === n || same(t.name) === same(n)).map((t) => t.id));
+const find = (p: Project, names: string[]): string[] => names.flatMap((n) => p.tracks.filter((x) => x.id === n || same(x.name) === same(n)).map((x) => x.id));
 /** Le tracce che si sentono: `null` tutte, elenco vuoto se quelle indicate non ci sono più. */
 export function heardIn(p: Project, l: Link): string[] | null {
   if (l.solo) return find(p, l.solo);
   if (!l.without) return null;
   const out = new Set(find(p, l.without));
-  return p.tracks.filter((t) => !out.has(t.id) && audible(p, t.id)).map((t) => t.id);
+  return p.tracks.filter((x) => !out.has(x.id) && audible(p, x.id)).map((x) => x.id);
 }
 
 /** Quanto si ascolta di un punto, se si sentono solo alcune tracce e non è detto fin dove. */
@@ -76,23 +77,23 @@ export async function goTo(l: Link, key: string, where?: string): Promise<void> 
   if (now?.on && now.key === key) return stopExcerpt();
   const to = l.project ?? where, from = get().project;
   if (to && to !== get().projectId) {
-    if (!get().projects?.some((p) => p.id === to)) { toast("Il progetto di cui parla non c'è più"); return; }
+    if (!get().projects?.some((p) => p.id === to)) { toast(t("The project it mentions is gone")); return; }
     void openProject(to);
     for (let i = 0; i < 160 && get().project?.id !== to; i++) { if (get().projectError) return; await new Promise((r) => setTimeout(r, 50)); }
     if (get().project?.id !== to) return;
-    if (from) toast(`Qui si parla di «${get().project?.name}»`, { ms: 9000, action: { label: "Torna dov'ero", run: () => void openProject(from.id) } });
+    if (from) toast(t("This is about “{name}”", { name: get().project?.name ?? "" }), { ms: 9000, action: { label: t("Back to where I was"), run: () => void openProject(from.id) } });
   }
   const p = get().project;
   if (!p) return;
   if (l.track) {
-    if (!p.tracks.some((t) => t.id === l.track)) { toast("Questa traccia non c'è più"); return; }
+    if (!p.tracks.some((x) => x.id === l.track)) { toast(t("That track is gone")); return; }
     set({ track: l.track, clips: [], selection: null, panel: "track" });
     document.querySelector(`[data-track="${CSS.escape(l.track)}"]`)?.scrollIntoView({ block: "nearest" });
   }
   if (l.start === undefined) return;
-  if (l.start >= p.duration) { toast(`Questo brano finisce a ${clock(p.duration)}: quel punto non c'è più`); return; }
+  if (l.start >= p.duration) { toast(t("This song ends at {time}: that point is gone", { time: clock(p.duration) })); return; }
   const only = heardIn(p, l);
-  if (only && !only.length) { toast("Le tracce di cui parla non ci sono più"); return; }
+  if (only && !only.length) { toast(t("The tracks it mentions are gone")); return; }
   if (l.end !== undefined || only) return listen({ key, start: l.start, end: Math.min(p.duration, l.end ?? l.start + TASTE), only });
   stopExcerpt();
   show(null);

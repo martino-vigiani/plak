@@ -12,6 +12,7 @@ from typing import Any
 
 from . import events
 from .errors import NotFound, PlakError
+from .lang import t
 from .models import new_id
 
 WAIT = 240.0  # meno del tempo morto della chat (agent/runner.py, 300 s)
@@ -32,7 +33,7 @@ class Asks:
         """La risposta scelta, o None se non è arrivata. `gone` finisce quando chi ha chiesto non aspetta più."""
         room = room or chat  # brano e varianti hanno una conversazione sola
         if room in self._open:
-            raise Occupied("C'è già una domanda aperta: una alla volta, si aspetta la risposta")
+            raise Occupied(t("There is already an open question: one at a time, wait for the answer"))
         ask = {"id": new_id("ask"), **ask, "time": time.time()}
         answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._open[room] = ask, answer
@@ -50,7 +51,7 @@ class Asks:
         for ask, answer in self._open.values():
             if ask["id"] == ask_id and not answer.done():
                 if not 0 <= choice < len(ask["options"]):
-                    raise PlakError("Questa risposta non è tra quelle proposte")
+                    raise PlakError(t("This answer is not one of the choices"))
                 answer.set_result(ask["options"][choice])
                 return
-        raise NotFound("Claude non aspetta più questa risposta")
+        raise NotFound(t("Claude is no longer waiting for this answer"))

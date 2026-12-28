@@ -6,6 +6,8 @@ import json
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .lang import t
+
 HOSTS = ("127.0.0.1", "localhost")
 
 
@@ -33,12 +35,12 @@ class LocalOnly:
 
     def _refuse(self, scope: Scope, headers: Headers) -> str | None:
         if headers.getlist("host") != [host := headers.get("host", "")] or host.lower() not in self.hosts:
-            return "Plak risponde solo su questo Mac"
+            return t("Plak only answers on this Mac")
         origin = headers.get("origin")
         if origin is not None and origin.lower() not in self.origins:
-            return "Richiesta da un altro sito: rifiutata"
+            return t("Request from another site: refused")
         # Senza Origin (un <img> o un <script> altrui) il browser dice comunque da dove viene.
         private = scope["type"] == "websocket" or scope["path"].startswith("/api")
         if private and headers.get("sec-fetch-site") == "cross-site":
-            return "Richiesta da un altro sito: rifiutata"
+            return t("Request from another site: refused")
         return None

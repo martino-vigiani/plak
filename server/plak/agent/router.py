@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from plak.core import events
+from plak.core.lang import t
 
 from . import claude, context, images, quota, store
 from .runner import Busy, Chat, reap_orphans
@@ -35,7 +36,7 @@ async def _lifespan(app: Any):
 router = APIRouter(prefix="/api/agent", tags=["agent"], lifespan=_lifespan)
 
 
-HANDS = ("attrezzo", "attrezzo.codice", "attrezzo.prova", "dissolve", "join", "request.check", "seam")
+HANDS = ("attrezzo", "attrezzo.codice", "attrezzo.prova", "dissolve", "join", "request.check", "seam")  # it
 
 
 def _halt(jobs: Any, project_id: str | None) -> None:
@@ -65,7 +66,7 @@ class Message(BaseModel):
     effort: str | None = None
     web: bool = True
     images: list[str] = Field(default_factory=list, description="base64")
-    tags: list[Tag] = Field(default_factory=list, max_length=40, description="ciò che è indicato con «@»")
+    tags: list[Tag] = Field(default_factory=list, max_length=40, description="what is pointed at with “@”")
 
 
 class Target(BaseModel):
@@ -84,7 +85,7 @@ def _error(status: int, text: str) -> JSONResponse:
 @router.post("/message")
 async def message(body: Message, request: Request):
     if not available():
-        return _error(503, "Non trovo il programma «claude» su questo Mac: installa Claude Code.")
+        return _error(503, t("Can’t find the “claude” program on this Mac: install Claude Code."))
     port = request.url.port or 4888
     try:
         screen, names = await context.build(port, body.project_id)
@@ -125,7 +126,7 @@ async def withdraw(body: Withdrawal):
 @router.get("/image/{name}")
 def image(name: str):
     if not (found := images.find(name)):
-        return _error(404, "Questa immagine non c'è più.")
+        return _error(404, t("This image is gone."))
     return FileResponse(found[0], media_type=found[1], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000, immutable"})
 
 

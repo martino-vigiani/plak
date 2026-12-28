@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 from .errors import OpError
+from .lang import t
 
 # nome: (valore di partenza, minimo, massimo) oppure (valore di partenza, tuple dei valori ammessi)
 # Limiti e valori di partenza sono quelli di engine/src/params.rs (un test li confronta).
@@ -56,7 +57,7 @@ def check_params(kind: str, params: dict[str, Any], *, fill: bool) -> dict[str, 
     out: dict[str, float | str] = {k: _plain(v[0]) for k, v in spec.items()} if fill else {}
     for name, value in params.items():
         if name not in spec:
-            raise OpError(f"L'effetto {kind} non ha il parametro «{name}». Parametri: {', '.join(spec)}")
+            raise OpError(t("The {kind} effect has no “{name}” parameter. Parameters: {names}", kind=kind, name=name, names=", ".join(spec)))
         out[name] = check_value(kind, name, value)
     if fill and kind == "reverb":
         out |= {k: v for k, v in SPACES[str(out["space"])].items() if k not in params}
@@ -67,14 +68,16 @@ def check_value(kind: str, name: str, value: Any) -> float | str:
     rule = EFFECTS[kind][name]
     if len(rule) == 2:
         if not isinstance(value, str) or (rule[1] and value not in rule[1]):
-            hint = f"uno tra {', '.join(rule[1])}" if rule[1] else "l'id di una traccia"
-            raise OpError(f"{kind}.{name} deve essere {hint}, non {value!r}")
+            if rule[1]:
+                raise OpError(t("{kind}.{name} must be one of {values}, not {value}", kind=kind, name=name, values=", ".join(rule[1]), value=repr(value)))
+            raise OpError(t("{kind}.{name} must be a track id, not {value}", kind=kind, name=name, value=repr(value)))
         return value
     if isinstance(value, (bool, int, float)) and math.isfinite(value):
         _, low, high = rule
         if low <= value <= high:
             return float(value)
-    raise OpError(f"{kind}.{name} deve essere un numero tra {rule[1]:g} e {rule[2]:g}, non {value!r}")
+    raise OpError(t("{kind}.{name} must be a number between {low} and {high}, not {value}",
+                    kind=kind, name=name, low=f"{rule[1]:g}", high=f"{rule[2]:g}", value=repr(value)))
 
 
 def _plain(value: Any) -> float | str:

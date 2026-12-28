@@ -1,5 +1,6 @@
 import { Pause, Play } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
+import { t } from "../i18n.ts";
 import { clock } from "../model/format.ts";
 import { parseLink, type Link } from "../model/links.ts";
 import { goTo, useExcerpt } from "../state/excerpt.ts";
@@ -16,10 +17,10 @@ export function Jump({ href, bare, children }: { href: string; bare?: boolean; c
   const where = link?.project ?? at?.project;
   const other = useStore((s) => (where && where !== s.projectId ? (s.projects?.find((p) => p.id === where)?.name ?? null) : null));
   const long = useStore((s) => (!where || where === s.projectId ? s.project?.duration : s.projects?.find((p) => p.id === where)?.duration) ?? Infinity);
-  const who = useStore((s) => (link ? names(link, (id) => s.project?.tracks.find((t) => t.id === id)?.name ?? (id.startsWith("trk_") ? "" : id)) : ""));
+  const who = useStore((s) => (link ? names(link, (id) => s.project?.tracks.find((x) => x.id === id)?.name ?? (id.startsWith("trk_") ? "" : id)) : ""));
   if (!link || (bare && (link.start as number) >= long)) return <>{children}</>;
-  const time = link.start === undefined ? "" : link.end === undefined ? `da ${clock(link.start)}` : `${clock(link.start)}–${clock(link.end)}`;
-  const tip = [on ? "Ferma" : time ? `Ascolta ${time}` : link.track ? "Mostra la traccia" : "Apri il progetto", !on && who, !on && other && `in «${other}»`].filter(Boolean).join(" · ");
+  const time = link.start === undefined ? "" : link.end === undefined ? t("from {time}", { time: clock(link.start) }) : `${clock(link.start)}–${clock(link.end)}`;
+  const tip = [on ? t("Stop") : time ? t("Listen {time}", { time }) : link.track ? t("Show the track") : t("Open the project"), !on && who, !on && other && t("in “{name}”", { name: other })].filter(Boolean).join(" · ");
   return (
     <button type="button" className={cx("jump", on && "on")} data-tip={tip} aria-pressed={link.end !== undefined ? on : undefined} onClick={() => void goTo(link, key, at?.project)}>
       {!bare && time && (on ? <Pause size={10} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />)}<span className="cut">{children}</span>
@@ -28,5 +29,5 @@ export function Jump({ href, bare, children }: { href: string; bare?: boolean; c
 }
 function names(l: Link, name: (id: string) => string): string {
   const list = (l.solo ?? l.without ?? []).map(name).filter(Boolean);
-  return list.length ? `${l.solo ? "solo" : "senza"} ${list.join(", ")}` : "";
+  return list.length ? t(l.solo ? "only {names}" : "without {names}", { names: list.join(", ") }) : "";
 }

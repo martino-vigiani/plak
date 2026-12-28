@@ -68,9 +68,9 @@ export interface Job {
 }
 
 export interface InstrumentInfo {
-  id: string; name: string; family: string; tags: string[];
+  id: string; name: string; family: string; familyName?: string; englishName?: string; tags: string[];
   low: number; high: number; polyphonic: boolean; quality: 1 | 2 | 3;
-  params: Record<string, { min?: number; max?: number; default: number | string; options?: string[]; label?: string }>;
+  params: Record<string, { min?: number; max?: number; default: number | string; options?: string[]; optionLabels?: Record<string, string>; label?: string }>;
 }
 
 /** Il player suona questo asset. */

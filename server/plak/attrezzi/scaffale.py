@@ -16,6 +16,7 @@ from typing import Any
 from plak.core import files, paths
 from plak.core.errors import NotFound, PlakError
 from plak.core.files import read_json, write_atomic, write_json
+from plak.core.lang import t
 
 SERIE = Path(__file__).resolve().parent / "serie"
 NOME = re.compile(r"[a-z0-9_-]{2,40}", re.A)               # quelli che si leggono: anche con i trattini di prima
@@ -33,7 +34,7 @@ def cartella() -> Path:
 
 def _nome(nome: Any) -> str:
     if not isinstance(nome, str) or not NOME.fullmatch(nome):
-        raise PlakError("Il nome di un attrezzo è fatto di lettere minuscole, cifre, - e _ (da 2 a 40)")
+        raise PlakError(t("A tool name uses lowercase letters, digits, - and _ (2 to 40)"))
     return nome
 
 
@@ -45,68 +46,108 @@ def _di_serie(nome: str) -> Path | None:
 # --- capire il codice senza eseguirlo ---------------------------------------------------------
 
 def analizza(codice: str, *, serve_prova: bool = True) -> dict[str, Any]:
-    """Descrizione e parametri di un attrezzo, o un errore che dice cosa sistemare."""
+    """Descrizione e parametri di un attrezzo, o un errore che dice cosa sistemare.
+
+    Un attrezzo ha `PARAMETERS`, `run(o, …)` e `test(o)`; quelli di prima hanno `PARAMETRI`, `esegui` e `prova`, e valgono uguale."""
     if not isinstance(codice, str) or not codice.strip():
-        raise PlakError("Manca il codice dell'attrezzo")
+        raise PlakError(t("The tool code is missing"))
     if len(codice) > LUNGO:
-        raise PlakError(f"Il codice è troppo lungo: al massimo {LUNGO} caratteri")
+        raise PlakError(t("The code is too long: at most {n} characters", n=LUNGO))
     try:
         albero = ast.parse(codice)
     except SyntaxError as exc:
-        raise PlakError(f"Il codice non si legge, riga {exc.lineno} «{(exc.text or '').strip()[:120]}»: {exc.msg}") from None
+        raise PlakError(t("The code can’t be read, line {line} “{code}”: {error}", line=exc.lineno, code=(exc.text or "").strip()[:120], error=exc.msg)) from None
     except (ValueError, RecursionError, MemoryError):
-        raise PlakError("Il codice non si legge") from None
+        raise PlakError(t("The code can’t be read")) from None
     descrizione = (ast.get_docstring(albero) or "").strip().split("\n\n")[0].replace("\n", " ")
     if not descrizione:
-        raise PlakError('Manca la descrizione: la prima riga del file deve essere """Una riga che dice cosa fa."""')
+        raise PlakError(t('The description is missing: the first line of the file must be """One line that says what it does."""'))
     funzioni = {n.name: n for n in albero.body if isinstance(n, ast.FunctionDef)}
-    if "esegui" not in funzioni or (serve_prova and "prova" not in funzioni):
-        raise PlakError(f"Manca «def {'prova(o)' if 'esegui' in funzioni else 'esegui(o, ...)'}»")
-    parametri = _parametri(albero)
-    a = funzioni["esegui"].args
+    corre, prova = _quale(funzioni, "esegui", "run"), _quale(funzioni, "prova", "test")
+    if corre not in funzioni or (serve_prova and prova not in funzioni):
+        sua = "prova" if corre == "esegui" else prova             # a chi scrive coi nomi di prima si dice il nome di prima
+        manca = f"{sua}(o)" if corre in funzioni else "esegui(o, ...)" if "prova" in funzioni else "run(o, ...)"
+        raise PlakError(t("“def {signature}” is missing", signature=manca))
+    tabella, parametri = _parametri(albero)
+    tabella = tabella or ("PARAMETRI" if corre == "esegui" else "PARAMETERS")
+    a = funzioni[corre].args
     nomi = [x.arg for x in (*a.posonlyargs, *a.args)][1:] + [x.arg for x in a.kwonlyargs]
     if not a.args and not a.posonlyargs or (not a.kwarg and set(nomi) != set(parametri)) or set(nomi) - set(parametri):
-        raise PlakError(f"«esegui» deve prendere `o` e poi gli stessi nomi di PARAMETRI: ora prende {', '.join(nomi) or 'niente'}, PARAMETRI ha {', '.join(parametri) or 'niente'}")
-    return {"descrizione": descrizione[:300], "parametri": parametri}
+        niente = t("nothing##params")
+        raise PlakError(t("“{function}” must take `o` and then the same names as {table}: it takes {takes}, {table} has {names}",
+                          function=corre, table=tabella, takes=", ".join(nomi) or niente, names=", ".join(parametri) or niente))
+    alias = _alias(albero, parametri)
+    return {"descrizione": descrizione[:300], "parametri": parametri, **({"alias": alias} if alias else {})}
+
+
+def _quale(funzioni: dict[str, Any], vecchio: str, nuovo: str) -> str:
+    """Il nome italiano di prima, se c'è, è quello dell'attrezzo: in quelli di prima `run` e `test` possono essere funzioni d'aiuto."""
+    return vecchio if vecchio in funzioni else nuovo
+
+
+def ha_prova(codice: str) -> bool:
+    return any(isinstance(n, ast.FunctionDef) and n.name in ("prova", "test") for n in ast.parse(codice).body)
 
 
 def da_vuoto(codice: str) -> bool:
     """La prova si costruisce le sue tracce: allora parte da un brano vuoto, così sa cosa aspettarsi."""
-    prova = next((n for n in ast.parse(codice).body if isinstance(n, ast.FunctionDef) and n.name == "prova"), None)
-    return prova is not None and any(isinstance(n, ast.Attribute) and n.attr in ("nuova_traccia", "nuovo_audio") for n in ast.walk(prova))
+    funzioni = {n.name: n for n in ast.parse(codice).body if isinstance(n, ast.FunctionDef)}
+    prova = funzioni.get(_quale(funzioni, "prova", "test"))
+    crea = ("new_track", "new_audio", "nuova_traccia", "nuovo_audio")
+    return prova is not None and any(isinstance(n, ast.Attribute) and n.attr in crea for n in ast.walk(prova))
 
 
-def _parametri(albero: ast.Module) -> dict[str, dict[str, Any]]:
+def _costante(albero: ast.Module, nome: str) -> ast.expr | None:
     for n in albero.body:
         bersagli = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
-        if any(isinstance(t, ast.Name) and t.id == "PARAMETRI" for t in bersagli) and n.value is not None:
+        if any(isinstance(x, ast.Name) and x.id == nome for x in bersagli) and n.value is not None:
+            return n.value
+    return None
+
+
+def _parametri(albero: ast.Module) -> tuple[str, dict[str, dict[str, Any]]]:
+    for tabella in ("PARAMETRI", "PARAMETERS"):
+        if (valore_di := _costante(albero, tabella)) is not None:
             break
     else:
-        return {}
+        return "", {}
     try:
-        grezzi = ast.literal_eval(n.value)
+        grezzi = ast.literal_eval(valore_di)
         out = {}
         for nome, (valore, spiega) in grezzi.items():
             if not (isinstance(nome, str) and nome.isidentifier() and isinstance(spiega, str) and _semplice(valore)):
                 raise ValueError
-            out[nome] = {"valore": valore, "spiega": spiega[:200]}
-        return out
+            out[nome] = {"valore": valore, "spiega": spiega[:200]}  # it
+        return tabella, out
     except Exception:
-        raise PlakError('PARAMETRI deve essere scritto per esteso: {"nome": (valore iniziale, "spiegazione")}, con numeri, testi, vero o falso, liste') from None
+        esempio = "{" + t('"name": (default, "explanation")') + "}"
+        raise PlakError(t("{table} must be written out in full: {example}, with numbers, text, true or false, lists", table=tabella, example=esempio)) from None
+
+
+def _alias(albero: ast.Module, parametri: dict[str, Any]) -> dict[str, str]:
+    """`ALIASES = {"nome di prima": "name"}`: nomi di parametri che valgono ancora. Se è scritto male non conta."""
+    try:
+        grezzi = ast.literal_eval(_costante(albero, "ALIASES"))
+        return {k: v for k, v in grezzi.items() if isinstance(k, str) and v in parametri and k not in parametri}
+    except Exception:
+        return {}
 
 
 def _semplice(v: Any) -> bool:
     return v is None or isinstance(v, (bool, int, float, str)) or (isinstance(v, list) and all(_semplice(x) for x in v))
 
 
-def valori(parametri: dict[str, dict[str, Any]], dati: Any) -> dict[str, Any]:
-    """I valori con cui eseguire: quelli dati, portati al tipo del valore iniziale, e per il resto quelli iniziali."""
+def valori(parametri: dict[str, dict[str, Any]], dati: Any, alias: dict[str, str] | None = None) -> dict[str, Any]:
+    """I valori con cui eseguire: quelli dati, portati al tipo del valore iniziale, e per il resto quelli iniziali.
+    `alias`: nomi di prima che valgono ancora."""
     dati = dati or {}
     if not isinstance(dati, dict):
-        raise PlakError("«parametri» deve essere un oggetto {nome: valore}")
+        raise PlakError(t("“params” must be an object {shape}", shape="{" + t("name: value") + "}"))
+    dati = {(alias or {}).get(k, k): v for k, v in dati.items()}
     if strani := set(dati) - set(parametri):
-        raise PlakError(f"Parametri sconosciuti: {', '.join(map(str, sorted(strani, key=str)))[:200]}. Ci sono: {', '.join(parametri) or 'nessuno'}")
-    return {nome: _come(p["valore"], dati[nome], nome) if nome in dati else p["valore"] for nome, p in parametri.items()}
+        raise PlakError(t("Unknown params: {unknown}. Available: {names}", unknown=", ".join(map(str, sorted(strani, key=str)))[:200],
+                          names=", ".join(parametri) or t("none##params")))
+    return {nome: _come(p["valore"], dati[nome], nome) if nome in dati else p["valore"] for nome, p in parametri.items()}  # it
 
 
 def _come(iniziale: Any, v: Any, nome: str) -> Any:
@@ -116,7 +157,7 @@ def _come(iniziale: Any, v: Any, nome: str) -> Any:
         if iniziale is None or v is None or type(v) is type(iniziale):
             return v
         if isinstance(iniziale, bool):
-            return {"true": True, "vero": True, "sì": True, "si": True, "1": True, "false": False, "falso": False, "no": False, "0": False}[str(v).lower()]
+            return {"true": True, "yes": True, "vero": True, "sì": True, "si": True, "1": True, "false": False, "falso": False, "no": False, "0": False}[str(v).lower()]  # it
         if isinstance(iniziale, int) and not isinstance(v, (bool, list)):
             n = float(str(v).replace(",", "."))
             return int(n) if n == int(n) else n
@@ -128,7 +169,7 @@ def _come(iniziale: Any, v: Any, nome: str) -> Any:
             return [v]
         raise ValueError
     except (ValueError, KeyError, OverflowError):
-        raise PlakError(f"«{nome}» non va bene: serve un valore come {iniziale!r}") from None
+        raise PlakError(t("“{name}” isn’t valid: it needs a value like {value}", name=nome, value=repr(iniziale))) from None
 
 
 # --- leggere ------------------------------------------------------------------------------------
@@ -161,12 +202,15 @@ def leggi(nome: str) -> dict[str, Any]:
     """{nome, serie, descrizione, parametri, prova, prima, aggiornato, codice}. `prova` è None se questa versione non è stata provata."""
     if file := _di_serie(_nome(nome)):
         codice = file.read_text()
-        return {"nome": nome, "serie": True, **analizza(codice, serve_prova=False), "prova": None, "prima": False, "aggiornato": 0, "codice": codice}
+        a = analizza(codice, serve_prova=False)
+        # la riga che si legge in Attrezzi è nella lingua di chi usa Plak; a Claude va quella inglese
+        return {"nome": nome, "serie": True, **a, "descrizione": t(a["descrizione"]), "description_en": a["descrizione"], "prova": None,
+                "prima": False, "aggiornato": 0, "codice": codice}
     casa = cartella() / nome
     try:
         codice = (casa / "attrezzo.py").read_text()
     except (OSError, UnicodeDecodeError):
-        raise NotFound(f"L'attrezzo «{nome}» non c'è") from None
+        raise NotFound(t("There is no tool “{name}”", name=nome)) from None
     scheda = read_json(casa / "scheda.json", {})
     prova = scheda.get("prova") if isinstance(scheda, dict) else None
     if not isinstance(prova, dict) or prova.get("impronta") != _impronta(codice):
@@ -179,16 +223,16 @@ def leggi(nome: str) -> dict[str, Any]:
 def salva(nome: str, codice: str) -> dict[str, Any]:
     """Crea o cambia un personale. La versione che c'era resta da parte se funzionava."""
     if _di_serie(_nome(nome)):
-        raise PlakError(f"«{nome}» è un attrezzo di serie e non si cambia: la copia modificata va salvata con un altro nome")
+        raise PlakError(t("“{name}” is a built-in tool and can’t be changed: save your edited copy under another name", name=nome))
     if not NUOVO.fullmatch(nome) and not (cartella() / nome).exists():
-        raise PlakError("Il nome di un attrezzo nuovo è in inglese, minuscolo, con _ fra le parole: «level_vocals» (da 2 a 40 caratteri)")
+        raise PlakError(t("A new tool’s name is in English, lowercase, with _ between words: “level_vocals” (2 to 40 characters)"))
     if nome in ("search_web", "read_web_page"):
-        raise PlakError(f"«{nome}» è già il nome di uno strumento di rete: serve un altro nome")
+        raise PlakError(t("“{name}” is already the name of a web tool: choose another one", name=nome))
     analizza(codice)
     with _uno:
         casa = cartella() / nome
         if not casa.exists() and sum(NOME.fullmatch(c.name) is not None for c in cartella().iterdir()) >= QUANTI:
-            raise PlakError(f"Ci sono già {QUANTI} attrezzi: prima ne va tolto qualcuno")
+            raise PlakError(t("There are already {n} tools: remove some first", n=QUANTI))
         vecchio = None
         if casa.exists():
             try:
@@ -208,7 +252,7 @@ def indietro(nome: str) -> dict[str, Any]:
     with _uno:
         ora = leggi(nome)
         if ora["serie"] or not ora["prima"]:
-            raise PlakError(f"Di «{nome}» non c'è una versione precedente")
+            raise PlakError(t("There is no earlier version of “{name}”", name=nome))
         casa = cartella() / nome
         prima = (casa / "prima.py").read_text()
         write_atomic(casa / "prima.py", ora["codice"].encode())
@@ -222,7 +266,7 @@ def segna(nome: str, codice: str, ok: bool, messaggio: str) -> None:
     with _uno:
         if (ora := leggi(nome))["serie"] or ora["codice"] != codice:
             return
-        _scheda(nome, {"ok": ok, "messaggio": messaggio[:4000], "quando": time.time(), "impronta": _impronta(codice)})
+        _scheda(nome, {"ok": ok, "messaggio": messaggio[:4000], "quando": time.time(), "impronta": _impronta(codice)})  # it
 
 
 def _scheda(nome: str, prova: dict[str, Any] | None) -> None:
@@ -239,14 +283,14 @@ def _cestino() -> Path:
 def elimina(nome: str) -> None:
     """Va nel cestino: `ripristina` lo riporta, per un mese."""
     if _di_serie(_nome(nome)):
-        raise PlakError(f"«{nome}» è di serie e non si può eliminare")
+        raise PlakError(t("“{name}” is built in and can’t be deleted", name=nome))
     with _uno:
         casa, cestino = cartella() / nome, _cestino()
         if not casa.is_dir():
-            raise NotFound(f"L'attrezzo «{nome}» non c'è")
+            raise NotFound(t("There is no tool “{name}”", name=nome))
         dove = cestino / nome
         if os.path.lexists(dove) and not files.remove(dove, cartella()):
-            raise PlakError("Il cestino degli attrezzi non è accessibile")
+            raise PlakError(t("The tools trash can’t be accessed"))
         os.utime(casa, follow_symlinks=False)      # da adesso contano i giorni
         casa.rename(dove)
 
@@ -255,6 +299,6 @@ def ripristina(nome: str) -> dict[str, Any]:
     with _uno:
         da, casa = _cestino() / _nome(nome), cartella() / nome
         if not da.is_dir() or casa.exists():
-            raise NotFound(f"L'attrezzo «{nome}» non è nel cestino")
+            raise NotFound(t("The tool “{name}” isn’t in the trash", name=nome))
         da.rename(casa)
         return leggi(nome)

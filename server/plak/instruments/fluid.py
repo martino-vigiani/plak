@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+from plak.core.lang import t
 from plak.core.models import Note
 from plak.core.paths import instruments_dir
 
@@ -29,7 +30,7 @@ def _apri():
         return _stato
     nome = next((p for p in ("/opt/homebrew/lib/libfluidsynth.3.dylib", "/usr/local/lib/libfluidsynth.3.dylib") if Path(p).exists()), None)
     if nome is None:
-        raise RuntimeError("FluidSynth non è installato (brew install fluid-synth)")
+        raise RuntimeError(t("FluidSynth isn’t installed (brew install fluid-synth)"))
     L = C.CDLL(nome)
     P, I, D, S = C.c_void_p, C.c_int, C.c_double, C.c_char_p
     for f, arg, res in [("new_fluid_settings", [], P), ("fluid_settings_setnum", [P, S, D], I), ("fluid_settings_setint", [P, S, I], I),
@@ -54,7 +55,7 @@ def _apri():
     syn = L.new_fluid_synth(s)
     font = L.fluid_synth_sfload(syn, str(percorso()).encode(), 0)
     if font < 0:
-        raise RuntimeError("Il banco General MIDI non si apre: serve scripts/install-instruments.py")
+        raise RuntimeError(t("The General MIDI bank won’t open: run scripts/install-instruments.py"))
     _stato.update(L=L, impostazioni=s, tiene=syn, font=font, banco=L.fluid_synth_get_sfont_by_id(syn, font), usati=[])
     return _stato
 
@@ -66,7 +67,7 @@ def _nuovo(z: dict, banco: int, programma: int, canale: int):
     if (banco, programma) not in z["usati"]:
         posto = z["giro"] = (z.get("giro", -1) + 1) % 16
         if L.fluid_synth_program_select(z["tiene"], posto, z["font"], banco, programma):
-            raise RuntimeError(f"Il banco non ha il programma {banco}:{programma}")
+            raise RuntimeError(t("The bank has no program {bank}:{program}", bank=banco, program=programma))
         z["usati"][posto:posto + 1] = [(banco, programma)]
     syn = L.new_fluid_synth(z["impostazioni"])
     font = L.fluid_synth_add_sfont(syn, z["banco"])
@@ -74,7 +75,7 @@ def _nuovo(z: dict, banco: int, programma: int, canale: int):
     if L.fluid_synth_program_select(syn, canale, font, banco, programma):
         L.fluid_synth_remove_sfont(syn, z["banco"])
         L.delete_fluid_synth(syn)
-        raise RuntimeError(f"Il banco non ha il programma {banco}:{programma}")
+        raise RuntimeError(t("The bank has no program {bank}:{program}", bank=banco, program=programma))
     return syn
 
 

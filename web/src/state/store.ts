@@ -8,7 +8,7 @@ export interface Toast { id: number; text: string; tone?: "error"; action?: { la
 export interface ChatStep { id: string; name: string; label: string; state: "run" | "done" | "error"; /** L'id del progetto che è nato qui. */ made?: string }
 export type ChatPart = { kind: "text"; text: string; tags?: Tag[] } | { kind: "image"; url: string } | { kind: "step"; step: ChatStep };
 /** Ciò che si è indicato con «@» in un messaggio. Di una parte del brano l'id sono i secondi: «12.5-30». */
-export interface Tag { kind: "traccia" | "punto" | "progetto" | "salvato" | "attrezzo"; id: string; name: string }
+export interface Tag { kind: "traccia" | "punto" | "progetto" | "salvato" | "attrezzo"; id: string; name: string } // it
 export interface ChatMessage { id: string; role: "user" | "claude"; parts: ChatPart[]; error?: string; cancelled?: boolean; /** Quanto ci ha messo, in secondi. */ took?: number; /** Il progetto di cui parla: tra le varianti dello stesso brano la conversazione è una. */ where?: string }
 /** Scritto mentre Claude lavora: aspetta che lo legga, e fino ad allora si può cambiare. */
 export interface Waiting { id: string; text: string; tags: Tag[]; images: string[] }
@@ -67,7 +67,7 @@ export interface State {
   /** Cresce quando le quote di Claude sono cambiate. */
   quotaAt: number;
 
-  dialog: "commands" | "shortcuts" | "attrezzi" | "export" | "sheet" | "look" | null;
+  dialog: "commands" | "shortcuts" | "attrezzi" | "export" | "sheet" | "look" | null; // it
   /** la traccia di cui si vede lo spartito, o il lavoro che ne sta ricavando le note */
   sheet: string | null;
   theme: Theme;

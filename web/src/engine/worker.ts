@@ -26,7 +26,7 @@ const stream = new PcmStream(
 
 const ready: Promise<{ bytes: ArrayBuffer; x: Wasm }> = (async () => {
   const r = await fetch(`/engine/plak-engine.wasm?v=${ENGINE_BUILD}`);
-  if (!r.ok) throw new Error("Il motore audio non si carica");
+  if (!r.ok) throw new Error("The audio engine didn’t load");
   const bytes = await r.arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, {});
   return { bytes, x: instance.exports as unknown as Wasm };
@@ -124,5 +124,5 @@ ready.then(
     for (const m of backlog) run(m, w);
     backlog = [];
   },
-  () => post.postMessage({ t: "error", message: "Il motore audio non si carica.", fatal: true }),
+  () => post.postMessage({ t: "error", message: "The audio engine didn’t load.", fatal: true }),
 );

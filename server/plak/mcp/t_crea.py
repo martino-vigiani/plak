@@ -5,29 +5,36 @@ from typing import Any, Literal
 
 import anyio.to_thread
 
+from plak.core.lang import t
+
 from . import balance, fmt, instruments, tracks
 from .timeline import fold
 from .app import tool
 from .stdio import Context, ToolError
 from .studio import check, pending, studio
 
+# Gli stili di `accompany` come li dice Claude (in inglese) e come li chiama il lavoro; quelli uguali passano così.
+STYLES = {"sustained": "sostenuto", "chorale": "corale", "strings": "archi", "strum": "pennate", "bass": "basso",  # it
+          "counterpoint": "contrappunto", "drums": "batteria"}  # it
+
 
 @tool("find_instruments", read=True)
-def strumenti(cerca: str = "", famiglia: str = "") -> str:
-    """Cerca uno strumento nel catalogo: «organo», «basso elettrico», «808». Senza argomenti elenca le famiglie. L'id serve a `write_part`, `add_accompaniment` e `convert_track`, che accettano anche una descrizione."""
+def strumenti(query: str = "", family: str = "") -> str:
+    """Search the instrument catalog: “organ”, “electric bass”, “808”. With no arguments it lists the families. The id is for `write_part`, `add_accompaniment` and `convert_track`, which also accept a description."""
     items = instruments.catalog()
-    if famiglia:
-        items = [i for i in items if fold(famiglia) in fold(i.get("family", ""))]
-    if not cerca and not famiglia:
+    if family:
+        items = [i for i in items if instruments.in_family(i, family)]
+    if not query and not family:
         counts: dict[str, int] = {}
         for item in items:
-            counts[item.get("family", "?")] = counts.get(item.get("family", "?"), 0) + 1
-        return ("Famiglie: " + ", ".join(f"{fmt.clean(k, 30)} ({v})" for k, v in counts.items())
-                + ". Cerca con `cerca` o `famiglia`.")
-    found = instruments.search(items, cerca) if cerca else items
+            name = instruments.family_name(item)
+            counts[name] = counts.get(name, 0) + 1
+        return ("Families: " + ", ".join(f"{fmt.clean(k, 30)} ({v})" for k, v in counts.items())
+                + ". Search with `query` or `family`.")
+    found = instruments.search(items, query) if query else items
     if not found:
-        return f"Niente per {fmt.quote(cerca)}. Prova con la famiglia (senza argomenti le elenca)."
-    more = f"\n… e altri {len(found) - 24}" if len(found) > 24 else ""
+        return f"Nothing for {fmt.quote(query)}. Try the family (no arguments lists them)."
+    more = f"\n… and {len(found) - 24} more" if len(found) > 24 else ""
     return instruments.lines(found[:24]) + more
 
 
@@ -44,62 +51,63 @@ def _new_track(pid: str, result: dict[str, Any]) -> str:
     tracks_ = studio.project(pid)["tracks"]
     made = next((t for t in tracks_ if t["id"] == result.get("trackId")), tracks_[-1] if tracks_ else None)
     if not made:
-        return "Fatto."
+        return "Done."
     notes = sum(len(c.get("notes") or []) for c in made["clips"])
-    what = f"{made.get('instrument')}, {notes} note" if made["kind"] == "midi" else "audio"
-    style = f", stile {fmt.clean(result['style'], 30)}" if result.get("style") else ""
-    return (f"Fatto: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}), volume {fmt.db(made.get('gainDb') or 0)}.\n"
-            "Prossimo passo: `listen_back`, poi regola con `mix_tracks`.")
+    what = f"{made.get('instrument')}, {notes} notes" if made["kind"] == "midi" else "audio"
+    said = result.get("style")
+    style = f", style {fmt.clean(next((k for k, v in STYLES.items() if v == said), said), 30)}" if said else ""
+    return (f"Done: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}), volume {fmt.db(made.get('gainDb') or 0)}.\n"
+            "Next: `listen_back`, then adjust with `mix_tracks`.")
 
 
-def _span(project: dict[str, Any], da: str, a: str) -> dict[str, float]:
-    start, end = studio.grid(project).span(da, a, studio.ui().get("playhead"))
-    return {k: v for k, v in (("start", start), ("end", end)) if v is not None}
+def _span(project: dict[str, Any], start: str, end: str) -> dict[str, float]:
+    first, last = studio.grid(project).span(start, end, studio.ui().get("playhead"))
+    return {k: v for k, v in (("start", first), ("end", last)) if v is not None}
 
 
 @tool("add_accompaniment")
-async def accompagna(ctx: Context, strumento: str, stile: str = "", da: str = "", a: str = "",
-                     densita: float = 0.5, ottava: int = 0, progetto: str = "") -> str:
-    """Aggiunge uno strumento che accompagna il brano da solo, seguendone accordi, tonalità e tempo: organo sotto la voce, archi nel ritornello, basso, arpeggi, batteria. Per note decise da te: `write_part`.
+async def accompagna(ctx: Context, instrument: str, style: str = "", start: str = "", end: str = "",
+                     density: float = 0.5, octave: int = 0, project: str = "") -> str:
+    """Adds an instrument that accompanies the song on its own, following its chords, key and tempo: organ under the vocals, strings in the chorus, bass, arpeggios, drums. For notes you choose: `write_part`.
 
-    strumento: id o descrizione. stile: «pad», «arpeggio», «ballad», «ritmico»…, secondo lo strumento; vuoto = automatico. da/a: solo un tratto. densita 0-1. ottava -2..2."""
+    instrument: id or description. style: “pad”, “arpeggio”, “ballad”, “strum”…, depending on the instrument; empty = automatic. start/end: only a stretch. density 0-1. octave -2..2."""
     def prepare() -> tuple[dict[str, Any], str]:
-        project = studio.project(progetto)
-        params: dict[str, Any] = {"instrument": instruments.resolve(strumento)["id"], **_span(project, da, a)}
-        if stile:
-            params["style"] = stile
-        if densita != 0.5:
-            params["density"] = densita
-        if ottava:
-            params["octave"] = ottava
-        return params, project["id"]
+        found = studio.project(project)
+        params: dict[str, Any] = {"instrument": instruments.resolve(instrument)["id"], **_span(found, start, end)}
+        if style:
+            params["style"] = STYLES.get(style.strip().lower(), style)
+        if density != 0.5:
+            params["density"] = density
+        if octave:
+            params["octave"] = octave
+        return params, found["id"]
 
     params, pid = await anyio.to_thread.run_sync(prepare)
     return await _job(ctx, "accompany", params, pid)
 
 
 @tool("convert_track")
-async def converti(ctx: Context, traccia: str, strumento: str = "", tieni_originale: bool = False,
-                   ottava: int = 0, semplifica: float = 0.0, da: str = "", a: str = "", progetto: str = "") -> str:
-    """Fa suonare una traccia da un altro strumento (chitarra → organo). Se è audio ne trascrive le note in una traccia nuova e zittisce l'originale; senza `strumento` ricava solo le note. Se è già a note il cambio è immediato.
+async def converti(ctx: Context, track: str, instrument: str = "", keep_original: bool = False,
+                   octave: int = 0, simplify: float = 0.0, start: str = "", end: str = "", project: str = "") -> str:
+    """Has a track played by another instrument (guitar → organ). If it is audio, transcribes its notes into a new track and mutes the original; without `instrument` it only extracts the notes. If it already has notes the change is immediate.
 
-    semplifica 0-1: toglie note spurie e abbellimenti. ottava -2..2. da/a valgono solo senza strumento."""
+    simplify 0-1: removes spurious notes and ornaments. octave -2..2. start/end apply only without `instrument`."""
     def prepare() -> tuple[str, dict[str, Any], str]:
-        project = studio.project(progetto)
-        track = tracks.find(project, traccia, studio.selected())
-        if track["kind"] == "midi":     # le note ci sono già: si cambia chi le suona
-            if not strumento:
-                raise ToolError(f"{fmt.quote(track['name'], 40)} ha già le sue note: leggile con `read_notes`.")
-            return "", {"said": _swap(project, track, instruments.resolve(strumento), ottava, tieni_originale)}, project["id"]
-        if not strumento:
-            return "transcribe", {"trackId": track["id"], **_span(project, da, a)}, project["id"]
-        params: dict[str, Any] = {"trackId": track["id"], "instrument": instruments.resolve(strumento)["id"],
-                                  "muteOriginal": not tieni_originale}
-        if ottava:
-            params["octave"] = ottava
-        if semplifica:
-            params["simplify"] = semplifica
-        return "convert", params, project["id"]
+        found = studio.project(project)
+        source = tracks.find(found, track, studio.selected())
+        if source["kind"] == "midi":     # le note ci sono già: si cambia chi le suona
+            if not instrument:
+                raise ToolError(f"{fmt.quote(source['name'], 40)} already has its notes: read them with `read_notes`.")
+            return "", {"said": _swap(found, source, instruments.resolve(instrument), octave, keep_original)}, found["id"]
+        if not instrument:
+            return "transcribe", {"trackId": source["id"], **_span(found, start, end)}, found["id"]
+        params: dict[str, Any] = {"trackId": source["id"], "instrument": instruments.resolve(instrument)["id"],
+                                  "muteOriginal": not keep_original}
+        if octave:
+            params["octave"] = octave
+        if simplify:
+            params["simplify"] = simplify
+        return "convert", params, found["id"]
 
     kind, params, pid = await anyio.to_thread.run_sync(prepare)
     if not kind:
@@ -110,7 +118,7 @@ async def converti(ctx: Context, traccia: str, strumento: str = "", tieni_origin
 def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], octave: int, keep: bool) -> str:
     """Un altro strumento suona le stesse note, all'ottava in cui gli stanno meglio (o a quella chiesta)."""
     low, high = item.get("low", 0), item.get("high", 127)
-    drums = item.get("family") == "Batterie"
+    drums = item["id"].startswith("drums.") and item["id"] != "drums.percussion"
     pitches = [n["pitch"] + int(c.get("transpose") or 0) for c in track["clips"] for n in c.get("notes") or []]
 
     def outside(shift: int) -> int:
@@ -121,65 +129,65 @@ def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], 
     target, reference = track["id"], track["name"]
     heard = balance.levels(project["id"])
     if keep:
-        before = {t["id"] for t in project["tracks"]}
-        after = studio.apply(project["id"], [{"op": "track.duplicate", "trackId": target}], f"Copia di {track['name']}")
-        track = next(t for t in after["tracks"] if t["id"] not in before)
+        before = {x["id"] for x in project["tracks"]}
+        after = studio.apply(project["id"], [{"op": "track.duplicate", "trackId": target}], t("Copy of {name}", name=track["name"]))
+        track = next(x for x in after["tracks"] if x["id"] not in before)
         target = track["id"]
     ops: list[dict[str, Any]] = [{"op": "track.update", "trackId": target, "patch": {
         "instrument": item["id"], "instrumentParams": {}, **({"name": f"{track['name']} ({item['name']})"} if keep else {})}}]
     if octave:
         ops += [{"op": "clip.update", "trackId": target, "clipId": c["id"],
                  "patch": {"transpose": (c.get("transpose") or 0) + 12 * octave}} for c in track["clips"]]
-    studio.apply(project["id"], ops, f"{track['name']} suonata da {item['name']}")
+    studio.apply(project["id"], ops, t("{track} played by {instrument}", track=track["name"], instrument=item["name"]))
     name = f"{track['name']} ({item['name']})" if keep else track["name"]
     level = "" if drums else balance.match(project["id"], target, name, heard.get(reference))
-    moved = f", {'su' if octave > 0 else 'giù'} di {abs(octave)} ottav{'a' if abs(octave) == 1 else 'e'}" if octave else ""
-    left = f" {outside(octave)} note restano fuori dalla sua estensione e si spostano d'ottava." if outside(octave) else ""
-    return (f"Fatto: {fmt.quote(track['name'], 40)} ora è suonata da {item['name']} ({item['id']}), stesse note{moved}{level}.{left}\n"
-            "Prossimo passo: `listen_back`.")
+    moved = f", {'up' if octave > 0 else 'down'} {abs(octave)} octave{'' if abs(octave) == 1 else 's'}" if octave else ""
+    left = f" {outside(octave)} notes stay outside its range and move by an octave." if outside(octave) else ""
+    return (f"Done: {fmt.quote(track['name'], 40)} is now played by {instruments.english(item)} ({item['id']}), same notes{moved}{level}.{left}\n"
+            "Next: `listen_back`.")
 
 
-MODES = {"nuova": "text", "simile": "similar", "strato": "layer", "rifai": "repaint", "continua": "extend",
-         "stile": "restyle"}
+MODES = {"new": "text", "similar": "similar", "layer": "layer", "redo": "repaint", "continue": "extend",
+         "style": "restyle"}
 
 
 @tool("generate_audio")
-async def genera_neurale(ctx: Context, descrizione: str = "",
-                         modo: Literal["nuova", "simile", "strato", "rifai", "continua", "stile"] = "nuova",
-                         traccia: list[str] | None = None, da: str = "", a: str = "", secondi: float = 0,
-                         quanto_diverso: float = 0.5, versioni: int = 1, parole: str = "", lingua: str = "",
-                         seme: int | None = None, tieni_originale: bool = False, nuovo_progetto: bool = False,
-                         bpm: float = 0, tonalita: str = "", progetto: str = "") -> str:
-    """Audio nuovo da un modello neurale locale, che non si ritocca nota per nota: solo se l'utente lo chiede o per una parte cantata. Per tutto il resto `run_code` con `suoni`, `write_part`, `create_beat`. La prima volta leggi read_guide("neurale").
+async def genera_neurale(ctx: Context, description: str = "",
+                         mode: Literal["new", "similar", "layer", "redo", "continue", "style"] = "new",
+                         track: list[str] | None = None, start: str = "", end: str = "", seconds: float = 0,
+                         variation: float = 0.5, versions: int = 1, lyrics: str = "", language: str = "",
+                         seed: int | None = None, keep_original: bool = False, new_project: bool = False,
+                         bpm: float = 0, key: str = "", project: str = "") -> str:
+    """New audio from a local neural model, which cannot be edited note by note: only if the user asks for it or for a sung part. For everything else `run_code` with `sounds`, `write_part`, `create_beat`. The first time read_guide("neural").
 
-    descrizione: IN INGLESE, strumento voluto per primo, poi genere e atmosfera.
-    modo: nuova · simile (variante) · strato (uno strumento in più) · rifai (rigenera da/a) · continua (allunga) · stile (stesso brano, altro stile).
-    traccia: quelle che il modello ascolta (vuoto = tutte). secondi: max 240. quanto_diverso 0-1. versioni 1-4 (dalla seconda mute). parole: testo da cantare, con lingua «it», «en»…"""
+    description: IN ENGLISH, the wanted instrument first, then genre and mood.
+    mode: new · similar (a variant) · layer (one more instrument) · redo (regenerates start/end) · continue (extends) · style (same song, another style).
+    track: the ones the model listens to (empty = all). seconds: max 240. variation 0-1. versions 1-4 (from the second on, muted). lyrics: text to sing, with language “it”, “en”…"""
     def prepare() -> tuple[dict[str, Any], str | None]:
         studio.demone.ensure()
-        params: dict[str, Any] = {"mode": MODES[modo], "prompt": descrizione}
+        params: dict[str, Any] = {"mode": MODES[mode], "prompt": description}
         pid = None
-        if not (nuovo_progetto and modo == "nuova"):
-            if progetto or studio.current or studio.ui().get("projectId") or studio.summaries():
-                pid = studio.project_id(progetto)
+        if not (new_project and mode == "new"):
+            if project or studio.current or studio.ui().get("projectId") or studio.summaries():
+                pid = studio.project_id(project)
         if pid:
-            project = studio.project(pid)
-            params.update(_span(project, da, a))
-            if traccia:
-                params["trackIds"] = [tracks.find(project, t, studio.selected())["id"] for t in traccia]
-        elif modo != "nuova":
-            raise ToolError("Questo modo lavora su un progetto esistente: indica `progetto`.")
-        if quanto_diverso != 0.5:
-            params["strength"] = quanto_diverso
-        if parole.strip():
-            params.update(lyrics=parole, instrumental=False, language=lingua or "unknown")
-        if tieni_originale:
+            found = studio.project(pid)
+            params.update(_span(found, start, end))
+            if track:
+                params["trackIds"] = [tracks.find(found, x, studio.selected())["id"] for x in track]
+        elif mode != "new":
+            raise ToolError("This mode works on an existing project: give `project`.")
+        if variation != 0.5:
+            params["strength"] = variation
+        if lyrics.strip():
+            params.update(lyrics=lyrics, instrumental=False, language=language or "unknown")
+        if keep_original:
             params["muteOriginal"] = False
-        for key, value in (("duration", secondi), ("bpm", bpm), ("key", tonalita), ("seed", seme)):
-            if value or value == 0 and key == "seed":
-                params[key] = value
-        if versioni != 1:
-            params["variations"] = versioni
+        for name, value in (("duration", seconds), ("bpm", bpm), ("key", key), ("seed", seed)):
+            if value or value == 0 and name == "seed":
+                params[name] = value
+        if versions != 1:
+            params["variations"] = versions
         return params, pid
 
     params, pid = await anyio.to_thread.run_sync(prepare)
@@ -197,8 +205,8 @@ def _generated(result: dict[str, Any], pid: str | None) -> str:
         studio.worked(pid, show=True) if pid == asked else studio.open(pid)
     project = studio.project(pid)
     grid = studio.grid(project)
-    made = [t for t in project["tracks"] if t["id"] in (result.get("trackIds") or [])]
-    names = ", ".join(f"{fmt.quote(t['name'], 50)} {t['id']}{' (muta)' if t.get('mute') else ''}" for t in made)
-    span = f" (battute {grid.label(result['start'])}→{grid.label(result['end'])})" if "end" in result else ""
+    made = [x for x in project["tracks"] if x["id"] in (result.get("trackIds") or [])]
+    names = ", ".join(f"{fmt.quote(x['name'], 50)} {x['id']}{' (muted)' if x.get('mute') else ''}" for x in made)
+    span = f" (bars {grid.label(result['start'])}→{grid.label(result['end'])})" if "end" in result else ""
     seeds = ", ".join(str(s) for s in result.get("seeds") or [])
-    return f"Generato{span}: {names or 'traccia nuova'}. Semi: {seeds}.\nProssimo passo: `listen_back`, poi `mix_tracks`."
+    return f"Generated{span}: {names or 'new track'}. Seeds: {seeds}.\nNext: `listen_back`, then `mix_tracks`."

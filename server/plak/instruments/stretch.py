@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from plak.core.lang import t
 import scipy.fft as sf
 from scipy.ndimage import maximum_filter1d, median_filter
 
@@ -39,7 +40,7 @@ def _r3(x: np.ndarray, ratio: float, scala: float, opzioni: int, mappa: list[tup
     L = _lib()
     if L is None:
         if mappa:
-            raise RuntimeError("Per raddrizzare il tempo serve Rubber Band (brew install rubberband)")
+            raise RuntimeError(t("Fixing the tempo needs Rubber Band (brew install rubberband)"))
         return _binario(x, ratio, scala, opzioni)
     n, canali = x.shape
     piano = np.ascontiguousarray(x.T, dtype=np.float32)
@@ -47,7 +48,7 @@ def _r3(x: np.ndarray, ratio: float, scala: float, opzioni: int, mappa: list[tup
     fuori = np.zeros((canali, atteso + SR), np.float32)
     s = L.rubberband_new(SR, canali, FINE | INSIEME | PRECISO | SENZA_THREAD | opzioni, ratio, scala)
     if not s:
-        raise RuntimeError("Rubber Band non è partito")
+        raise RuntimeError(t("Rubber Band didn’t start"))
     punt = C.c_void_p * canali
 
     def fetta(a: np.ndarray, da: int):
@@ -85,7 +86,7 @@ def _r3(x: np.ndarray, ratio: float, scala: float, opzioni: int, mappa: list[tup
 def _binario(x: np.ndarray, ratio: float, scala: float, opzioni: int) -> np.ndarray:
     exe = next((p for p in ("/opt/homebrew/bin/rubberband", "/usr/local/bin/rubberband") if Path(p).exists()), None)
     if exe is None:
-        raise RuntimeError("Rubber Band non è installato (brew install rubberband)")
+        raise RuntimeError(t("Rubber Band isn’t installed (brew install rubberband)"))
     import soundfile
     with tempfile.TemporaryDirectory() as d:
         a, b = f"{d}/a.wav", f"{d}/b.wav"
@@ -190,15 +191,15 @@ def process(audio: np.ndarray, semitones: float = 0.0, ratio: float = 1.0, prese
     if x.ndim == 1:
         x = np.stack([x, x], 1)
     if x.ndim != 2 or x.shape[1] != 2:
-        raise ValueError("L'audio deve essere (frame, 2)")
+        raise ValueError(t("Audio must be (frames, 2)"))
     if not (math.isfinite(ratio) and RATIO_MIN <= ratio <= RATIO_MAX):
-        raise ValueError(f"«ratio» deve stare tra {RATIO_MIN} e {RATIO_MAX}")
+        raise ValueError(t("“ratio” must be between {low} and {high}", low=RATIO_MIN, high=RATIO_MAX))
     if not (math.isfinite(semitones) and abs(semitones) <= 48):
-        raise ValueError("«semitones» deve stare tra -48 e 48")
+        raise ValueError(t("“semitones” must be between -48 and 48"))
     n = int(round(len(x) * ratio))
     if n == 0 or not np.isfinite(x).all():
         if n:
-            raise ValueError("L'audio contiene valori non validi")
+            raise ValueError(t("The audio has invalid values"))
         return np.zeros((0, 2), np.float32)
     if abs(semitones) < 1e-6 and abs(ratio - 1) < 1e-9:
         return x.copy()

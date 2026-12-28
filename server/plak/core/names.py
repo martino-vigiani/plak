@@ -6,9 +6,9 @@ import unicodedata
 
 SECTION_WORDS = {
     "intro": ("intro", "introduction", "introduzione"),
-    "verse": ("verse", "strofa"),
-    "prechorus": ("prechorus", "pre-chorus", "pre chorus", "preritornello", "pre-ritornello"),
-    "chorus": ("chorus", "refrain", "hook", "ritornello"),
+    "verse": ("verse", "strofa"),   # it
+    "prechorus": ("prechorus", "pre-chorus", "pre chorus", "preritornello", "pre-ritornello"),   # it
+    "chorus": ("chorus", "refrain", "hook", "ritornello"),   # it
     "bridge": ("bridge", "ponte"),
     "solo": ("solo", "assolo"),
     "drop": ("drop",),

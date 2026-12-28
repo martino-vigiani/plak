@@ -27,13 +27,13 @@ def roman(token: str, key: str) -> Harmony:
     m = _ROMAN.match(token)
     pcs = scale_pcs(key)
     if not m or not pcs:
-        raise ValueError(f"Grado «{token}» o tonalità «{key}» non validi. Esempio: bVImaj7 in «A minor»")
+        raise ValueError(f"Degree “{token}” or key “{key}” not valid. Example: bVImaj7 in “A minor”")
     root = (pcs[0] + _DEGREE[m[2].lower()] + {"b": -1, "#": 1, "": 0}[m[1]]) % 12
     quality = _MINOR_QUALITY.get(m[3], m[3]) if m[2].islower() else m[3]
     name = (FLATS if uses_flats(key) else SHARPS)[root] + quality
     chord = parse_chord(name)
     if not chord:
-        raise ValueError(f"Qualità «{quality}» sconosciuta nel grado «{token}»")
+        raise ValueError(f"Unknown quality “{quality}” in degree “{token}”")
     return chord
 
 

@@ -67,7 +67,7 @@ _HOUSE_KEYS = ("A minor", "C minor", "F minor", "G minor", "D minor")
 
 GENRES: dict[str, Genre] = {g.id: g for g in (
     Genre(
-        "boombap", "Boom bap", "boom bap|boombap|boom-bap|hip hop|hiphop|golden era|anni 90", (84, 96),
+        "boombap", "Boom bap", "boom bap|boombap|boom-bap|hip hop|hiphop|golden era|anni 90", (84, 96),  # it
         ("C minor", "D minor", "F minor", "G minor", "A minor"),
         minor=("i7_iv7", "i7_bVImaj7_bVII_i7", "iv7_bIIImaj7_bVImaj7_V7", "i9_iv9", "i7_bVII_bVImaj7_V7"),
         major=("Imaj7_vi7_ii7_V7", "IVmaj7_iii7_ii7_Imaj7", "ii7_V7_Imaj7_vi7"),
@@ -200,7 +200,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         intro=("hat", "ride"),
     ),
     Genre(
-        "reggaeton", "Reggaeton", "reggaeton|reggaetón|reggeton|dembow|latin urban|urbano", (88, 98),
+        "reggaeton", "Reggaeton", "reggaeton|reggaetón|reggeton|dembow|latin urban|urbano", (88, 98),  # it
         ("A minor", "D minor", "G minor", "E minor", "B minor"),
         minor=("i_bVI_bIII_bVII", "iv_i_v_i", "i_iv_bVII_bIII", "i_bVII_bVI_V"),
         major=("I_V_vi_IV", "vi_IV_I_V"),
@@ -235,7 +235,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         melody=("x..x..x...x..x..", "..x.x..x..x.x...", "x.x...x.x..x...."), split_kick=False, pad=True, intro=("hat", "shaker", "rim"),
     ),
     Genre(
-        "pop", "Pop", "pop|synth pop|synthpop|canzone|indie pop", (96, 120),
+        "pop", "Pop", "pop|synth pop|synthpop|canzone|indie pop", (96, 120),  # it
         ("C major", "G major", "D major", "F major", "A minor", "E minor"),
         minor=("i_bVI_bIII_bVII", "i_bVII_bVI_bVII", "bVI_bVII_i_i", "i_iv_bVI_bVII"),
         major=("I_V_vi_IV", "vi_IV_I_V", "I_vi_IV_V", "I_iii_IV_iv", "IV_V_iii_vi"),
@@ -271,7 +271,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         fx={"chords": (_fx("eq", lowGain=-3, midGain=-2, midFreq=600),)},
     ),
     Genre(
-        "jazz", "Jazz (swing)", "jazz|swing|bebop|quartetto", (112, 170), ("F major", "Bb major", "C major", "Eb major", "D minor", "G minor"),
+        "jazz", "Jazz (swing)", "jazz|swing|bebop|quartet|quartetto", (112, 170), ("F major", "Bb major", "C major", "Eb major", "D minor", "G minor"),  # it
         minor=("ii7b5_V7_i7_i7", "i7_iv7_ii7b5_V7", "i7_bVImaj7_ii7b5_V7b9"),
         major=("ii7_V7_Imaj7_vi7", "Imaj7_vi7_ii7_V7", "IVmaj7_iv7_iii7_VI7", "iii7_VI7_ii7_V7"),
         instruments={"drums": ("drums.jazz", "drums.brush"), "bass": ("bass.upright",), "chords": ("piano.grand", "piano.upright", "keys.rhodes"),
@@ -288,7 +288,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         intro=("ride", "pedal"), crash=False,
     ),
     Genre(
-        "bossanova", "Bossa nova", "bossa|bossa nova|bossanova|brasile", (122, 144), ("C major", "F major", "A minor", "D minor", "G major"),
+        "bossanova", "Bossa nova", "bossa|bossa nova|bossanova|brazil|brazilian|brasile", (122, 144), ("C major", "F major", "A minor", "D minor", "G major"),  # it
         minor=("i7_iv7_ii7b5_V7", "i9_i9_iv9_iv9", "i7_bVImaj7_ii7b5_V7b9"),
         major=("Imaj7_Imaj7_II7_II7_ii7_V7_Imaj7_Imaj7", "Imaj7_vi7_ii7_V7", "ii7_V7_Imaj7_VI7", "Imaj9_ii9_iii7_VI7b9"),
         instruments={"drums": ("drums.brush", "drums.jazz"), "bass": ("bass.upright.soft", "bass.upright"),
@@ -322,7 +322,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         melody=("x.x...x-........", "........x.x.x-..", "..x-..x-..x.x..."), melody_range=(62, 79), pad=True, intro=("hat",),
     ),
     Genre(
-        "disco", "Disco", "disco|nu disco|disco music|anni 70", (112, 124), ("A minor", "F major", "C major", "G minor", "D minor"),
+        "disco", "Disco", "disco|nu disco|disco music|anni 70", (112, 124), ("A minor", "F major", "C major", "G minor", "D minor"),  # it
         minor=("i7_iv7_bVII_bIII", "iv7_bVII7_bIIImaj7_bVImaj7", "i9_iv9"),
         major=("Imaj7_vi7_ii7_V7", "ii7_V7_iii7_vi7", "IVmaj7_iii7_ii7_V7"),
         instruments={"drums": ("drums.standard", "drums.80s"), "bass": ("bass.electric.finger", "bass.electric.picked"),
@@ -339,7 +339,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         intro=("kick", "hat"),
     ),
     Genre(
-        "synthwave", "Synthwave", "synthwave|retrowave|outrun|anni 80|80s", (86, 112), ("A minor", "F# minor", "E minor", "C minor", "D minor"),
+        "synthwave", "Synthwave", "synthwave|retrowave|outrun|anni 80|80s", (86, 112), ("A minor", "F# minor", "E minor", "C minor", "D minor"),  # it
         minor=("i_bVI_bIII_bVII", "bVI_bVII_i_i", "i_bVII_bVI_bVII", "iv_bVI_i_bVII"),
         major=("I_V_vi_IV", "IV_V_vi_vi"),
         instruments={"drums": ("drums.80s",), "bass": ("bass.analog", "bass.fm"), "chords": ("synth.poly", "strings.synth"),
@@ -356,7 +356,7 @@ GENRES: dict[str, Genre] = {g.id: g for g in (
         fx={"drums": (_fx("reverb", space="plate", mix=0.14, decay=1.2),), "chords": (_fx("chorus", rate=0.6, depth=0.5, mix=0.4),)},
     ),
     Genre(
-        "ambient", "Ambient", "ambient|atmosfera|drone|meditazione|rilassante|cinematico", (60, 78),
+        "ambient", "Ambient", "ambient|atmosphere|drone|meditation|relaxing|cinematic|atmosfera|meditazione|rilassante|cinematico", (60, 78),  # it
         ("D major", "C major", "A minor", "E minor", "F major"),
         minor=("i9_bVImaj7_bIIImaj7_bVIIadd9", "i9_iv9", "bVImaj7_bVII_i9_i9"),
         major=("Imaj9_IVmaj7_vi9_IVmaj9", "Iadd9_iii7_IVmaj7_ii9", "Imaj7_IVmaj7"),

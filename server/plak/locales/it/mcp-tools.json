@@ -1,0 +1,12 @@
+{
+  "Drums": "Batteria",
+  "Copy of {name}": "Copia di {name}",
+  "{track} played by {instrument}": "{track} suonata da {instrument}",
+  "Added track {name}": "Aggiunta la traccia {name}",
+  "Added notes to {name}": "Note aggiunte in {name}",
+  "Rewrote notes in {name}": "Note riscritte in {name}",
+  "{n}. rhyme in -{sound}": "{n}. rima in -{sound}",
+  "Just right": "Giusto",
+  "Earlier": "Prima",
+  "Later": "Dopo"
+}

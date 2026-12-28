@@ -187,7 +187,7 @@ def chroma(c: np.ndarray, clock: Clock, chords: list[dict[str, Any]], key: str |
             d.text((x + 2, 3), ch["name"][:8], fill=MARK, font=_font(12))
             last = x + d.textlength(ch["name"][:8], font=_font(12)) + 6
     if not chords:
-        d.text((left, 3), f"Note nel tempo · tonalità {key or 'ignota'}", fill=TEXT, font=_font(12))
+        d.text((left, 3), f"Notes over time · key {key or 'unknown'}", fill=TEXT, font=_font(12))
     _time_axis(d, clock, top + high, left)
     return _png(image)
 

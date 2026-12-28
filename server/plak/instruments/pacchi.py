@@ -49,7 +49,7 @@ def apri(nome: str) -> Pacco:
             d = instruments_dir() / "packs"
             i = json.loads((d / f"{nome}.json").read_text())
             pcm = np.memmap(d / f"{nome}.i16", np.int16, "r")
-            _aperti[nome] = Pacco(pcm, pcm.ctypes.data, i["campioni"], i["strumenti"])
+            _aperti[nome] = Pacco(pcm, pcm.ctypes.data, i["campioni"], i["strumenti"])  # it
         return _aperti[nome]
 
 

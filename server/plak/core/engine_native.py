@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import lang
 from .models import SAMPLE_RATE, Project
 
 ReadPcm = Callable[[str, int, int], np.ndarray]
@@ -40,7 +41,7 @@ def _stale() -> bool:
 def _build() -> None:
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
     if not Path(cargo).exists():
-        raise EngineError("Il motore audio non è compilato e Rust non è installato")
+        raise EngineError(lang.t("The audio engine is not built and Rust is not installed"))
     (ENGINE_DIR / "target").mkdir(exist_ok=True)
     with open(ENGINE_DIR / "target/.plak-build.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # un altro processo può averlo appena fatto
@@ -49,7 +50,7 @@ def _build() -> None:
         env = {**os.environ, "PATH": f"{Path(cargo).parent}:{os.environ.get('PATH', '')}"}
         r = subprocess.run(["/bin/bash", str(ENGINE_DIR / "build.sh"), "native"], capture_output=True, text=True, env=env)
         if r.returncode != 0:
-            raise EngineError(f"Compilazione del motore audio non riuscita: {r.stderr[-800:]}")
+            raise EngineError(lang.t("Could not build the audio engine: {error}", error=r.stderr[-800:]))
         os.utime(DYLIB)  # cargo non lo tocca se il risultato è identico
 
 
@@ -172,7 +173,7 @@ def render(
         if n == 0:
             raise EngineError(C.string_at(lib.oe_error_ptr(compiled), lib.oe_error_len(compiled)).decode())
         if not lib.oe_apply(engine, lib.oe_compiled_ptr(compiled), n):
-            raise EngineError("Il motore audio non ha accettato il progetto")
+            raise EngineError(lang.t("The audio engine did not accept the project"))
         pre = lib.oe_preroll(engine)
         skip = pre + lib.oe_latency(engine)
         lib.oe_start_exact(engine, first - pre, last)

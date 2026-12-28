@@ -1,10 +1,11 @@
-"""Chi suona a ogni movimento, traccia per traccia: entrate, vuoti e strati."""
+"""Who plays on each beat, track by track: entries, gaps and layers."""
 import numpy as np
 
-PARAMETRI = {"da": ("", "inizio («battuta 9», «ritornello 3»), vuoto = dall'inizio"),
-             "a": ("", "fine, vuoto = alla fine; al massimo 32 battute per volta")}
+PARAMETERS = {"start": ("", "start (“bar 9”, “chorus 3”), empty = from the beginning"),
+              "end": ("", "end, empty = to the end; at most 32 bars at a time")}
+ALIASES = {"da": "start", "a": "end"}  # it
 SR, PASSO, FONDO = 48_000, 4.0, -60.0       # dB per cifra; sotto non si sente niente
-LEGENDA = f"9 = il più forte, ogni cifra in meno {PASSO:g} dB, «·» = tace"
+LEGENDA = f"9 = loudest, each digit down is {PASSO:g} dB less, “·” = silent"
 
 
 def livelli(x, bordi):
@@ -24,17 +25,17 @@ def disegna(righe, per):
     return fatte
 
 
-def esegui(o, da, a):
-    p = o.progetto
-    per, m = p["timeSignature"][0], o.movimenti()
+def run(o, start, end):
+    p = o.project
+    per, m = p["timeSignature"][0], o.beats()
     if len(m) < 2 or p["duration"] <= 0:
-        raise ValueError("Il progetto è vuoto o non se ne conosce il tempo")
-    prima, ultima = int(float(o.battuta(o.secondi(da) if da else 0.0))), int(float(o.battuta(min(p["duration"], o.secondi(a) if a else p["duration"]) - 0.05)))
+        raise ValueError("The project is empty or its tempo is unknown")
+    prima, ultima = int(float(o.bar(o.seconds(start) if start else 0.0))), int(float(o.bar(min(p["duration"], o.seconds(end) if end else p["duration"]) - 0.05)))
     tagliata, ultima = ultima - prima >= 32, min(ultima, prima + 31)
-    inizi = [o.secondi(f"battuta {b}") for b in range(prima, ultima + 2)]
+    inizi = [o.seconds(f"bar {b}") for b in range(prima, ultima + 2)]
     bordi = [x + (y - x) * k / per for x, y in zip(inizi, inizi[1:]) for k in range(per)] + [inizi[-1]]
     righe, entrate, basi = [], {}, []
-    for t in o.tracce():
+    for t in o.tracks():
         db = livelli(o.audio(t["id"], bordi[0], min(p["duration"], bordi[-1])), [b - bordi[0] for b in bordi])
         righe.append((t["name"], db))
         suona = [v > -45 for v in db]
@@ -43,19 +44,19 @@ def esegui(o, da, a):
                 entrate.setdefault(f"{prima + i // per}{f'.{i % per + 1}' if i % per else ''}", []).append(t["name"])
         if t["role"] in ("drums", "bass"):
             basi.append(suona)
-    testo = [f"Un segno per movimento, «|» a ogni battuta, dalla {prima} alla {ultima} ({LEGENDA}):", *disegna(righe, per)]
-    testo.append("Entrano: " + "; ".join(f"battuta {b} {', '.join(n)}" for b, n in entrate.items()) if entrate else "Dopo l'inizio non entra niente di nuovo.")
+    testo = [f"One mark per beat, “|” at each bar, from bar {prima} to {ultima} ({LEGENDA}):", *disegna(righe, per)]
+    testo.append("Coming in: " + "; ".join(f"bar {b} {', '.join(n)}" for b, n in entrate.items()) if entrate else "Nothing new comes in after the start.")
     vuoti = [i for i in range(len(bordi) - 1) if basi and not any(s[i] for s in basi) and any(s[j] for s in basi for j in range(max(0, i - 4), i))]
     if vuoti:
-        testo.append("Batteria e basso tacciono a: " + ", ".join(f"{prima + i // per}.{i % per + 1}" for i in vuoti[:16]) + ".")
-    return "\n".join(testo) + ("\nAl massimo 32 battute per volta: il resto con un altro «da»." if tagliata else "")
+        testo.append("Drums and bass drop out at: " + ", ".join(f"{prima + i // per}.{i % per + 1}" for i in vuoti[:16]) + ".")
+    return "\n".join(testo) + ("\nAt most 32 bars at a time: get the rest with another `start`." if tagliata else "")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(16 * SR)) / SR
     tono = lambda da, a: np.stack([(0.3 * np.sin(2 * np.pi * 220 * t) * ((t >= da) & (t < a))).astype(np.float32)] * 2, 1)
-    o.nuova_traccia("Coro", tono(8, 16), ruolo="other")
-    testo = esegui(o, "battuta 3", "battuta 8")
-    riga = next(r for r in testo.splitlines() if r.endswith("  Coro"))
+    o.new_track("Choir", tono(8, 16), role="other")
+    testo = run(o, "bar 3", "bar 8")
+    riga = next(r for r in testo.splitlines() if r.endswith("  Choir"))
     assert riga.strip().startswith("····|····|") and "·" not in riga.split("|", 2)[2].split("  ")[0], testo
-    assert "battuta 5 Coro" in testo, testo
+    assert "bar 5 Choir" in testo, testo

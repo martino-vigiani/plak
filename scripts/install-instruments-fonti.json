@@ -12,7 +12,7 @@
  {
   "id": "gm-licenza",
   "tipo": "http",
-  "nome": "Testo della licenza MuseScore_General",
+  "nome": "MuseScore_General license text",
   "url": "https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General_License.md",
   "file": "MuseScore_General_License.md",
   "licenza": "MIT",
@@ -36,13 +36,13 @@
   "url": "https://familjenpalo.se/sites/default/files/sampleset/packages/BureaChurch.orgue",
   "file": "BureaChurch.orgue",
   "licenza": "CC BY-SA 2.5",
-  "credito": "Lars Palo (familjenpalo.se/vpo), organo della chiesa di Bureå",
+  "credito": "Lars Palo (familjenpalo.se/vpo), Bureå church organ",
   "sha256": "c49b93c2daf9b8d478295db2679283caf90886a51d8aaf479b85b9c5d8d6f49d"
  },
  {
   "id": "ir-york",
   "tipo": "http",
-  "nome": "York Minster, risposta all'impulso",
+  "nome": "York Minster, impulse response",
   "url": "https://webfiles.york.ac.uk/OPENAIR/IRs/york-minster/stereo/minster1_000_ortf_48k.wav",
   "file": "minster1_000_ortf_48k.wav",
   "licenza": "CC BY 4.0",
@@ -56,7 +56,7 @@
   "url": "https://github.com/thepok/epic-choir/releases/download/v1.0/epic-choir-v1.0-S.zip",
   "file": "epic-choir-v1.0-S.zip",
   "licenza": "CC BY 4.0",
-  "credito": "epic-choir di thepok, da VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
+  "credito": "epic-choir by thepok, from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
   "sha256": "06943e75d638ccaf630eedff51cf177fe5bbd87b4ce7fe799c4db46b8df48209"
  },
  {
@@ -66,7 +66,7 @@
   "url": "https://github.com/thepok/epic-choir/releases/download/v1.0/epic-choir-v1.0-A.zip",
   "file": "epic-choir-v1.0-A.zip",
   "licenza": "CC BY 4.0",
-  "credito": "epic-choir di thepok, da VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
+  "credito": "epic-choir by thepok, from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
   "sha256": "a0ab193e78f45a9e8925280bc19b6dfee215b87f968481d14fd3dcbb2d58b7cf"
  },
  {
@@ -76,7 +76,7 @@
   "url": "https://github.com/thepok/epic-choir/releases/download/v1.0/epic-choir-v1.0-T.zip",
   "file": "epic-choir-v1.0-T.zip",
   "licenza": "CC BY 4.0",
-  "credito": "epic-choir di thepok, da VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
+  "credito": "epic-choir by thepok, from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
   "sha256": "72a8cbe9e7ee8e99a49ad0e771c70b4bcd0b7ac6f23cfd75bf8376c03257a26f"
  },
  {
@@ -86,7 +86,7 @@
   "url": "https://github.com/thepok/epic-choir/releases/download/v1.0/epic-choir-v1.0-B.zip",
   "file": "epic-choir-v1.0-B.zip",
   "licenza": "CC BY 4.0",
-  "credito": "epic-choir di thepok, da VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
+  "credito": "epic-choir by thepok, from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), doi:10.5281/zenodo.1442513",
   "sha256": "3f78e9b59018dc2ef45bb30d1b57cb68f22768d15e1f1c1a4f93d0b5e4b3002f"
  },
  {
@@ -97,7 +97,7 @@
   "commit": "825e240ee518103e11903c49f42983914ed713cc",
   "percorsi": null,
   "licenza": "CC Sampling Plus 1.0",
-  "credito": "Mattias Westlund, Peter Eastman e contributori",
+  "credito": "Mattias Westlund, Peter Eastman and contributors",
   "sha256": "7ef975623ad6c0e5495e74dc6ad2de5a7a79de6a78d74ccdbdcbd909c6c91a32"
  },
  {
@@ -135,7 +135,7 @@
    "!/Membranophones/Struck Membranophones/Bass Drum 3 - Legacy/"
   ],
   "licenza": "CC0 1.0",
-  "credito": "Versilian Studios LLC (Sam Gossner) e contributori",
+  "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
   "sha256": "7b895df80242f29d040d19f2d50890d0d18f3d6dfced932895ec2bdfe30d32d7"
  },
  {
@@ -150,7 +150,7 @@
    "/Chordophones/Zithers/Harpsichord, Italian/Psaltery, Bowed and Plucked/"
   ],
   "licenza": "CC0 1.0",
-  "credito": "Versilian Studios LLC (Sam Gossner) e contributori",
+  "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
   "sha256": "6d00e006772cb88c9b7b810524d6332875f3f71a8abd0497eda58f18b87d9e9e"
  },
  {
@@ -200,7 +200,7 @@
   "commit": "973d9445ba890661a4f4cd8e417d36134fb5f337",
   "percorsi": null,
   "licenza": "CC0 1.0",
-  "credito": "Versilian Studios LLC (Sam Gossner) e contributori",
+  "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
   "sha256": "b9fc3336f96fc67128c0d81cba62cb0c85c71f87b65aa16224953e9f8f2f4b6a"
  },
  {
@@ -343,7 +343,7 @@
   "commit": "6a1454ad43c24a91b1a55ae053dd8b0e148969e4",
   "percorsi": null,
   "licenza": "CC Sampling Plus 1.0",
-  "credito": "Tobias Marberger, conversione di S. Christian Collins",
+  "credito": "Tobias Marberger, converted by S. Christian Collins",
   "sha256": "c3a57a7404f8ce981d209fc176a25f487b7d0be745a1ffb1b844e4f1e88b8c50"
  },
  {

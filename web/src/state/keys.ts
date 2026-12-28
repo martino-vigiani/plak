@@ -22,7 +22,7 @@ export function bindKeys(): () => void {
     // Le risposte a Claude valgono anche dalla sua riga, finché è vuota.
     const n = /^[1-4]$/.test(e.key) && !cmd && !e.altKey && !e.repeat && !e.defaultPrevented ? Number(e.key) : 0;
     if (n && n <= (useAsk.getState().ask?.options.length ?? 0) && get().chatOpen && !document.querySelector("dialog[open], .menu:popover-open")
-      && (!typing(el) || (el instanceof HTMLTextAreaElement && el.id === "chiedi" && !el.value))) { e.preventDefault(); void answer(n - 1); return; }
+      && (!typing(el) || (el instanceof HTMLTextAreaElement && el.id === "chiedi" && !el.value))) { e.preventDefault(); void answer(n - 1); return; } // it
     if (e.defaultPrevented || typing(el) || document.querySelector("dialog[open], .menu:popover-open")) return;
     const s = get();
     if (e.key === "?") { e.preventDefault(); set({ dialog: "shortcuts" }); return; }

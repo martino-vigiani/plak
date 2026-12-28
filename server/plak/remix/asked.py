@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from plak.core import paths
+from plak.core import lang, paths
 from plak.core.errors import PlakError
 from plak.core.models import SAMPLE_RATE, Project
 
@@ -19,53 +19,83 @@ from . import blend, hear, joined
 # tipo: (campi che servono, campi in più)
 KINDS: dict[str, tuple[set[str], set[str]]] = {
     "segue": ({"prima", "poi"}, {"entro"}),
-    "si_sente": ({"testo"}, {"da", "a"}),
-    "non_si_sente": ({"testo"}, {"da", "a"}),
-    "livello": ({"cosa", "da", "a", "come"}, {"almeno"}),
-    "insieme": ({"uno", "altro", "da", "a"}, set()),
-    "uguale": (set(), {"da", "a", "tracce"}),
+    "si_sente": ({"testo"}, {"da", "a"}),  # it
+    "non_si_sente": ({"testo"}, {"da", "a"}),  # it
+    "livello": ({"cosa", "da", "a", "come"}, {"almeno"}),  # it
+    "insieme": ({"uno", "altro", "da", "a"}, set()),  # it
+    "uguale": (set(), {"da", "a", "tracce"}),  # it
     "codice": ({"testo", "codice"}, set()),
 }
 WAYS = ("cresce", "cala", "tace", "suona", "costante")
 SUNG = {"segue", "si_sente", "non_si_sente"}
 MOST = 12
 
+# le stesse cose dette in inglese: si accettano, e si salvano coi nomi di qui
+ENGLISH_KINDS = {"follows": "segue", "heard": "si_sente", "not_heard": "non_si_sente", "level": "livello", "together": "insieme", "unchanged": "uguale", "same": "uguale", "code": "codice"}
+ENGLISH_FIELDS = {"type": "tipo", "after": "prima", "first": "prima", "then": "poi", "within": "entro", "text": "testo", "start": "da", "end": "a", "from": "da", "to": "a",  # it
+                  "what": "cosa", "how": "come", "at_least": "almeno", "one": "uno", "other": "altro", "tracks": "tracce", "code": "codice"}  # it
+ENGLISH_WAYS = {"rises": "cresce", "falls": "cala", "silent": "tace", "plays": "suona", "steady": "costante"}
+# come si scrivono nei messaggi, nella lingua di chi legge
+KIND_NAMES = {"segue": lang.mark("follows##expectation"), "si_sente": lang.mark("heard##expectation"), "non_si_sente": lang.mark("not_heard##expectation"),
+              "livello": lang.mark("level##expectation"), "insieme": lang.mark("together##expectation"), "uguale": lang.mark("same##expectation"), "codice": lang.mark("code##expectation")}
+FIELD_NAMES = {"prima": lang.mark("after##field"), "poi": lang.mark("then##field"), "entro": lang.mark("within##field"), "testo": lang.mark("text##field"), "da": lang.mark("start##field"),  # it
+               "a": lang.mark("end##field"), "cosa": lang.mark("what##field"), "come": lang.mark("how##field"), "almeno": lang.mark("at_least##field"), "uno": lang.mark("one##field"),  # it
+               "altro": lang.mark("other##field"), "tracce": lang.mark("tracks##field"), "codice": lang.mark("code##field")}  # it
+WAY_NAMES = {"cresce": lang.mark("rises##way"), "cala": lang.mark("falls##way"), "tace": lang.mark("silent##way"), "suona": lang.mark("plays##way"), "costante": lang.mark("steady##way")}
+
 
 class AskedError(PlakError):
     """L'attesa è scritta male: il messaggio dice come correggerla."""
 
 
+def _inside(e: dict[str, Any]) -> dict[str, Any]:
+    """L'attesa coi nomi di qui, se è scritta in inglese."""
+    e = {ENGLISH_FIELDS.get(k, k): v for k, v in e.items()}
+    for key, names in (("tipo", ENGLISH_KINDS), ("come", ENGLISH_WAYS)):
+        if isinstance(e.get(key), str):
+            e[key] = names.get(e[key], e[key])
+    return e
+
+
+def _names(fields: set[str]) -> str:
+    return ", ".join(sorted(lang.t(FIELD_NAMES[f]) if f in FIELD_NAMES else str(f) for f in fields))
+
+
 def valid(expects: Any) -> list[dict[str, Any]]:
     if not isinstance(expects, list) or not 0 < len(expects) <= MOST:
-        raise AskedError(f"Servono da 1 a {MOST} attese")
+        raise AskedError(lang.t("Between 1 and {most} expectations are needed", most=MOST))
     out = []
     for i, e in enumerate(expects, 1):
+        e = _inside(e) if isinstance(e, dict) else e
         if not isinstance(e, dict) or e.get("tipo") not in KINDS:
-            raise AskedError(f"Attesa {i}: `tipo` è uno fra {', '.join(KINDS)}")
+            raise AskedError(lang.t("Expectation {n}: `type` is one of {kinds}", n=i, kinds=", ".join(lang.t(KIND_NAMES[k]) for k in KINDS)))
         need, more = KINDS[e["tipo"]]
+        kind = lang.t(KIND_NAMES[e["tipo"]])
         e = {k: v for k, v in e.items() if v not in (None, "")}
         if lost := need - set(e):
-            raise AskedError(f"Attesa {i} ({e['tipo']}): manca {', '.join(sorted(lost))}")
+            raise AskedError(lang.t("Expectation {n} ({kind}): missing {fields}", n=i, kind=kind, fields=_names(lost)))
         if odd := set(e) - need - more - {"tipo"}:
-            raise AskedError(f"Attesa {i} ({e['tipo']}): non conosco {', '.join(sorted(odd))}")
+            raise AskedError(lang.t("Expectation {n} ({kind}): unknown {fields}", n=i, kind=kind, fields=_names(odd)))
         if e["tipo"] == "livello" and e["come"] not in WAYS:
-            raise AskedError(f"Attesa {i}: `come` è uno fra {', '.join(WAYS)}")
+            raise AskedError(lang.t("Expectation {n}: `how` is one of {ways}", n=i, ways=", ".join(lang.t(WAY_NAMES[w]) for w in WAYS)))
         if len(json.dumps(e, ensure_ascii=False)) > 8000:
-            raise AskedError(f"Attesa {i}: troppo lunga")
+            raise AskedError(lang.t("Expectation {n}: too long", n=i))
         out.append(e)
     return out
 
 
 def tell(e: dict[str, Any]) -> str:
     """L'attesa in una frase."""
-    span = f" da {e['da']} a {e['a']}" if e.get("da") not in (None, "") and e.get("a") not in (None, "") else ""
+    span = lang.t(" from {start} to {end}", start=e["da"], end=e["a"]) if e.get("da") not in (None, "") and e.get("a") not in (None, "") else ""  # it
+    levels = {"cresce": lang.mark("{what} rises{span}"), "cala": lang.mark("{what} falls{span}"), "tace": lang.mark("{what} goes silent{span}"),
+              "suona": lang.mark("{what} plays{span}"), "costante": lang.mark("{what} stays level{span}")}
     return {
-        "segue": lambda: f"dopo «{e['prima']}» attacca subito «{e['poi']}»",
-        "si_sente": lambda: f"si sente «{e['testo']}»{span}",
-        "non_si_sente": lambda: f"non si sente «{e['testo']}»{span}",
-        "livello": lambda: f"{e['cosa']} {e['come']}{span}",
-        "insieme": lambda: f"{e['uno']} e {e['altro']} si sentono insieme{span}",
-        "uguale": lambda: f"resta com'era: {e.get('tracce') or 'tutto'}{span}",
+        "segue": lambda: lang.t("“{then}” comes in right after “{first}”", first=e["prima"], then=e["poi"]),
+        "si_sente": lambda: lang.t("“{text}” is heard{span}", text=e["testo"], span=span),
+        "non_si_sente": lambda: lang.t("“{text}” is not heard{span}", text=e["testo"], span=span),
+        "livello": lambda: lang.t(levels[e["come"]], what=e["cosa"], span=span),
+        "insieme": lambda: lang.t("{one} and {other} are heard together{span}", one=e["uno"], other=e["altro"], span=span),  # it
+        "uguale": lambda: lang.t("stays as it was: {what}{span}", what=e.get("tracce") or lang.t("everything##expectation"), span=span),  # it
         "codice": lambda: str(e["testo"]),
     }[e["tipo"]]()
 
@@ -128,10 +158,10 @@ class Exam:
         return self.grid.time(value)
 
     def _span(self, e: dict[str, Any]) -> tuple[float, float]:
-        a, b = self.grid.span(e.get("da"), e.get("a"))
+        a, b = self.grid.span(e.get("da"), e.get("a"))  # it
         a, b = a or 0.0, min(self.p.duration, b if b is not None else self.p.duration)
         if b - a < 0.05:
-            raise AskedError(f"il tratto da {a:.2f} a {b:.2f} s è vuoto")
+            raise AskedError(lang.t("the stretch from {start} to {end} s is empty", start=f"{a:.2f}", end=f"{b:.2f}"))
         return a, b
 
     def _sung(self, a: float, b: float) -> list[dict[str, Any]]:
@@ -142,7 +172,7 @@ class Exam:
 
     def _long(self, a: float, b: float) -> list[dict[str, Any]]:
         if b - a > 120:
-            raise AskedError("il tratto da riascoltare è troppo lungo: al massimo 2 minuti")
+            raise AskedError(lang.t("the stretch to play back is too long: 2 minutes at most"))
         out: list[dict[str, Any]] = []
         while a < b - 0.05:
             stop = b if b - a <= hear.LONGEST else a + 30
@@ -158,38 +188,38 @@ class Exam:
         within = float(e.get("entro", 1.0))
         spots = [h for h in hear.places(self.p, e["prima"], None, 4) if h["like"] >= hear.SAME]
         if not spots:
-            return False, f"nelle voci non c'è «{e['prima']}»"
+            return False, lang.t("“{text}” is not in the vocals", text=e["prima"])
         said = ""
         for h in spots:
             row = joined.follows(self._sung(h["start"] - 1, h["end"] + within + 4), e["prima"], e["poi"], within)
             if row["ok"]:
-                return True, f"a {_clock(row['end'])} finisce la prima, dopo {max(0.0, row['gap']):.2f} s attacca la seconda"
-            said = said or f"a {_clock(h['end'])}: {row['why']}. Si sente: «{row['heard'][:200]}»"
+                return True, lang.t("at {time} the first ends, {gap} s later the second comes in", time=_clock(row["end"]), gap=f"{max(0.0, row['gap']):.2f}")
+            said = said or lang.t("at {time}: {why}. It plays: “{heard}”", time=_clock(h["end"]), why=row["why"], heard=row["heard"][:200])
         return False, said
 
     def _si_sente(self, e: dict[str, Any]) -> tuple[bool, str]:
-        if "da" in e or "a" in e:
+        if "da" in e or "a" in e:  # it
             words = self._long(*self._span(e))
             hit = next(iter(hear.match(words, e["testo"], 1)), None)
             ok = bool(hit and hit["like"] >= hear.SAME)
-            return ok, f"a {_clock(hit['start'])}: «{hit['text']}»" if ok else f"lì si sente: «{' '.join(w['text'] for w in words)[:300]}»"
+            return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("what plays there: “{text}”", text=" ".join(w["text"] for w in words)[:300])
         hit = hear.phrase(self.p, e["testo"], None, self.cancelled, self.listen)
         ok = hit["exact"] and hit["like"] >= hear.SAME
-        return ok, f"a {_clock(hit['start'])}: «{hit['text']}»" if ok else f"a {_clock(hit['start'])} dovrebbe esserci ma riascoltando non si capisce"
+        return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("it should be at {time}, but played back it cannot be made out", time=_clock(hit["start"]))
 
     def _non_si_sente(self, e: dict[str, Any]) -> tuple[bool, str]:
-        spans = [self._span(e)] if "da" in e or "a" in e else [(h["start"] - 1, h["end"] + 1) for h in hear.places(self.p, e["testo"], None, 6) if h["like"] >= 0.75]
+        spans = [self._span(e)] if "da" in e or "a" in e else [(h["start"] - 1, h["end"] + 1) for h in hear.places(self.p, e["testo"], None, 6) if h["like"] >= 0.75]  # it
         for a, b in spans:
             if (hits := hear.match(self._long(max(0.0, a), min(b, self.p.duration)), e["testo"], 1)) and hits[0]["like"] >= 0.8:
-                return False, f"si sente ancora a {_clock(hits[0]['start'])}: «{hits[0]['text']}»"
-        return True, "non si sente"
+                return False, lang.t("still heard at {time}: “{text}”", time=_clock(hits[0]["start"]), text=hits[0]["text"])
+        return True, lang.t("not heard")
 
     def _tracks(self, ref: str) -> list[str] | None:
         """Un brano del remix, una o più tracce, o tutto (None)."""
         from plak.mcp import tracks
         from plak.mcp.timeline import fold
 
-        if fold(ref) in ("tutto", "il mix", "mix", "tutto il mix"):
+        if fold(ref) in ("tutto", "il mix", "mix", "tutto il mix", "everything", "all", "the mix", "the whole mix", "whole mix", "full mix"):  # it
             return None
         if not any(fold(t.name) == fold(ref) for t in self.p.tracks) and blend.songs(self.p):
             try:
@@ -208,12 +238,13 @@ class Exam:
     def _livello(self, e: dict[str, Any]) -> tuple[bool, str]:
         a, b = self._span(e)
         db = self._db(self._tracks(str(e["cosa"])), a, b, min(60 / self.p.bpm, (b - a) / 4) if e["come"] in ("tace", "suona") else (b - a) / 8)
-        shown = f"da {db[0]:.0f} a {db[-1]:.0f} dB" + (f" (in mezzo {', '.join(f'{x:.0f}' for x in db[1:-1])})" if 2 < len(db) <= 8 else "")
+        ends = {"first": f"{db[0]:.0f}", "last": f"{db[-1]:.0f}"}
+        shown = lang.t("from {first} to {last} dB (in between {middle})", middle=", ".join(f"{x:.0f}" for x in db[1:-1]), **ends) if 2 < len(db) <= 8 else lang.t("from {first} to {last} dB", **ends)
         if e["come"] == "tace":
-            return bool(db.max() < -50), "silenzio" if db.max() < -50 else f"si sente fino a {db.max():.0f} dB"
+            return bool(db.max() < -50), lang.t("silence##measure") if db.max() < -50 else lang.t("heard up to {db} dB", db=f"{db.max():.0f}")
         if e["come"] == "suona":
             share = float(np.mean(db > -45))
-            return share >= 0.8, f"si sente per il {share:.0%} del tratto, {np.median(db):.0f} dB"
+            return share >= 0.8, lang.t("heard for {share} of the stretch, {db} dB", share=f"{share:.0%}", db=f"{np.median(db):.0f}")
         if e["come"] == "costante":
             return bool(db.max() - db.min() <= float(e.get("almeno", 4))), shown
         db = np.maximum(db, -60)
@@ -223,29 +254,29 @@ class Exam:
     def _insieme(self, e: dict[str, Any]) -> tuple[bool, str]:
         a, b = self._span(e)
         step = min(60 / self.p.bpm, (b - a) / 4)
-        x, y = (self._db(self._tracks(str(e[k])), a, b, step) for k in ("uno", "altro"))
+        x, y = (self._db(self._tracks(str(e[k])), a, b, step) for k in ("uno", "altro"))  # it
         both = float(np.mean([abs(i - j) < 12 and max(i, j) > -50 for i, j in zip(x, y)]))
-        return both >= 0.5, f"si sentono insieme per {both * (b - a):.1f} s su {b - a:.1f}"
+        return both >= 0.5, lang.t("heard together for {both} s out of {total}", both=f"{both * (b - a):.1f}", total=f"{b - a:.1f}")
 
     def _uguale(self, e: dict[str, Any]) -> tuple[bool, str]:
         old = self.before()
         if old is None:
-            return True, "si confronta quando il lavoro è finito"
+            return True, lang.t("compared once the work is done")
         a, b = self._span(e)
-        ids = self._tracks(str(e["tracce"])) if e.get("tracce") else None
+        ids = self._tracks(str(e["tracce"])) if e.get("tracce") else None  # it
         if ids and (gone := [i for i in ids if i not in {t.id for t in old.tracks}]):
-            raise AskedError(f"{len(gone)} di queste tracce prima non c'erano")
+            raise AskedError(lang.t("{n} of these tracks did not exist before", n=len(gone)))
         x, y = (self.render(p, a, min(b, p.duration), track_ids=ids, apply_master=False) for p in (old, self.p))
         n, block = max(len(x), len(y)), SAMPLE_RATE // 4
         x, y = (np.pad(v, ((0, n - len(v)), (0, 0))) for v in (x, y))
         size = lambda v: float(np.sqrt(np.mean(np.square(v, dtype=np.float64)))) if len(v) else 0.0  # noqa: E731
         whole = size(x)
         moved = [a + i / SAMPLE_RATE for i in range(0, n, block) if size(x[i:i + block] - y[i:i + block]) > max(3e-4, 0.03 * whole)]
-        return not moved, "identico" if not moved else f"cambia per {len(moved) / 4:.1f} s, da {_clock(moved[0])} a {_clock(moved[-1] + 0.25)}"
+        return not moved, lang.t("identical") if not moved else lang.t("differs for {seconds} s, from {start} to {end}", seconds=f"{len(moved) / 4:.1f}", start=_clock(moved[0]), end=_clock(moved[-1] + 0.25))
 
     def _codice(self, e: dict[str, Any]) -> tuple[bool, str]:
         if not self.run:
-            return False, "qui non si può eseguire"
+            return False, lang.t("cannot be run here")
         text = self.run(str(e["codice"])).strip()
         return text.lower().startswith(("true", "[true")), text
 

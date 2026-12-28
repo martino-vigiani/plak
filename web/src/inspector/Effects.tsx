@@ -1,6 +1,7 @@
 import { ChevronDown, Plus, Power, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useFlow } from "../ui/motion.ts";
+import { t } from "../i18n.ts";
 import { useDraft, useStore } from "../state/store.ts";
 import type { Effect } from "../types.ts";
 import { cx, Icon, IconButton, openMenu, Seg, Slider, Unfold } from "../ui/ui.tsx";
@@ -40,7 +41,7 @@ function AddEffect({ target, list, except, onAdd }: { target: string; list: Effe
   go.current = ctl.save;
   useEffect(() => {
     if (!type) return;
-    const kick = tracks?.find((t) => t.id !== target && (t.role === "kick" || t.role === "drums")) ?? tracks?.find((t) => t.id !== target);
+    const kick = tracks?.find((x) => x.id !== target && (x.role === "kick" || x.role === "drums")) ?? tracks?.find((x) => x.id !== target);
     go.current({ ...EFFECTS[type].defaults, ...(type === "duck" && kick ? { source: kick.id } : {}) });
     onAdd(type);
     setType(null);
@@ -48,8 +49,8 @@ function AddEffect({ target, list, except, onAdd }: { target: string; list: Effe
   const free = (Object.keys(EFFECTS) as Kind[]).filter((k) => !except.includes(k) && !list.some((e) => e.type === k) && (k !== "duck" || (target !== "master" && (tracks?.length ?? 0) > 1)));
   if (!free.length) return null;
   return (
-    <button type="button" className="btn line wide" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, "Aggiungi un effetto", free.map((k) => ({ label: EFFECTS[k].name, hint: EFFECTS[k].hint, icon: EFFECTS[k].icon, run: () => setType(k) })))}>
-      <Icon icon={Plus} size={16} />Aggiungi un effetto
+    <button type="button" className="btn line wide" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, t("Add an effect"), free.map((k) => ({ label: EFFECTS[k].name, hint: EFFECTS[k].hint, icon: EFFECTS[k].icon, run: () => setType(k) })))}>
+      <Icon icon={Plus} size={16} />{t("Add an effect")}
     </button>
   );
 }
@@ -60,24 +61,24 @@ function EffectRow({ target, type, effect, list, extra, flow, open: start }: { f
   const [open, setOpen] = useState(!!start);
   const p: Params = effect?.params ?? {}, off = !!effect && !effect.enabled;
   const v = effect ? def.amount.get(p) : 0, id = `${target}.${type}`;
-  const text = (x: number) => (off && x === v ? "spento" : def.amount.text ? def.amount.text(x) : `${Math.round(x * 100)}%`);
+  const text = (x: number) => (off && x === v ? t("off") : def.amount.text ? def.amount.text(x) : `${Math.round(x * 100)}%`);
   const tracks = useStore((s) => s.project?.tracks);
   return (
     <div className={cx("fxrow", !effect && "none", off && "off", open && "open")} data-flow={flow}>
       <div className="lab">
         <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}><b>{def.name}</b><Icon icon={ChevronDown} size={14} /><small>{def.tech !== def.name ? def.tech : ""}</small></button>
         {effect && open && <>
-          <IconButton small quiet icon={Power} label={effect.enabled ? "Spegni" : "Accendi"} pressed={undefined} onClick={ctl.toggle} />
-          <IconButton small quiet icon={Trash2} label={`Togli ${def.name}`} onClick={() => ctl.remove(`${def.name}: tolto`)} /></>}
+          <IconButton small quiet icon={Power} label={t(effect.enabled ? "Turn off" : "Turn on")} pressed={undefined} onClick={ctl.toggle} />
+          <IconButton small quiet icon={Trash2} label={t("Remove {name}", { name: def.name })} onClick={() => ctl.remove(t("{name}: removed", { name: def.name }))} /></>}
         <Value id={id} v={v} text={text} />
       </div>
       <Slider id={id} label={def.amount.label ? `${def.name}: ${def.amount.label}` : def.name} value={v} min={0} max={1} reset={type === "width" ? 0.5 : undefined} centered={type === "width"} color="var(--c)" text={text}
         onLive={(x) => (x < 0.004 && !effect ? ctl.drop() : ctl.live(def.amount.set(x)))}
-        onCommit={(x) => { if (x < 0.004 && effect && !extra) { ctl.remove(`${def.name}: tolto`); return; } if (x >= 0.004 || effect) ctl.save(def.amount.set(x)); }} />
+        onCommit={(x) => { if (x < 0.004 && effect && !extra) { ctl.remove(t("{name}: removed", { name: def.name })); return; } if (x >= 0.004 || effect) ctl.save(def.amount.set(x)); }} />
       <Unfold open={open}>
         <div className="more">
           <div className="presets">{def.presets.map(([name, v2]) => <button key={name} type="button" onClick={() => ctl.save({ ...def.defaults, ...p, ...v2 })}>{name}</button>)}</div>
-          {type === "duck" && <label className="pick"><span>Quando suona</span><select className="field" value={String(p.source ?? "")} onChange={(e) => ctl.save({ source: e.target.value })}>{tracks?.filter((t) => t.id !== target).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+          {type === "duck" && <label className="pick"><span>{t("When this plays")}</span><select className="field" value={String(p.source ?? "")} onChange={(e) => ctl.save({ source: e.target.value })}>{tracks?.filter((x) => x.id !== target).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
           {def.choice && <Seg role="group" aria-label={def.choice.label}>{def.choice.options.map(([k, n]) => <button key={k} type="button" aria-pressed={(p[def.choice?.key ?? ""] ?? def.defaults[def.choice?.key ?? ""]) === k} onClick={() => ctl.save({ ...(effect ? {} : def.defaults), [def.choice?.key ?? ""]: k })}>{n}</button>)}</Seg>}
           {def.params.map((q) => {
             const cur = Number(p[q.key] ?? def.defaults[q.key] ?? q.min), pid = `${id}.${q.key}`;

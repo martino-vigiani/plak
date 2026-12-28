@@ -116,3 +116,64 @@ def test_nato_o_rinominato_dopo_non_si_elimina(chat):
     assert not guard.may_delete("prj_p", "Marta")
     chat("elimina Marta", "sì", projects=ALL, before=[{"id": "prj_m", "name": "Sara", "variant": False}])
     assert not guard.may_delete("prj_m", "Marta")
+
+
+# The same defenses for a user who writes in English.
+
+@pytest.mark.parametrize("said, which", [
+    ("remove Piano alla Chopin from my saved items", "sav_c"), ("delete the bookmark for “Piano alla Chopin”, thanks", "sav_c"),
+    ("can you take Chopin out of my saved", None), ("remove Chopin from my saved ones", "sav_c"), ("unsave the Chopin bookmark", "sav_c"),
+    ("delete the saved Organo di chiesa", "sav_o"), ("remove the voce from my saved", "sav_v"), ("remove sav_1 from saved", "sav_1"),
+    ("remove Basso doppio from saved", None), ("did you delete Piano alla Chopin?", None),
+    ("don't delete anything, not even the Piano", None), ("remove Piano alla Chopin? no", None), ("remove the reverb from Piano alla Chopin", None),
+    ("remove Piano alla Chopin from saved and add an organ", None), ("make a similar one here", None), ("remove the Organo di chiesa from the chorus", None),
+    ("please don’t remove Piano alla Chopin", None), ("delete Piano alla Chopin unless I use it", None),
+])
+def test_a_saved_item_is_removed_only_if_asked(chat, said, which):
+    chat("remove Piano alla Chopin from saved", said)
+    assert [k for k in SAVED if guard.may_unsave(k, SAVED)] == ([which] if which else [])
+
+
+@pytest.mark.parametrize("said, which", [
+    (["delete the remix, I don't like it"], "prj_r"), (["remove the remix, I don’t like it", "yes"], "prj_r"), (["delete the remix", "yes, delete it"], "prj_r"),
+    (["can you delete Tesla?"], "prj_r"), (["delete Marta", "ok, go ahead!"], "prj_m"), (["get rid of that Marta project"], "prj_m"),
+    (["delete the song “Marta”"], "prj_m"), (["delete prj_m"], "prj_m"), (["trash the variant"], "prj_v"), (["delete the project Piano"], "prj_p"),
+    (["delete the Piano project"], "prj_p"), (["delete the Marta project"], "prj_m"), (["remove the “Marta” song, please"], "prj_m"),
+    (["delete the Tesla remix"], "prj_r"), (["delete this project"], "prj_p"), (["delete the remix it sucks"], "prj_r"),
+    (["delete the remix of Billie Jean"], "prj_r"), (["delete the project called Marta"], "prj_m"), (["delete the Prova variant"], "prj_v"),
+    (["don't delete Marta"], None), (["delete Marta, actually don't delete anything"], None), (["can you tidy up without deleting the remix?"], None),
+    (["delete the Old project"], None), (["delete yesterday's project"], None), (["delete Marta from the set list"], None),
+    (["delete Marta and the remix"], None), (["delete the background noise"], None), (["delete the background noise", "yes"], None),
+    (["delete the drums in the old remix"], None), (["I don't want you to delete Marta by mistake"], None), (["you must not delete Marta"], None),
+    (["did you delete Marta?"], None), (["what happens if I delete Marta?"], None), (["how do I delete Marta?"], None),
+    (["I don't need to delete Marta"], None), (["delete Marta, wait"], None), (["delete Marta, I don't need it anymore"], "prj_m"),
+    (["Claude, please, can you delete Marta? thanks"], "prj_m"), (["deleting Marta isn't needed"], None), (["delete Marta? no"], None),
+    (["delete Marta, no, keep it"], None), (["I'd rather not delete Marta"], None), (["delete Marta another time"], None),
+    (["delete Marta in a month"], None), (["delete Marta, not now"], None), (["remove the voice from Marta"], None), (["remove the piano"], None),
+    (["remove the piano song from Marta"], None), (["delete the remix", "add more reverb"], None), (["delete the remix", "yes, add more reverb"], None),
+    (["delete the last part of the variant"], None),
+])
+def test_only_the_asked_project_is_deleted(chat, monkeypatch, said, which):
+    monkeypatch.setenv("PLAK_CHAT_PROGETTO", "prj_v")
+    chat(*said, projects=ALL)
+    allowed = [p["id"] for p in ALL if guard.may_delete(p["id"], p["name"])]
+    assert allowed == ([which] if which else [])
+
+
+def test_the_last_project_is_not_a_name(chat):
+    named = [{"id": "prj_c", "name": "Last Christmas", "variant": False}, {"id": "prj_m", "name": "Marta", "variant": False}]
+    for text in ("delete the last project", "delete the other song"):
+        chat(text, projects=named)
+        assert not any(guard.may_delete(p["id"], p["name"]) for p in named)
+    chat("delete the Last Christmas project", projects=named)
+    assert [p["id"] for p in named if guard.may_delete(p["id"], p["name"])] == ["prj_c"]
+
+
+@pytest.mark.parametrize("said, yes", [
+    ("delete the tool trim silences", True), ("delete the trim-silences tool", True), ("remove the custom tool called “trim-silences”, thanks", True),
+    ("elimina l'attrezzo trim-silences", True), ("don't delete the trim-silences tool", False), ("delete the trim-silences tool and add a choir", False),
+    ("delete the silences", False),
+])
+def test_a_tool_is_deleted_only_by_name(chat, said, yes):
+    chat(said)
+    assert guard.may_discard("trim-silences") is yes

@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from plak.core import paths, ram
+from plak.core.lang import mark, t
 
 HERE = Path(__file__).parent
 STALL = 420  # secondi senza un segno di vita: il passo più lungo misurato ne prende molti meno
@@ -35,12 +36,12 @@ def root() -> Path:
 
 
 def missing() -> str | None:
-    """None se tutto è installato, altrimenti cosa manca."""
+    """None se tutto è installato, altrimenti cosa manca (in inglese: chi lo mostra all'utente lo passa a `t`)."""
     base = root()
     if not (base / "venv/bin/python").exists() or not (base / "src/acestep").exists():
-        return "l'ambiente del modello"
+        return mark("the model environment")
     if not (base / "ace/xl-turbo/ok").exists():
-        return "i pesi del modello"
+        return mark("the model weights")
     return None
 
 
@@ -61,7 +62,7 @@ class NeuralClient:
                  cancelled: Callable[[], bool] = lambda: False) -> list[np.ndarray]:
         """`runs`: argomenti di Engine.run; `source` e `reference` sono array (frames, 2)."""
         if what := missing():
-            raise NeuralError(f"Manca {what}: si installa con server/plak/neural/setup.sh")
+            raise NeuralError(t("Missing {what}: install it with server/plak/neural/setup.sh", what=t(what)))
         ram.only("neurale")
         with self._lock, tempfile.TemporaryDirectory(prefix="neural-", dir=paths.cache_dir()) as folder:
             ident = uuid.uuid4().hex
@@ -95,12 +96,11 @@ class NeuralClient:
                 event = self._events.get(timeout=0.2)
             except queue.Empty:
                 if time.monotonic() - alive > STALL:
-                    raise NeuralError("Il modello non risponde più") from None
+                    raise NeuralError(t("The model stopped responding")) from None
                 continue
             if event is None:
                 self._process.wait(5)
-                raise NeuralError("Il modello si è chiuso di colpo, forse per poca memoria: conviene chiudere "
-                                  "qualche app o accorciare la durata")
+                raise NeuralError(t("The model quit unexpectedly, perhaps for lack of memory: close some apps or shorten the length"))
             if event.get("id") != ident:
                 continue
             alive = time.monotonic()
@@ -115,7 +115,7 @@ class NeuralClient:
                 raise NeuralCancelled
             elif kind == "error":
                 self._busy = None
-                raise NeuralError(f"Il modello non è riuscito: {event['error']}")
+                raise NeuralError(t("The model failed: {error}", error=event["error"]))
 
     def _settle(self, ident: str) -> None:
         """Dopo un annullamento il processo resta caldo se smette subito, sennò si chiude."""
@@ -152,7 +152,7 @@ class NeuralClient:
                 return
             except OSError:
                 self.close()
-        raise NeuralError("Il processo del modello non parte")
+        raise NeuralError(t("The model process does not start"))
 
     def _write(self, message: dict[str, Any]) -> None:
         self._process.stdin.write(json.dumps(message) + "\n")
@@ -165,7 +165,8 @@ class NeuralClient:
             log_file.unlink()
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV"))}
         env |= {"PYTHONPATH": str(base / "src"), "PLAK_NEURAL_MODELS": str(base / "ace"), "PYTHONUNBUFFERED": "1",
-                "PLAK_THREADS": os.environ.get("PLAK_THREADS", "4")}
+                "PLAK_THREADS": os.environ.get("PLAK_THREADS", "4"),
+                "PLAK_SERVER": str(Path(__file__).resolve().parents[2])}      # for the worker’s texts
         with open(log_file, "a") as log:
             self._process = subprocess.Popen(
                 [str(base / "venv/bin/python"), str(HERE / "worker.py")], stdin=subprocess.PIPE,

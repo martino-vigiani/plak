@@ -1,6 +1,7 @@
 import { VolumeX } from "lucide-react";
 import { Suspense, useEffect } from "react";
 import { loadEngine, player } from "./audio/player.ts";
+import { t } from "./i18n.ts";
 import { Home } from "./home/Home.tsx";
 import { Projects } from "./home/Projects.tsx";
 import { bindKeys } from "./state/keys.ts";
@@ -43,7 +44,7 @@ export function App() {
     night.addEventListener("change", apply);
     return () => night.removeEventListener("change", apply);
   }, [theme]);
-  useEffect(() => { document.title = over ? `${over.ok ? "✓ Finito" : "Si è fermato"} · ${over.name || "Plak"}` : name ? `${playing ? "▶ " : ""}${name}` : place === "projects" ? "My Projects" : "Plak"; }, [name, playing, place, over]);
+  useEffect(() => { document.title = over ? `${t(over.ok ? "✓ Finished" : "Stopped##claude")} · ${over.name || "Plak"}` : name ? `${playing ? "▶ " : ""}${name}` : place === "projects" ? t("My Projects") : "Plak"; }, [name, playing, place, over]);
   const badge = over ? (over.ok ? "done" : "error") : claude ? "work" : null;
   useEffect(() => setBadge(badge), [badge]);
   useEffect(() => {
@@ -59,7 +60,8 @@ export function App() {
       <Guard key={dialog} onClose={() => set({ dialog: null })}><Suspense fallback={null}>
         {dialog === "commands" && <Commands />}
         {dialog === "shortcuts" && <Shortcuts />}
-        {dialog === "attrezzi" && <Tools />}
+        {dialog === "attrezzi" && // it
+          <Tools />}
         {dialog === "sheet" && <Sheet />}
         {dialog === "look" && <Look />}
       </Suspense></Guard>
@@ -78,13 +80,13 @@ function Offline() {
   return kind === "mute" ? (
     <div className="offline mute" role="alert" data-gone={now ? undefined : ""} inert={!now}>
       <VolumeX size={18} strokeWidth={1.6} aria-hidden />
-      <span><b>Non si sente niente.</b> {why} Il lavoro è al sicuro.</span>
-      <button type="button" className="btn" onClick={() => location.reload()}>Ricarica</button>
+      <span><b>{t("No sound.")}</b> {why} {t("Your work is safe.")}</span>
+      <button type="button" className="btn" onClick={() => location.reload()}>{t("Reload")}</button>
     </div>
   ) : (
     <div className="offline" role="alert" data-gone={now ? undefined : ""} inert={!now}>
       <i className="pulse" />
-      <span><b>Plak è spento.</b> Il lavoro è al sicuro: la dashboard si ricollega da sola appena riparte.</span>
+      <span><b>{t("Plak is off.")}</b> {t("Your work is safe: the dashboard reconnects on its own when Plak starts again.")}</span>
     </div>
   );
 }

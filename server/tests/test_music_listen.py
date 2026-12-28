@@ -275,10 +275,10 @@ def test_bass_out_of_phase(healthy):
 
 
 @pytest.mark.parametrize("name,extra,param", [
-    ("bassi", lambda hz: np.where((hz > 55) & (hz < 160), 16.0, 0), "lowGain"),
-    ("medio-bassi", lambda hz: np.where((hz > 160) & (hz < 500), 12.0, 0), "midGain"),
-    ("presenza", lambda hz: np.where((hz > 2000) & (hz < 5000), -15.0, 0), "midGain"),
-    ("sibilanti", lambda hz: np.where((hz > 5000) & (hz < 9000), 13.0, 0), "midGain"),
+    ("bass", lambda hz: np.where((hz > 55) & (hz < 160), 16.0, 0), "lowGain"),
+    ("low-mids", lambda hz: np.where((hz > 160) & (hz < 500), 12.0, 0), "midGain"),
+    ("presence", lambda hz: np.where((hz > 2000) & (hz < 5000), -15.0, 0), "midGain"),
+    ("sibilance", lambda hz: np.where((hz > 5000) & (hz < 9000), 13.0, 0), "midGain"),
 ])
 def test_tonal_balance(name, extra, param):
     out = heard(shaped(extra=extra))

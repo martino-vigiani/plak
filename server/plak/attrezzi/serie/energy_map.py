@@ -1,14 +1,15 @@
-"""Energia battuta per battuta: pieni, vuoti, salite ed esplosioni del brano."""
+"""Energy bar by bar: the song’s full parts, gaps, builds and drops."""
 import numpy as np
 
-PARAMETRI = {"da": ("", "inizio («battuta 9», «1:23», «ritornello»), vuoto = dall'inizio"),
-             "a": ("", "fine, vuoto = alla fine")}
+PARAMETERS = {"start": ("", "start (“bar 9”, “1:23”, “chorus”), empty = from the beginning"),
+              "end": ("", "end, empty = to the end")}
+ALIASES = {"da": "start", "a": "end"}  # it
 SR = 48_000
 
 
 def _battute(o):
     """L'inizio di ogni battuta, più la fine dell'ultima."""
-    p = o.progetto
+    p = o.project
     d = list(p["downbeats"] or [])
     passo = float(np.median(np.diff(d))) if len(d) > 1 else 60 / p["bpm"] * p["timeSignature"][0]
     d = d or [0.0]
@@ -19,7 +20,7 @@ def _battute(o):
 
 def _potenze(o, tid, d):
     """Potenza media di ogni battuta."""
-    dur, out = o.progetto["duration"], np.zeros(len(d) - 1)
+    dur, out = o.project["duration"], np.zeros(len(d) - 1)
     for i in range(0, len(d) - 1, 16):
         bordi = d[i: i + 17]
         x = o.audio(tid, bordi[0], min(dur, bordi[-1])) if bordi[0] < dur else np.zeros((0, 2))
@@ -29,18 +30,18 @@ def _potenze(o, tid, d):
     return out
 
 
-def esegui(o, da, a):
-    dur = o.progetto["duration"]
+def run(o, start, end):
+    dur = o.project["duration"]
     if dur <= 0:
-        raise ValueError("Il progetto è vuoto: prima importa un brano o aggiungi una traccia")
+        raise ValueError("The project is empty: import a song or add a track first")
     d = _battute(o)
-    primo = o.secondi(da) if da else 0.0
-    ultimo = o.secondi(a) if a else dur
+    primo = o.seconds(start) if start else 0.0
+    ultimo = o.seconds(end) if end else dur
     quali = [i for i in range(len(d) - 1) if d[i] < min(ultimo, dur) - 0.05 and d[i + 1] > primo + 0.05]
     if not quali:
-        raise ValueError("Fra «da» e «a» non ci sono battute: controlla i due punti")
+        raise ValueError("There are no bars between `start` and `end`: check the two points")
     db = 10 * np.log10(_potenze(o, None, d) + 1e-10)
-    ritmo = [t["id"] for t in o.tracce("drums", "kick", "snare", "toms", "hihat", "cymbals")]
+    ritmo = [t["id"] for t in o.tracks("drums", "kick", "snare", "toms", "hihat", "cymbals")]
     batteria = sum((_potenze(o, t, d) for t in ritmo), np.zeros(len(d) - 1))
     suona = db[db > -50]
     mezzo = float(np.percentile(suona, 65)) if suona.size else -50.0      # il livello di quando è pieno
@@ -48,14 +49,14 @@ def esegui(o, da, a):
 
     def tipo(i):
         if db[i] < -50 or db[i] < mezzo - 7:
-            return "vuoto"
+            return "empty"
         if senza[i]:
-            return "senza batteria"
-        return "leggero" if db[i] < mezzo - 2.5 else "pieno"
+            return "no drums"
+        return "light" if db[i] < mezzo - 2.5 else "full"
 
     nomi = {i: tipo(i) for i in quali}
-    cali = [i for i in quali[1:-1] if nomi[i] != "pieno" and nomi[i - 1] == nomi[i + 1] == "pieno"]
-    nomi.update({i: "pieno" for i in cali})         # una battuta sola non spezza il tratto: si dice a parte
+    cali = [i for i in quali[1:-1] if nomi[i] != "full" and nomi[i - 1] == nomi[i + 1] == "full"]
+    nomi.update({i: "full" for i in cali})         # una battuta sola non spezza il tratto: si dice a parte
     gruppi = []
     for i in quali:
         if gruppi and gruppi[-1][0] == nomi[i]:
@@ -70,20 +71,20 @@ def esegui(o, da, a):
     scala = np.clip((db - (mezzo - 14)) / 17 * 7, 0, 7).round().astype(int)
     barre = "".join("▁▂▃▄▅▆▇█"[scala[i]] + (" " if (n + 1) % 8 == 0 else "") for n, i in enumerate(quali)).strip()
     tratti = [f"{x + 1}{f'–{y + 1}' if y > x else ''} {nome} ({np.median(db[x:y + 1]):.0f} dB)" for nome, x, y in gruppi]
-    testo = (f"Battute {quali[0] + 1}–{quali[-1] + 1}, una tacca a battuta, a gruppi di 8: {barre}\n"
-             + "; ".join(tratti) + f". Livello da pieno {mezzo:.0f} dB.")
-    for titolo, voci in (("Esplosioni a", [str(i + 1) for i in botti]), ("Salite", salite), ("Vuoti di una battuta", [str(i + 1) for i in cali])):
+    testo = (f"Bars {quali[0] + 1}–{quali[-1] + 1}, one mark per bar, in groups of 8: {barre}\n"
+             + "; ".join(tratti) + f". Level when full {mezzo:.0f} dB.")
+    for titolo, voci in (("Drops at", [str(i + 1) for i in botti]), ("Builds", salite), ("One-bar gaps", [str(i + 1) for i in cali])):
         if voci:
             testo += f" {titolo}: {', '.join(voci[:12])}."
     return testo
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(16 * SR)) / SR
     livello = np.where(t < 8, 0.08, 0.4)
     livello[(t >= 12) & (t < 14)] = 0.0
     x = (livello * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
-    o.nuova_traccia("Synth", np.stack([x, x], 1), ruolo="synth")
-    testo = esegui(o, "", "")
-    assert "Esplosioni a: 5" in testo and "Vuoti di una battuta: 7" in testo and "1–4 vuoto" in testo and "5–8 pieno" in testo, testo
-    assert esegui(o, "battuta 5", "battuta 7").startswith("Battute 5–6,")
+    o.new_track("Synth", np.stack([x, x], 1), role="synth")
+    testo = run(o, "", "")
+    assert "Drops at: 5" in testo and "One-bar gaps: 7" in testo and "1–4 empty" in testo and "5–8 full" in testo, testo
+    assert run(o, "bar 5", "bar 7").startswith("Bars 5–6,")

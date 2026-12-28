@@ -8,6 +8,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
+from plak.core import lang
 from plak.core.errors import PlakError
 from plak.core.models import Clip, Project, Track
 from plak.music import lyrics
@@ -16,7 +17,7 @@ from . import hear
 from .seam import song
 
 GAP = 0.03          # il meno che serve perché due parole non si tocchino
-STEPS = ((1.0, 0.0, "movimenti interi"), (0.5, 0.35, "mezzi movimenti"), (0.25, 0.7, "quarti di movimento"))     # quanto pesa, in movimenti, stare fuori dal battere
+STEPS = ((1.0, 0.0, lang.mark("whole beats")), (0.5, 0.35, lang.mark("half beats")), (0.25, 0.7, lang.mark("quarter beats")))     # quanto pesa, in movimenti, stare fuori dal battere
 
 
 class JoinError(PlakError):
@@ -73,10 +74,6 @@ def _after(words: list[dict[str, Any]], end: float) -> float:
     return next((w["start"] for w in words if w["start"] >= end - 0.02), end + 1)
 
 
-def _near(found: list[dict[str, Any]]) -> str:
-    return f": la più simile è «{found[0]['text']}»" if found else ""
-
-
 def _carve(t: Track, spans: list[tuple[float, float]], fade: float) -> list[dict[str, Any]]:
     """Toglie i tratti `spans` (in ordine, staccati fra loro) dalle clip della traccia."""
     ops: list[dict[str, Any]] = []
@@ -117,7 +114,7 @@ def _band(p: Project, two: dict[str, Any], start: float, stop: float, moved: flo
             cuts = _joined([gone, *([(start, stop)] if t.id == two["track"].id else [])])
             left += b - a - sum(max(0.0, min(b, y) - max(a, x)) for x, y in cuts)
     if left > 0.5:
-        return [], [], "la stessa base accompagna anche altre parti cantate, che restano dov'erano"
+        return [], [], lang.t("the same backing also carries other sung parts, which stay where they were")
     ops: list[dict[str, Any]] = []
     for t, clips in ours:
         ids = {k.id for k in clips}
@@ -140,7 +137,8 @@ def plan(p: Project, first: str, then: str, *, until: str = "", breath: float | 
     found = sources(p, first, voice_first)
     ones = [h for h in found if h["like"] >= max(hear.SAME, found[0]["like"] - 0.15)]
     if not ones:
-        raise JoinError(f"Nelle voci accese non trovo «{first[:80]}»{_near(found)}. Le parole vere si leggono con `read_lyrics`")
+        raise JoinError(lang.t("“{words}” is not in the voices that are on: the closest is “{near}”. Read the actual words with `read_lyrics`", words=first[:80], near=found[0]["text"]) if found else
+                        lang.t("“{words}” is not in the voices that are on. Read the actual words with `read_lyrics`", words=first[:80]))
     longer: list[dict[str, Any]] = []
     back: float | None = None       # da dove riprende la frase rimessa: lì le altre voci tacciono
     if not (used := [h for h in ones if h["used"]]):
@@ -149,7 +147,7 @@ def plan(p: Project, first: str, then: str, *, until: str = "", breath: float | 
         c, t = one["clip"], one["track"]
         stop, end = c.start + c.duration, one["end"] + 0.3
         if not (one["start"] - stop < 3 and one["start"] > c.start and one["end"] > stop) or any(k.id != c.id and k.start < one["end"] and k.start + k.duration > stop + 0.02 for k in t.clips) or c.muted:
-            raise JoinError(f"«{one['text']}» c'è nella registrazione di {t.name} ma adesso è tagliata via: prima va rimessa nel montaggio")
+            raise JoinError(lang.t("“{words}” is in the recording of {track} but it is cut out right now: put it back in the edit first", words=one["text"], track=t.name))
         back = stop
         patch = {"duration": round(end - c.start, 4), "fadeOut": 0.0}
         longer = [{"op": "clip.update", "trackId": t.id, "clipId": c.id, "patch": patch}]
@@ -160,7 +158,8 @@ def plan(p: Project, first: str, then: str, *, until: str = "", breath: float | 
     others = sources(p, then, voice_then)
     twos = [h for h in others if h["like"] >= hear.SAME and not (h["track"].id == used[0]["track"].id and abs(h["start"] - used[0]["start"]) < 0.05)]
     if not twos:
-        raise JoinError(f"Nelle voci accese non trovo «{then[:80]}» da far attaccare dopo{_near(others)}. Se è di un altro brano, prima serve la sua voce in questo progetto (`remix_songs` o `import_song`)")
+        raise JoinError(lang.t("No “{words}” to come in next in the voices that are on: the closest is “{near}”. If it is from another song, bring its vocals into this project first (`remix_songs` or `import_song`)", words=then[:80], near=others[0]["text"]) if others else
+                        lang.t("No “{words}” to come in next in the voices that are on. If it is from another song, bring its vocals into this project first (`remix_songs` or `import_song`)", words=then[:80]))
     # la frase è una sola parola? vale quella dell'altra voce, più vicina al passaggio
     best = [h for h in twos if h["like"] >= twos[0]["like"] - 0.05]
     two = min(best, key=lambda h: (h["track"].id == used[0]["track"].id, not h["used"], abs(h["start"] - used[0]["end"])))
@@ -185,7 +184,7 @@ def plan(p: Project, first: str, then: str, *, until: str = "", breath: float | 
     if until:
         ends = [h for h in lyrics.find([{"words": [w for w in two["words"] if w["start"] >= two["start"] - 0.05]}], until, 3) if h["like"] >= 0.6]
         if not ends:
-            raise JoinError(f"Dopo «{two['text']}» non trovo «{until[:80]}»")
+            raise JoinError(lang.t("Can’t find “{until}” after “{words}”", until=until[:80], words=two["text"]))
         stop = min(ends, key=lambda h: h["start"])["end"]
         stop += min(0.12, max(0.02, _after(two["words"], stop) - stop - 0.01))
     elif two["used"]:
@@ -228,7 +227,7 @@ def plan(p: Project, first: str, then: str, *, until: str = "", breath: float | 
     ops += follow
     bars = moved / beat / p.time_signature[0]
     return {"ops": longer + ops, "restored": bool(longer), "first": one["text"], "then": two["text"], "end": round(one["end"], 3), "start": round(start, 3), "gap": round(start - one["end"], 3), "moved": round(moved, 3),
-            "beats": round(moved / beat, 2), "step": how, "stop": round(finish, 3), "removed": removed, "band": along, "stays": stays, "square": abs(bars - round(bars)) < 0.02, "exact": one["exact"] and two["exact"], "tracks": [one["track"].id, two["track"].id]}
+            "beats": round(moved / beat, 2), "step": lang.t(how), "stop": round(finish, 3), "removed": removed, "band": along, "stays": stays, "square": abs(bars - round(bars)) < 0.02, "exact": one["exact"] and two["exact"], "tracks": [one["track"].id, two["track"].id]}
 
 
 def _joined(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -274,8 +273,8 @@ def follows(words: list[dict[str, Any]], first: str, then: str, within: float) -
                 best = row
     if best is None:
         lost = first if not any(a["like"] >= hear.SAME for a in ones) else then
-        return {"ok": False, "heard": text, "gap": None, "why": f"riascoltando non si capisce «{lost}»"}
-    why = "" if best["ok"] else f"fra le due parole c'è «{best['between']}»" if best["between"] else f"fra le due parole passano {best['gap']:.2f} s"
+        return {"ok": False, "heard": text, "gap": None, "why": lang.t("played back, “{words}” cannot be made out", words=lost)}
+    why = "" if best["ok"] else lang.t("there is “{between}” between the two words", between=best["between"]) if best["between"] else lang.t("{gap} s go by between the two words", gap=f"{best['gap']:.2f}")
     return {**best, "heard": text, "why": why}
 
 

@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { t } from "../i18n.ts";
 import { set, trackById, useStore } from "../state/store.ts";
 import { useLast } from "../ui/hooks.ts";
 import { IconButton } from "../ui/ui.tsx";
@@ -29,7 +30,7 @@ export function Side({ title, label, children, color, foot, onClose }: { title: 
   useEffect(() => { if (ref.current) ref.current.scrollTop = 0; }, []);
   return (
     <aside className="side" ref={ref} aria-label={label} style={color ? ({ "--c": color } as React.CSSProperties) : undefined}>
-      <div className="shead">{title}<IconButton small quiet icon={X} label="Chiudi" keys="Esc" onClick={onClose ?? (() => set({ panel: null, track: null }))} /></div>
+      <div className="shead">{title}<IconButton small quiet icon={X} label={t("Close")} keys="Esc" onClick={onClose ?? (() => set({ panel: null, track: null }))} /></div>
       <div className="sbody">{children}</div>
       {foot && <div className="sfoot">{foot}</div>}
     </aside>

@@ -1,4 +1,4 @@
-"""Notazione compatta: testo ↔ note. Melodie, accordi con stile, batteria a griglia. Guida: NOTAZIONE.md.
+"""Notazione compatta: testo ↔ note. Melodie, accordi con stile, batteria a griglia. Guida: NOTATION.md.
 
 I conti si fanno in movimenti (frazioni esatte); i secondi arrivano solo alla fine, dal bpm o dalla griglia
 dei beat del progetto. `Note.start` è relativo alla clip che comincia in `at` (secondi sulla timeline).
@@ -13,6 +13,7 @@ from fractions import Fraction
 from typing import Any, NamedTuple
 
 from plak.core.errors import PlakError
+from plak.core.lang import mark, t
 from plak.core.models import Chord, Note
 
 from .theory import Harmony, parse_chord, parse_note, note_name
@@ -49,8 +50,9 @@ _EXAMPLE_CHORDS = "Am7 | Fmaj7 | C | G"
 
 
 def _fail(where: tuple[int, int] | str, found: str, expected: str, example: str) -> None:
-    place = where if isinstance(where, str) else f"Riga {where[0]}, colonna {where[1]}"
-    raise NotationError(f"{place}: {found}; mi aspettavo {expected}. Esempio: {example}")
+    place = where if isinstance(where, str) else t("Line {row}, column {col}", row=where[0], col=where[1])
+    raise NotationError(t("{place}: {found}; expected {expected}. Example: {example}",
+                          place=place, found=found, expected=expected, example=example))
 
 
 def _plain(text: str) -> str:
@@ -65,7 +67,7 @@ class Clock:
     def __init__(self, bpm: float = 120.0, beats: list[float] | None = None, downbeats: list[float] | None = None,
                  time_signature: tuple[int, int] = (4, 4), at: float = 0.0):
         if not bpm or bpm <= 0:
-            raise NotationError(f"Il tempo deve essere maggiore di zero, non {bpm}. Esempio: bpm=92")
+            raise NotationError(t("Tempo must be above zero, not {bpm}. Example: bpm=92", bpm=bpm))
         self.grid = Grid(bpm, beats, downbeats, time_signature)
         self.at = float(at)
         self.base = self.grid.beat(self.at)
@@ -90,18 +92,18 @@ def swing_beat(beat: float, percent: float, unit: float = 0.25) -> float:
 # --- batteria: nomi ------------------------------------------------------------
 
 _DRUM_NAMES: dict[int, str] = {
-    36: "kick cassa bd grancassa",
-    35: "kick2|cassa 2",
-    38: "snare rullante sd",
-    40: "snare2|rullante 2",
-    37: "rim bordo rimshot sidestick cross|cross stick|bordo del rullante",
+    36: "kick cassa bd grancassa",  # it
+    35: "kick2|cassa 2",  # it
+    38: "snare rullante sd",  # it
+    40: "snare2|rullante 2",  # it
+    37: "rim bordo rimshot sidestick cross|cross stick|bordo del rullante",  # it
     39: "clap applauso battimani mani|battito di mani|hand clap",
     42: "hat hh hihat hi-hat charleston charlie chiuso ch|hi hat|closed hat|hat chiuso|charleston chiuso",
     46: "openhat oh aperto|open hat|hat aperto|charleston aperto|open hihat",
     44: "pedal pedale ph|hat pedal|pedal hat|charleston a pedale",
-    41: "floortom timpano|floor tom|timpano basso",
+    41: "floortom timpano|floor tom|timpano basso",  # it
     43: "timpano2|timpano alto",
-    45: "tomlow tombasso|low tom|tom basso",
+    45: "tomlow tombasso|low tom|tom basso",  # it
     47: "tom tommid tommedio|mid tom|tom medio",
     48: "tom2|tom medio-alto",
     50: "tomhigh tomalto|high tom|tom alto",
@@ -109,26 +111,26 @@ _DRUM_NAMES: dict[int, str] = {
     57: "crash2|crash 2",
     51: "ride",
     59: "ride2|ride 2",
-    53: "bell campana|ride bell|campana del ride",
+    53: "bell campana|ride bell|campana del ride",  # it
     52: "china",
     55: "splash",
-    54: "tamburello tambourine tamb",
+    54: "tambourine tamburello tamb",  # it
     56: "cowbell campanaccio",
     58: "vibraslap",
-    60: "bongoalto|bongo alto|high bongo|bongo",
-    61: "bongobasso|bongo basso|low bongo",
+    60: "bongohigh bongoalto|bongo alto|high bongo|bongo",  # it
+    61: "bongolow bongobasso|bongo basso|low bongo",  # it
     62: "congamute|conga stoppata|mute conga",
     63: "conga|conga alta|high conga",
-    64: "congabassa|conga bassa|low conga",
+    64: "congalow congabassa|conga bassa|low conga",  # it
     65: "timbale timbales|timbales alto",
-    66: "timbalebasso|timbales basso",
+    66: "timbalelow timbalebasso|timbales basso|low timbale",  # it
     67: "agogo|agogo alto",
-    68: "agogobasso|agogo basso",
+    68: "agogolow agogobasso|agogo basso|low agogo",  # it
     69: "cabasa",
     70: "maracas",
     75: "clave claves",
     76: "woodblock legnetto|wood block|legnetto alto",
-    77: "woodblockbasso|legnetto basso",
+    77: "woodblocklow woodblockbasso|legnetto basso|low wood block",  # it
     80: "trianglemute|triangolo chiuso",
     81: "triangle triangolo|triangolo aperto",
     82: "shaker",
@@ -172,7 +174,7 @@ _RES = {"4": 1, "8": 2, "8t": 3, "16": 4, "16t": 6, "32": 8}  # caselle per movi
 def _resolution(text: str, where, bpb: int) -> int:
     key = _plain(text).strip()
     if key not in _RES:
-        _fail(where, f"griglia «{text}» sconosciuta", "4, 8, 8t, 16, 16t o 32", "griglia: 16")
+        _fail(where, t("unknown grid “{grid}”", grid=text), t("4, 8, 8t, 16, 16t or 32"), t("grid: 16"))
     return _RES[key] * bpb
 
 
@@ -190,12 +192,12 @@ def _drum_bars(pattern: str, res: int | None, bpb: int, row: int, col: int, name
         elif ch in _HITS or ch in ".-%" or ch in _RATCHETS:
             segments[-1].append((col + i, ch))
         else:
-            _fail((row, col + i), f"«{ch}» nella griglia di «{name}»",
-                  "x (colpo), X (accento), o (medio), g (fantasma), 2 3 4 6 8 (rullatina), . (pausa) o |", _EXAMPLE_DRUMS)
+            _fail((row, col + i), t("“{char}” in the grid for “{name}”", char=ch, name=name),
+                  t("x (hit), X (accent), o (medium), g (ghost), 2 3 4 6 8 (roll), . (rest) or |"), _EXAMPLE_DRUMS)
     has_bars = len(segments) > 1
     segments = [s for s in segments if s]
     if not segments:
-        _fail((row, col), f"nessuna casella per «{name}»", "almeno una battuta", _EXAMPLE_DRUMS)
+        _fail((row, col), t("no cells for “{name}”", name=name), t("at least one bar"), _EXAMPLE_DRUMS)
     allowed = [bpb * n for n in (1, 2, 3, 4, 6, 8)]
     if not has_bars and not any(c == "%" for _, c in segments[0]):
         cells = segments[0]
@@ -209,21 +211,23 @@ def _drum_bars(pattern: str, res: int | None, bpb: int, row: int, col: int, name
             elif size % (bpb * 3) == 0:
                 width = bpb * 3
         if not width or size % width:
-            need = f"un multiplo di {res}" if res else f"{bpb * 4} (sedicesimi), {bpb * 2} (ottavi) o {bpb * 3} (terzine)"
-            _fail((row, col), f"«{name}» ha {size} caselle", need + " per battuta", _EXAMPLE_DRUMS)
+            need = t("a multiple of {cells} per bar", cells=res) if res else t(
+                "{sixteenths} (sixteenths), {eighths} (eighths) or {triplets} (triplets) per bar",
+                sixteenths=bpb * 4, eighths=bpb * 2, triplets=bpb * 3)
+            _fail((row, col), t("“{name}” has {count} cells", name=name, count=size), need, _EXAMPLE_DRUMS)
         segments = [cells[i:i + width] for i in range(0, size, width)]
     bars: list[list[tuple[int, str]]] = []
     for number, seg in enumerate(segments, 1):
         if [c for _, c in seg] == ["%"]:
             if not bars:
-                _fail((row, seg[0][0]), "«%» come prima battuta", "una battuta da ripetere prima di «%»",
+                _fail((row, seg[0][0]), t("“%” as the first bar"), t("a bar to repeat before “%”"),
                       "kick: x...x...x...x...|%")
             bars.append(bars[-1])
             continue
         wanted = [res] if res else allowed
         if len(seg) not in wanted or any(c == "%" for _, c in seg):
-            _fail((row, seg[0][0]), f"la battuta {number} di «{name}» ha {len(seg)} caselle",
-                  f"{' o '.join(map(str, wanted))} caselle", _EXAMPLE_DRUMS)
+            _fail((row, seg[0][0]), t("bar {bar} of “{name}” has {count} cells", bar=number, name=name, count=len(seg)),
+                  t("{counts} cells", counts=t(" or ").join(map(str, wanted))), _EXAMPLE_DRUMS)
         bars.append(seg)
     return bars * repeat
 
@@ -235,14 +239,15 @@ def _drums(lines: list[tuple[int, str]], res: int | None, bpb: int, bars: int | 
         m = _DRUM_LINE.match(folded)
         if not m:
             word = text.split(":")[0].strip()[:30] or text.strip()[:30]
-            _fail((row, 1), f"riga di batteria non capita «{word}»",
-                  "un pezzo (kick/cassa, snare/rullante, hat/charleston, openhat, clap, rim, ride, crash, tom…) "
-                  "seguito dalla griglia", _EXAMPLE_DRUMS)
+            _fail((row, 1), t("drum line not understood “{word}”", word=word),
+                  t("a drum (kick, snare, hat, openhat, clap, rim, ride, crash, tom…) followed by the grid"),
+                  _EXAMPLE_DRUMS)
         start = m.start("pattern")
         line_res = _resolution(m["res"], (row, 1), bpb) if m["res"] else res
         pitch = drum_pitch(m["name"])
         if pitch is None:
-            _fail((row, 1), f"numero di pezzo «{m['name']}»", "una nota General MIDI tra 27 e 87", "38: ....x.......x...")
+            _fail((row, 1), t("drum number “{number}”", number=m["name"]), t("a General MIDI note from 27 to 87"),
+                  "38: ....x.......x...")
         pattern = text[start:] if len(text) == len(folded) else folded[start:]
         rows.append((pitch, _drum_bars(pattern, line_res, bpb, row, start + 1, m["name"])))
     total = bars or max(len(b) for _, b in rows)
@@ -286,21 +291,24 @@ def _suffix(text: str, where) -> dict[str, Any]:
             if m[2]:
                 value *= Fraction(2, 3)
             if not 0 < value <= 256:
-                _fail(where, f"durata «{m[1]}»", "movimenti maggiori di zero (1 = un quarto)", "C4:1 D4:.5 E4:1/3")
+                _fail(where, t("duration “{value}”", value=m[1]), t("beats above zero (1 = a quarter note)"),
+                      "C4:1 D4:.5 E4:1/3")
             out["dur"] = value
         elif m := _VEL.match(rest):
             value = DYNAMICS.get(m[1])
             if value is None:
                 value = float(m[1])
                 if not 0 <= value <= 1:
-                    _fail(where, f"forza «@{m[1]}»", "un numero tra 0 e 1 oppure p, mf, f…", "C4:1@0.6 D4@f")
+                    _fail(where, t("velocity “@{value}”", value=m[1]), t("a number from 0 to 1, or p, mf, f…"),
+                          "C4:1@0.6 D4@f")
             out["vel"] = value
         elif rest[0] in "~>'":
             out[{"~": "tie", ">": "accent", "'": "short"}[rest[0]]] = True
             rest = rest[1:]
             continue
         else:
-            _fail(where, f"«{rest}» dopo la nota", ":durata, @forza, ~ (legatura), > (accento) o ' (staccato)",
+            _fail(where, t("“{text}” after the note", text=rest),
+                  t(":duration, @velocity, ~ (tie), > (accent) or ' (staccato)"),
                   "C4:1.5@0.7~ C4:.5>")
         rest = rest[m.end():]
     return out
@@ -310,8 +318,9 @@ def _pitched(word: str, where) -> tuple[int, dict[str, Any]]:
     m = _PITCH.match(word)
     pitch = parse_note(m[1]) if m else None
     if pitch is None:
-        _fail(where, f"«{word[:30]}»", "una nota con l'ottava (C4 = do centrale, F#3, Bb2), un accordo tra [ ], "
-              "una pausa «r», una dinamica (p, mf, f) o «|»", _EXAMPLE)
+        _fail(where, t("“{found}”", found=word[:30]),
+              t("a note with its octave (C4 = middle C, F#3, Bb2), a chord in [ ], a rest “r”, "
+                "a dynamic (p, mf, f) or “|”"), _EXAMPLE)
     return pitch, _suffix(m[2], where)
 
 
@@ -338,10 +347,12 @@ def _scan(lines: list[tuple[int, str]]) -> list[tuple]:
                 continue
             if kind == "bad":
                 if m[0] == "[":
-                    _fail(where, "«[» mai chiusa", "«]» in fondo all'accordo", "[C3 E3 G3]:2")
-                _fail(where, f"«{m[0]}»", "una nota, «[accordo]», «r», «|», «( )x2» o «{ }» per le terzine", _EXAMPLE)
+                    _fail(where, t("“[” never closed"), t("“]” at the end of the chord"), "[C3 E3 G3]:2")
+                _fail(where, t("“{found}”", found=m[0]),
+                      t("a note, “[chord]”, “r”, “|”, “( )x2” or “{ }” for triplets"), _EXAMPLE)
             if tuplet and kind not in ("word", "chord", "tclose"):
-                _fail(where, f"«{m[0]}» dentro una terzina", "solo note, accordi e pause, poi «}»", "{C4 D4 E4}:1")
+                _fail(where, t("“{found}” inside a triplet", found=m[0]), t("only notes, chords and rests, then “}”"),
+                      "{C4 D4 E4}:1")
             if m["word"]:
                 out.append(_word(m["word"], where))
             elif m["chord"]:
@@ -350,11 +361,12 @@ def _scan(lines: list[tuple[int, str]]) -> list[tuple]:
                 for word in m["inner"].split():
                     pitch, own = _pitched(word, where)
                     if own["dur"] is not None:
-                        _fail(where, f"durata dentro le parentesi («{word}»)", "la durata dopo «]»", "[C3 E3 G3]:2")
+                        _fail(where, t("duration inside the brackets (“{word}”)", word=word),
+                              t("the duration after “]”"), "[C3 E3 G3]:2")
                     merged = {k: own[k] or mods[k] for k in ("tie", "accent", "short")}
                     inside.append((pitch, own["vel"] if own["vel"] is not None else mods["vel"], merged))
                 if not inside:
-                    _fail(where, "accordo vuoto «[]»", "almeno una nota", "[C3 E3 G3]:2")
+                    _fail(where, t("empty chord “[]”"), t("at least one note"), "[C3 E3 G3]:2")
                 out.append(("note", (inside, mods["dur"]), where))
             elif m["bar"]:
                 out.append(("bar", None, where))
@@ -362,7 +374,7 @@ def _scan(lines: list[tuple[int, str]]) -> list[tuple]:
                 out.append(("repeat", None, where))
             elif m["voice"]:
                 if len(stack) > 1:
-                    _fail(where, "«&» dentro un gruppo", "«&» fuori dalle parentesi", "C4:4 & C2:4")
+                    _fail(where, t("“&” inside a group"), t("“&” outside the brackets"), "C4:4 & C2:4")
                 out.append(("voice", None, where))
             elif m["open"]:
                 stack.append(("(", [], where))
@@ -370,22 +382,22 @@ def _scan(lines: list[tuple[int, str]]) -> list[tuple]:
                 stack.append(("{", [], where))
             elif m["close"]:
                 if stack[-1][0] != "(":
-                    _fail(where, "«)» senza «(»", "«(» prima del gruppo", "(C4:.5 D4)x4")
+                    _fail(where, t("“)” without “(”"), t("“(” before the group"), "(C4:.5 D4)x4")
                 _, items, _ = stack.pop()
                 times = int(m["times"] or 2)
                 if len(items) * times > 20000:
-                    _fail(where, "ripetizione enorme", "meno di 20000 note", "(C4:.5 D4)x4")
+                    _fail(where, t("huge repeat"), t("fewer than 20000 notes"), "(C4:.5 D4)x4")
                 stack[-1][1].extend(items * times)
             else:
                 if stack[-1][0] != "{":
-                    _fail(where, "«}» senza «{»", "«{» prima della terzina", "{C4 D4 E4}:1")
+                    _fail(where, t("“}” without “{”"), t("“{” before the triplet"), "{C4 D4 E4}:1")
                 _, items, _ = stack.pop()
                 if not items or any(i[0] not in ("note", "rest") for i in items):
-                    _fail(where, "terzina vuota o con simboli", "note, accordi o pause", "{C4 D4 E4}:1")
+                    _fail(where, t("triplet empty or with symbols"), t("notes, chords or rests"), "{C4 D4 E4}:1")
                 stack[-1][1].append(("tuplet", (items, _suffix(m["tsuf"], where)["dur"]), where))
     if len(stack) > 1:
         kind, _, where = stack[-1]
-        _fail(where, f"«{kind}» mai chiusa", "«)x2»" if kind == "(" else "«}:1»",
+        _fail(where, t("“{group}” never closed", group=kind), t("“)x2”") if kind == "(" else t("“}:1”"),
               "(C4:.5 D4)x4" if kind == "(" else "{C4 D4 E4}:1")
     return stack[0][1]
 
@@ -409,11 +421,13 @@ def _melody(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[li
 
     def check_ties(where) -> None:
         for pitch, (i, at) in ties.items():
-            _fail(at, f"legatura «~» su {note_name(pitch)} senza seguito", "la stessa nota subito dopo", "C4:2~ C4:1")
+            _fail(at, t("tie “~” on {note} with nothing after it", note=note_name(pitch)),
+                  t("the same note right after"), "C4:2~ C4:1")
 
     def check_last(where) -> None:
         if bar_no > 1 and pos - bar_start > bpb:
-            _fail(where, f"la battuta {bar_no} ha {float(pos - bar_start):g} movimenti", f"al massimo {bpb}",
+            _fail(where, t("bar {bar} has {beats:g} beats", bar=bar_no, beats=float(pos - bar_start)),
+                  t("at most {beats}", beats=bpb),
                   "C4:2 D4 | E4:4 |")
 
     def play(tones: list, dur: Fraction, where) -> None:
@@ -468,13 +482,14 @@ def _melody(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[li
             if not length:
                 continue
             if length != bpb:
-                _fail(where, f"la battuta {bar_no} ha {float(length):g} movimenti", f"{bpb} (1 = un quarto)",
+                _fail(where, t("bar {bar} has {beats:g} beats", bar=bar_no, beats=float(length)),
+                      t("{beats} (1 = a quarter note)", beats=bpb),
                       "C4:1 D4 E4 F4 | G4:4 |")
             previous = [e._replace(start=e.start - bar_start) for e in out[bar_first:]]
             bar_start, bar_no, bar_first = pos, bar_no + 1, len(out)
         elif kind == "repeat":
             if previous is None or pos != bar_start:
-                _fail(where, "«%» fuori posto", "«%» da solo in una battuta, dopo una battuta intera",
+                _fail(where, t("“%” out of place"), t("“%” alone in a bar, after a full bar"),
                       "C4:1 D4 E4 F4 | % |")
             out += [e._replace(start=e.start + pos) for e in previous]
             pos += bpb
@@ -505,7 +520,7 @@ def _melody(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[li
 
 _BAR_LINE = re.compile(r"^\s*b(\d+)\s+(.*)$")
 _BAR_ITEM = re.compile(r"^(\d+(?:\.\d+)?):([A-G](?:##|bb|#|b)?-?\d)/(\d*\.?\d+)(?:@(\d*\.?\d+))?$")
-_BAR_HEADER = re.compile(r"movimento:nota|^\s*…|^\s*Nessuna nota")
+_BAR_HEADER = re.compile(r"beat:note|movimento:nota|^\s*…|^\s*No notes|^\s*Nessuna nota")  # it
 
 
 def _bar_form(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[list[_Ev], Fraction, int]:
@@ -515,18 +530,20 @@ def _bar_form(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[
             continue
         m = _BAR_LINE.match(text)
         if not m or int(m[1]) < 1:
-            _fail((row, 1), f"«{text.strip()[:30]}»", "una riga «bN movimento:nota/durata»", "b1  1:C4/1 3:G3/2@0.6")
+            _fail((row, 1), t("“{found}”", found=text.strip()[:30]), t("a line “bN beat:note/duration”"),
+                  "b1  1:C4/1 3:G3/2@0.6")
         for item in re.finditer(r"\S+", m[2]):
             found.append((int(m[1]), (row, m.start(2) + item.start() + 1), item[0]))
     if not found:
-        _fail((1, 1), "nessuna nota", "righe «bN movimento:nota/durata»", "b1  1:C4/1 3:G3/2@0.6")
+        _fail((1, 1), t("no notes"), t("lines “bN beat:note/duration”"), "b1  1:C4/1 3:G3/2@0.6")
     first = min(bar for bar, _, _ in found)
     events = []
     for bar, where, item in found:
         m = _BAR_ITEM.match(item)
         pitch = parse_note(m[2]) if m else None
         if not m or pitch is None or float(m[1]) < 1 or float(m[3]) <= 0 or (m[4] and float(m[4]) > 1):
-            _fail(where, f"«{item}»", "movimento:nota/durata[@forza], col movimento da 1", "b1  1:C4/1 3:G3/2@0.6")
+            _fail(where, t("“{found}”", found=item), t("beat:note/duration[@velocity], with beats from 1"),
+                  "b1  1:C4/1 3:G3/2@0.6")
         start = (bar - first) * bpb + Fraction(m[1]) - 1
         events.append(_Ev(start, Fraction(m[3]), pitch, float(m[4]) if m[4] else velocity))
     last = max(bar for bar, _, _ in found)
@@ -537,16 +554,22 @@ def _bar_form(lines: list[tuple[int, str]], bpb: int, velocity: float) -> tuple[
 # --- giri di accordi --------------------------------------------------------------
 
 _STYLES = {
-    "tenute": "tenute pad sustain tappeto lunghe lungo",
-    "quarti": "quarti ritmico comping pop",
-    "ottavi": "ottavi rock",
-    "levare": "levare offbeat skank reggae controtempo",
-    "stab": "stab house stacchi",
+    "tenute": "sustained held tenute pad sustain tappeto lunghe lungo",  # it
+    "quarti": "quarters quarter quarti ritmico rhythmic comping pop",  # it
+    "ottavi": "eighths eighth ottavi rock",  # it
+    "levare": "offbeat levare skank reggae controtempo",  # it
+    "stab": "stab house stacchi",  # it
     "charleston": "charleston jazz swing",
-    "arpeggio": "arpeggio arp arpeggiato",
+    "arpeggio": "arpeggio arp arpeggiato arpeggiated",
     "ballad": "ballad ballata",
-    "alberti": "alberti classico",
-    "basso": "basso bass fondamentali",
+    "alberti": "alberti classico classical",
+    "basso": "bass basso roots fondamentali",  # it
+}
+_STYLE_NAMES = {  # come si chiamano per chi scrive: gli id restano
+    "tenute": mark("sustained##chords"), "quarti": mark("quarters##chords"), "ottavi": mark("eighths##chords"),
+    "levare": mark("offbeat##chords"), "stab": mark("stab##chords"), "charleston": mark("charleston##chords"),
+    "arpeggio": mark("arpeggio##chords"), "ballad": mark("ballad##chords"), "alberti": mark("alberti##chords"),
+    "basso": mark("bass##chords"),  # it
 }
 # un carattere per sedicesimo: x attacco, - tiene, . pausa
 _RHYTHMS = {"quarti": "x--.", "ottavi": "x.x.", "levare": "..x.", "stab": "..x-", "charleston": "x-....x-........"}
@@ -560,7 +583,8 @@ def _style(name: str) -> str:
     for style, words in _STYLES.items():
         if key in words.split():
             return style
-    raise NotationError(f"Stile «{name}» sconosciuto; mi aspettavo uno tra: {', '.join(_STYLES)}. Esempio: stile: arpeggio")
+    raise NotationError(t("Unknown style “{name}”; expected one of: {styles}. Example: style: arpeggio",
+                          name=name, styles=", ".join(t(_STYLE_NAMES[s]) for s in _STYLES)))
 
 
 def _chord_mode(lines: list[tuple[int, str]]) -> bool:
@@ -605,7 +629,8 @@ def _progression(lines: list[tuple[int, str]], bpb: int) -> tuple[list[tuple[Fra
                 where = (row, segment.start() + word.start() + 1)
                 m = _CHORD_WORD.match(word[0])
                 if not m or (word[0] not in ("%", "-") and m[1] not in ("N", "NC", "N.C.") and not parse_chord(m[1])):
-                    _fail(where, f"accordo «{word[0]}»", "un accordo come C, Am7, Fmaj7, G7, Dm7b5, C/E, oppure % o -",
+                    _fail(where, t("chord “{chord}”", chord=word[0]),
+                          t("a chord like C, Am7, Fmaj7, G7, Dm7b5, C/E, or % or -"),
                           _EXAMPLE_CHORDS)
                 items.append((m[1], Fraction(m[2]) if m[2] else None, where))
             if items:
@@ -617,7 +642,7 @@ def _progression(lines: list[tuple[int, str]], bpb: int) -> tuple[list[tuple[Fra
         where = items[0][2]
         if items[0][0] == "%":
             if not previous or len(items) > 1:
-                _fail(where, "«%» fuori posto", "«%» da solo, dopo una battuta", "Am | % | F | G")
+                _fail(where, t("“%” out of place"), t("“%” alone, after a bar"), "Am | % | F | G")
             now = previous
         else:
             fixed = sum(d for _, d, _ in items if d)
@@ -625,19 +650,20 @@ def _progression(lines: list[tuple[int, str]], bpb: int) -> tuple[list[tuple[Fra
             # con «|» ogni battuta è intera; senza, un accordo dura una battuta o quello che si scrive
             share = (bpb - fixed) / free if free else Fraction(0)
             if barred and (share < 0 or (free and not share) or (not free and fixed != bpb)):
-                _fail(where, f"la battuta {number} somma {float(fixed):g} movimenti", f"{bpb}", "Am:2 F:2 | C | G")
+                _fail(where, t("bar {bar} adds up to {beats:g} beats", bar=number, beats=float(fixed)), f"{bpb}",
+                      "Am:2 F:2 | C | G")
             now, at = [], Fraction(0)
             for name, dur, spot in items:
                 dur = dur or (share if barred else Fraction(bpb))
                 if name == "%":
-                    _fail(spot, "«%» insieme ad altri accordi", "«%» da solo nella battuta", "Am | % | F | G")
+                    _fail(spot, t("“%” together with other chords"), t("“%” alone in the bar"), "Am | % | F | G")
                 if name == "-":
                     if now:
                         now[-1] = (now[-1][0], now[-1][1] + dur, now[-1][2])
                     elif out:
                         now.append((at, dur, out[-1][2]))
                     else:
-                        _fail(spot, "«-» senza un accordo prima", "un accordo da tenere", "Am - F - | G")
+                        _fail(spot, t("“-” with no chord before it"), t("a chord to hold"), "Am - F - | G")
                 else:
                     now.append((at, dur, parse_chord(name)))
                 at += dur
@@ -645,7 +671,7 @@ def _progression(lines: list[tuple[int, str]], bpb: int) -> tuple[list[tuple[Fra
         out += [(pos + at, dur, h) for at, dur, h in now]
         pos += sum((d for _, d, _ in now), Fraction(0))
     if not out:
-        _fail((1, 1), "nessun accordo", "un giro di accordi", _EXAMPLE_CHORDS)
+        _fail((1, 1), t("no chords"), t("a chord progression"), _EXAMPLE_CHORDS)
     length = pos
     return [(at + k * length, dur, h) for k in range(times) for at, dur, h in out], length * times
 
@@ -657,7 +683,7 @@ def _low(pc: int, floor: int) -> int:
 def _accompany(chords: list, style: str, velocity: float, octave: int, bpb: int) -> list[_Ev]:
     sounding = [(at, dur, h) for at, dur, h in chords if h]
     shift = 12 * octave
-    if style == "basso":
+    if style == "basso":  # it
         return [_Ev(at, dur, _low(h.bass, 28 + shift), velocity) for at, dur, h in sounding]
     voicings = lead([h for _, _, h in sounding], voices=4, low=52 + shift, high=76 + shift)
     out: list[_Ev] = []
@@ -695,7 +721,7 @@ def _accompany(chords: list, style: str, velocity: float, octave: int, bpb: int)
 
 # --- ingresso ---------------------------------------------------------------------
 
-_DIRECTIVE = re.compile(r"^\s*(stile|style|griglia|res|swing8|swing)\s*[:=]\s*(.+?)\s*%?\s*$", re.IGNORECASE)
+_DIRECTIVE = re.compile(r"^\s*(stile|style|griglia|grid|res|swing8|swing)\s*[:=]\s*(.+?)\s*%?\s*$", re.IGNORECASE)
 
 
 def parse_part(text: str, bpm: float = 120.0, *, beats: list[float] | None = None,
@@ -714,31 +740,31 @@ def parse_part(text: str, bpm: float = 120.0, *, beats: list[float] | None = Non
             key, value = m[1].lower(), m[2]
             if key in ("stile", "style"):
                 style = value
-            elif key in ("griglia", "res"):
+            elif key in ("griglia", "grid", "res"):  # it
                 res = _resolution(value, (row, 1), bpb)
             else:
                 number = value.rstrip("% ")
                 if not re.fullmatch(r"\d+(\.\d+)?", number) or not 50 <= float(number) <= 75:
-                    _fail((row, 1), f"swing «{value}»", "un numero da 50 (dritto) a 75", "swing: 58")
+                    _fail((row, 1), t("swing “{value}”", value=value), t("a number from 50 (straight) to 75"), "swing: 58")
                 swing, swing8 = (swing, float(number)) if key == "swing8" else (float(number), swing8)
         elif raw.strip() and not raw.strip().startswith(("//", "```")):
             lines.append((row, raw))
     if not lines:
-        raise NotationError(f"Testo vuoto: mi aspettavo note, accordi o una griglia di batteria. Esempio: {_EXAMPLE}")
+        raise NotationError(t("Empty text: expected notes, chords or a drum grid. Example: {example}", example=_EXAMPLE))
     if bars is not None and bars < 1:
-        raise NotationError(f"«bars» deve essere almeno 1, non {bars}. Esempio: bars=4")
+        raise NotationError(t("“bars” must be at least 1, not {bars}. Example: bars=4", bars=bars))
 
     found_chords: list = []
     first_bar = None
     lowered = [text.lower() if text.isascii() else _plain(text) for _, text in lines]
     if any(_BAR_LINE.match(t) and ":" in t and "/" in t for _, t in lines):
-        kind = "battute"
+        kind = "battute"  # it
         events, length, first_bar = _bar_form(lines, bpb, velocity)
     elif any(_DRUM_LINE.match(t) or _DRUMLIKE.match(t) for t in lowered):
-        kind = "batteria"
+        kind = "batteria"  # it
         events, length = _drums(lines, res, bpb, bars)
     elif _chord_mode(lines):
-        kind = "accordi"
+        kind = "accordi"  # it
         found_chords, length = _progression(lines, bpb)
         if bars:
             span = length
@@ -751,7 +777,7 @@ def parse_part(text: str, bpm: float = 120.0, *, beats: list[float] | None = Non
         kind = "note"
         events, length = _melody(lines, bpb, velocity)
 
-    if kind in ("note", "battute"):
+    if kind in ("note", "battute"):  # it
         if bars:
             span = Fraction(max(1, -(-length // bpb)) * bpb)
             copies = int(Fraction(bars * bpb) / span) + 1
@@ -759,10 +785,10 @@ def parse_part(text: str, bpm: float = 120.0, *, beats: list[float] | None = Non
                       if e.start + k * span < bars * bpb]
             events = [e._replace(dur=min(e.dur, bars * bpb - e.start)) for e in events]
             length = Fraction(bars * bpb)
-    if kind in ("note", "battute") and octave:
+    if kind in ("note", "battute") and octave:  # it
         events = [e._replace(pitch=e.pitch + 12 * octave) for e in events]
         if any(not 0 <= e.pitch <= 127 for e in events):
-            raise NotationError(f"Con ottava={octave} le note escono dall'estensione. Esempio: octave=1")
+            raise NotationError(t("With octave={octave} the notes fall out of range. Example: octave=1", octave=octave))
 
     def warp(beat: Fraction) -> float:
         return swing_beat(swing_beat(float(beat), swing8, 0.5), swing, 0.25)

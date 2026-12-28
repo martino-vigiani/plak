@@ -18,7 +18,7 @@ from pathlib import Path
 import _posixshmem
 import numpy as np
 
-from plak.core import paths
+from plak.core import lang, paths
 
 from .servizio import condivisa
 from .weights import Annullato, ErroreModello
@@ -138,7 +138,7 @@ class Processo:
                     if tentativo or codice != 0:
                         self._pulisci()
                         log.error("processo %s chiuso (codice %s), registro in %s", self.nome, codice, self.registro)
-                        raise ErroreModello("Il calcolo si è interrotto all'improvviso, forse per poca memoria. Riprovare.") from None
+                        raise ErroreModello(lang.t("The computation stopped suddenly, perhaps for lack of memory. Try again.")) from None
         finally:
             self._fila.release()
 
@@ -163,12 +163,13 @@ class Processo:
                 elif "annullato" in m:
                     raise Annullato
                 else:
-                    log.error("%s.%s: %s", self.nome, fn, m["errore"])
-                    if "No space left" in m["errore"] or ("requested and" in m["errore"] and "written" in m["errore"]):
-                        raise ErroreModello("Il disco è pieno. Liberare spazio e riprovare.")
-                    if "emory" in m["errore"]:
-                        raise ErroreModello("Memoria insufficiente per questo brano. Chiudere altre app e riprovare.")
-                    raise ErroreModello(f"Il calcolo non è riuscito ({m['errore'][:160]})")
+                    detto = m["errore"]  # it
+                    log.error("%s.%s: %s", self.nome, fn, detto)
+                    if "No space left" in detto or ("requested and" in detto and "written" in detto):
+                        raise ErroreModello(lang.t("The disk is full. Free up space and try again."))
+                    if "emory" in detto:
+                        raise ErroreModello(lang.t("Not enough memory for this song. Close other apps and try again."))
+                    raise ErroreModello(lang.t("The computation failed ({error})", error=detto[:160]))
         except (_Chiuso, ErroreModello):
             raise
         except BaseException:  # annullato, o `progress` ha sollevato: il processo deve smettere di lavorare

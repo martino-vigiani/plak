@@ -77,7 +77,7 @@ class History:
                 try:
                     project = self._again(project, item)
                 except Exception:
-                    log.exception("%s: da qui il giornale non si può riapplicare", self.path)
+                    log.exception("%s: the journal cannot be replayed from here", self.path)
                     self.broken = True
                     break
             self._replay(item, line)

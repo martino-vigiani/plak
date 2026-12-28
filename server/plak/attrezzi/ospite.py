@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from plak.core.errors import PlakError
+from plak.core.lang import t
 from plak.core.models import SAMPLE_RATE, Project
 
 LONGEST = 20 * 60 * SAMPLE_RATE
@@ -17,7 +18,7 @@ LONGEST = 20 * 60 * SAMPLE_RATE
 class Ospite:
     """`lavoro`: il progetto che si può cambiare; gli altri si leggono e basta."""
 
-    RICHIESTE = ("progetto", "trova", "secondi", "battuta", "movimenti", "audio", "parole", "frase", "ascolta", "intona", "altro", "applica", "nuovo_audio", "avanza")
+    RICHIESTE = ("progetto", "trova", "secondi", "battuta", "movimenti", "audio", "parole", "frase", "ascolta", "intona", "altro", "applica", "nuovo_audio", "avanza")  # it
 
     def __init__(self, store: Any, lavoro: str, avanza: Callable[[float, str], None] | None = None, autore: str = "claude",
                  annullato: Callable[[], bool] | None = None) -> None:
@@ -28,7 +29,7 @@ class Ospite:
 
     def __call__(self, nome: str, **dati: Any) -> Any:
         if nome not in self.RICHIESTE:
-            raise PlakError(f"Il banco non sa fare «{nome}»")
+            raise PlakError(t("The bench can’t do “{name}”", name=nome))
         with self._uno:
             try:
                 return getattr(self, f"_{nome}" if nome != "avanza" else "_segna")(**dati)
@@ -42,7 +43,7 @@ class Ospite:
 
     def _mio(self, progetto: str) -> None:
         if progetto != self.lavoro:
-            raise PlakError("Questo attrezzo può cambiare solo il progetto su cui lavora")
+            raise PlakError(t("This tool can only change the project it works on"))
 
     def _griglia(self, progetto: str):
         from plak.mcp.timeline import Grid
@@ -55,7 +56,13 @@ class Ospite:
     def _trova(self, progetto: str, quale: str) -> str:
         from plak.mcp import tracks
 
-        return tracks.find(self._json(progetto), str(quale))["id"]
+        brano, voluta = self._json(progetto), str(quale)
+        # «vocals» trova anche la traccia che si chiama «Voce», prima di cercare per ruolo (dove le tracce possono essere più d'una)
+        if (parole := tracks.ROLE_WORDS.get(voluta)) and not any(tracks.fold(x["name"]) == voluta for x in brano["tracks"]):
+            uguali = [x for x in brano["tracks"] if tracks.fold(x["name"]) in parole]
+            if len(uguali) == 1:
+                return uguali[0]["id"]
+        return tracks.find(brano, voluta)["id"]
 
     def _secondi(self, progetto: str, quando: str | float) -> float:
         return self._griglia(progetto).time(quando)
@@ -78,10 +85,10 @@ class Ospite:
         p: Project = self.store.get(progetto)
         end = min(p.duration, a if a is not None else p.duration)
         if (end - da) * SAMPLE_RATE > LONGEST:
-            raise PlakError("Troppo audio in una volta: al massimo 20 minuti")
+            raise PlakError(t("Too much audio at once: at most 20 minutes"))
         if traccia:         # da sola si sente anche se è muta
             plain = {"effects": [], "automation": {}, "gain_db": 0.0, "pan": 0.0} if asciutta else {}
-            p = p.model_copy(update={"tracks": [t.model_copy(update={"mute": False, "solo": False, **plain}) if t.id == traccia else t for t in p.tracks]})
+            p = p.model_copy(update={"tracks": [x.model_copy(update={"mute": False, "solo": False, **plain}) if x.id == traccia else x for x in p.tracks]})
         return mixdown.render(p, max(0.0, da), end, track_ids=[traccia] if traccia else None, apply_master=not traccia)
 
     def _parole(self, progetto: str, traccia: str | None) -> list[dict[str, Any]]:
@@ -117,7 +124,7 @@ class Ospite:
                       key=lambda r: (r["name"].casefold() != name, r["id"] == self.lavoro, bool(r.get("parent")), len(r["name"])))
         found = [r["id"] for r in rows if r["id"] == quale] or [r["id"] for r in near]
         if not found:
-            raise PlakError(f"Non c'è un progetto «{quale[:60]}»")
+            raise PlakError(t("There is no project “{name}”", name=quale[:60]))
         return found[0]
 
     def _applica(self, progetto: str, operazioni: list[dict[str, Any]], etichetta: str) -> None:
@@ -139,7 +146,7 @@ class Ospite:
         if sound.ndim == 1:
             sound = np.stack([sound, sound], 1)
         if sound.ndim != 2 or sound.shape[1] != 2 or not 0 < len(sound) <= LONGEST:
-            raise PlakError("Il suono deve essere stereo ([n, 2]) e durare meno di 20 minuti")
+            raise PlakError(t("The sound must be stereo ([n, 2]) and shorter than 20 minutes"))
         return self.store.add_asset(progetto, np.clip(np.nan_to_num(sound), -8, 8)).id
 
     def _segna(self, quanto: float, testo: str) -> None:

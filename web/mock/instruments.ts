@@ -1,19 +1,19 @@
 import type { InstrumentInfo } from "../src/types.ts";
 const f = (family: string, tags: string, ...names: string[]): InstrumentInfo[] => names.map((n, i) => ({
   id: `${family}.${n}`.toLowerCase().normalize("NFD").replace(/[^a-z0-9.]+/g, "-"), name: n, family, tags: tags.split(" "),
-  low: 24, high: 103, polyphonic: true, quality: ((i % 3) + 1) as 1 | 2 | 3, params: i === 0 ? { brightness: { min: 0, max: 1, default: 0.5, label: "Brillantezza" } } : {},
+  low: 24, high: 103, polyphonic: true, quality: ((i % 3) + 1) as 1 | 2 | 3, params: i === 0 ? { brightness: { min: 0, max: 1, default: 0.5, label: "Brightness" } } : {},
 }));
 export const instruments: InstrumentInfo[] = [
-  ...f("Tastiere", "caldo acustico", "Pianoforte a coda", "Pianoforte verticale", "Piano elettrico Rhodes", "Wurlitzer", "Clavinet", "Clavicembalo", "Celesta"),
-  ...f("Organi", "chiesa sostenuto", "Organo a canne, pieno", "Organo a canne, flauti", "Organo Hammond", "Armonium"),
-  ...f("Archi", "orchestra sostenuto", "Quartetto d'archi", "Sezione d'archi", "Archi pizzicati", "Violino solo", "Violoncello solo", "Contrabbasso con arco"),
-  ...f("Fiati", "legni", "Flauto", "Clarinetto", "Oboe", "Sax contralto", "Sax tenore"),
-  ...f("Ottoni", "orchestra", "Sezione di ottoni", "Tromba con sordina", "Corno francese", "Trombone"),
-  ...f("Chitarre", "corde", "Chitarra acustica", "Chitarra classica", "Chitarra elettrica pulita", "Chitarra distorta"),
-  ...f("Bassi", "grave", "Basso elettrico con le dita", "Basso con plettro", "Contrabbasso pizzicato", "Basso synth", "Sub 808"),
-  ...f("Batterie", "ritmo", "Batteria acustica", "Batteria jazz con spazzole", "TR-808", "TR-909", "Batteria lo-fi"),
-  ...f("Percussioni", "ritmo", "Vibrafono", "Marimba", "Glockenspiel", "Congas"),
-  ...f("Voci", "coro", "Coro misto", "Coro di voci bianche"),
-  ...f("Synth", "pad elettronico", "Pad caldo", "Pad di vetro", "Lead analogico", "Pluck digitale", "Arpeggio notturno"),
-  ...f("Dal mondo", "acustico", "Sitar", "Koto", "Kalimba", "Fisarmonica"),
+  ...f("Keys", "warm acoustic", "Grand piano", "Upright piano", "Rhodes electric piano", "Wurlitzer", "Clavinet", "Harpsichord", "Celesta"),
+  ...f("Organs", "church sustained", "Pipe organ, full", "Pipe organ, flutes", "Hammond organ", "Harmonium"),
+  ...f("Strings", "orchestra sustained", "String quartet", "String section", "Pizzicato strings", "Solo violin", "Solo cello", "Bowed double bass"),
+  ...f("Woodwinds", "wood", "Flute", "Clarinet", "Oboe", "Alto sax", "Tenor sax"),
+  ...f("Brass", "orchestra", "Brass section", "Muted trumpet", "French horn", "Trombone"),
+  ...f("Guitars", "strings", "Acoustic guitar", "Classical guitar", "Clean electric guitar", "Distorted guitar"),
+  ...f("Basses", "low", "Fingered electric bass", "Picked bass", "Pizzicato double bass", "Synth bass", "Sub 808"),
+  ...f("Drums", "rhythm", "Acoustic drums", "Jazz drums with brushes", "TR-808", "TR-909", "Lo-fi drums"),
+  ...f("Percussion", "rhythm", "Vibraphone", "Marimba", "Glockenspiel", "Congas"),
+  ...f("Voices", "choir", "Mixed choir", "Children's choir"),
+  ...f("Synth", "pad electronic", "Warm pad", "Glass pad", "Analog lead", "Digital pluck", "Night arpeggio"),
+  ...f("World", "acoustic", "Sitar", "Koto", "Kalimba", "Accordion"),
 ];

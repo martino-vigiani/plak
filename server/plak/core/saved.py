@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import assets, events, files, paths
+from . import assets, events, files, lang, paths
 from .errors import NotFound, PlakError
 from .models import Project, Track, new_id
 from .files import write_atomic
@@ -68,7 +68,7 @@ def listing() -> list[dict[str, Any]]:
 def get(saved_id: str) -> dict[str, Any]:
     data = _read(folder() / saved_id) if _ID.match(saved_id) else None
     if data is None:
-        raise NotFound(f"Il salvato «{saved_id}» non esiste")
+        raise NotFound(lang.t("Saved item “{id}” does not exist", id=saved_id))
     return data
 
 
@@ -76,7 +76,7 @@ def _alone(p: Project, *track_ids: str) -> Project:
     """Il progetto con quelle tracce sole, nell'ordine chiesto."""
     known = {t.id: t for t in p.tracks}
     if missing := [i for i in track_ids if i not in known]:
-        raise NotFound(f"La traccia «{missing[0]}» non esiste in «{p.name}»")
+        raise NotFound(lang.t("Track “{id}” does not exist in “{name}”", id=missing[0], name=p.name))
     return p.model_copy(update={"tracks": [known[i].model_copy(update={"mute": False, "solo": False}) for i in track_ids]})
 
 
@@ -99,13 +99,13 @@ def save_together(project_id: str, pieces: dict[str, str], name: str, note: str,
     whole = store.get(project_id)
     end = min(end, whole.duration)
     if not name.strip() or not note.strip():
-        raise PlakError("Un insieme vuole un nome e il testo che spiega come rifarlo")
+        raise PlakError(lang.t("A set needs a name and a note on how to rebuild it"))
     if not 0 < len(pieces) <= PIECES:
-        raise PlakError(f"Un insieme ha da 1 a {PIECES} tracce")
+        raise PlakError(lang.t("A set has 1 to {n} tracks", n=PIECES))
     if len(note) > TEXT:
-        raise PlakError(f"Il testo è di {len(note)} caratteri: al massimo {TEXT}")
+        raise PlakError(lang.t("The note is {n} characters long: {max} at most", n=len(note), max=TEXT))
     if not 0 <= start < end or end - start > SPAN:
-        raise PlakError(f"Il tratto sta fra 0 e {whole.duration:.1f} s ed è lungo al massimo {SPAN:.0f} s")
+        raise PlakError(lang.t("The range must be between 0 and {end} s and at most {max} s long", end=f"{whole.duration:.1f}", max=f"{SPAN:.0f}"))
     p = _alone(whole, *pieces)
     # Chi suona e come suona si prendono dal brano intero, basi e vuoti compresi, prima di toccare l'archivio.
     heard = paths.cache_dir() / f"export-{os.urandom(8).hex()}.m4a"
@@ -160,7 +160,7 @@ def remove(saved_id: str) -> None:
         get(saved_id)
         target = _trash() / saved_id
         if os.path.lexists(target) and not files.remove(target, folder()):
-            raise PlakError("Il cestino dei salvati non è accessibile")
+            raise PlakError(lang.t("The trash of saved items is not accessible"))
         os.utime(folder() / saved_id, follow_symlinks=False)       # da adesso contano i giorni
         (folder() / saved_id).rename(target)
     events.publish({"type": "saved"})
@@ -169,7 +169,7 @@ def remove(saved_id: str) -> None:
 def heard(saved_id: str) -> Path:
     path = folder() / saved_id / HEARD
     if not get(saved_id).get("heard") or not path.exists():
-        raise NotFound("Di questo salvato non c'è l'ascolto")
+        raise NotFound(lang.t("This saved item has no audio"))
     return path
 
 
@@ -177,9 +177,9 @@ def restore(saved_id: str) -> dict[str, Any]:
     source, target = _trash() / saved_id, folder() / saved_id
     with _lock:
         if not _ID.match(saved_id) or (data := _read(source)) is None or target.exists():
-            raise NotFound(f"Il salvato «{saved_id}» non è nel cestino")
+            raise NotFound(lang.t("Saved item “{id}” is not in the trash", id=saved_id))
         if any(_twin(d, data["projectId"], data["trackId"], data["name"]) for d in _all()):
-            raise PlakError(f"«{data['name']}» è già di nuovo fra i salvati")
+            raise PlakError(lang.t("“{name}” is already back among the saved items", name=data["name"]))
         source.rename(target)
     events.publish({"type": "saved"})
     return summary(get(saved_id))
@@ -199,15 +199,15 @@ def use(target_id: str, how: str, saved_id: str | None = None, project_id: str |
             if how == "copy":
                 return _together(target_id, data, source, home, [track_id] if track_id else [t.id for t in source.tracks], at, author, store)
             if not track_id:
-                raise PlakError(f"«{data['name']}» è un insieme: indica di quale pezzo vuoi il suono")
+                raise PlakError(lang.t("“{name}” is a set: say which part you want the sound of", name=data["name"]))
             source = _alone(source, track_id)
     elif project_id and track_id:
         source, home = _alone(store.get(project_id), track_id), store.asset_folder(project_id)
     else:
-        raise PlakError("Indica un salvato, o progetto e traccia da cui prendere")
+        raise PlakError(lang.t("Give a saved item, or a project and a track to take from"))
     target, track = store.get(target_id), source.tracks[0]
     effects = [{**e.json_dict(), "id": new_id("fx")} for e in track.effects if e.type != "duck"]   # il duck cita una traccia che qui non c'è
-    label = f"Il suono di {track.name}" if how == "sound" else f"{track.name} da un altro progetto"
+    label = lang.t("Sound of {name}", name=track.name) if how == "sound" else lang.t("{name} from another project", name=track.name)
     if how == "sound":
         ops, made = _sound(target, track, effects, onto, name)
     elif how == "copy":
@@ -215,10 +215,10 @@ def use(target_id: str, how: str, saved_id: str | None = None, project_id: str |
             if assets.exists(home, i):
                 assets.link(home, store.asset_folder(target_id), i)
         made, copy = new_id("trk"), _fitted(source, target, store.asset_folder(target_id))
-        copy.update(id=made, name=name.strip()[:120] or track.name, origin=f"da {source.name}"[:120])
+        copy.update(id=made, name=name.strip()[:120] or track.name, origin=lang.t("from {name}", name=source.name)[:120])
         ops = [{"op": "track.add", "track": copy}]
     else:
-        raise PlakError("«how» può essere copy o sound")
+        raise PlakError(lang.t("“how” can be copy or sound"))
     after = store.apply(target_id, ops, label=label, author=author)
     return {"projectId": target_id, "trackId": made, "revision": after.revision}
 
@@ -235,11 +235,11 @@ def _together(target_id: str, data: dict[str, Any], source: Project, home: Path,
             continue        # nel tratto non suona
         copy = _fitted(one, target, store.asset_folder(target_id))
         made.append(new_id("trk"))
-        copy.update(id=made[-1], name=t.name, origin=f"da {data['name']}"[:120])
+        copy.update(id=made[-1], name=t.name, origin=lang.t("from {name}", name=data["name"])[:120])
         ops.append({"op": "track.add", "track": copy})
     if not ops:
-        raise PlakError("In quel tratto questi pezzi non suonano")
-    after = store.apply(target_id, ops, label=f"«{data['name']}» da un altro progetto"[:120], author=author)
+        raise PlakError(lang.t("These parts do not play in that range"))
+    after = store.apply(target_id, ops, label=lang.t("“{name}” from another project", name=data["name"])[:120], author=author)
     return {"projectId": target_id, "trackId": made[0], "trackIds": made, "revision": after.revision}
 
 
@@ -277,20 +277,20 @@ def _between(x: float, times: list[float], values: list[float]) -> float:
 def _sound(target: Project, track: Track, effects: list[dict[str, Any]], onto: str | None, name: str) -> tuple[list[dict[str, Any]], str]:
     if onto is None:
         if track.kind != "midi":
-            raise PlakError(f"«{track.name}» è audio: di lei si possono riusare gli effetti su un'altra traccia, o l'intera parte")
+            raise PlakError(lang.t("“{name}” is audio: you can reuse its effects on another track, or the whole part", name=track.name))
         made = new_id("trk")
         return [{"op": "track.add", "track": {"id": made, "name": name.strip()[:120] or track.name, "kind": "midi", "role": track.role, "gainDb": track.gain_db, "pan": track.pan,
-                 "instrument": track.instrument, "instrumentParams": track.instrument_params, "effects": effects, "origin": "salvato"}}], made
+                 "instrument": track.instrument, "instrumentParams": track.instrument_params, "effects": effects, "origin": "salvato"}}], made     # un codice, lo legge la dashboard: # it
     other = next((t for t in target.tracks if t.id == onto), None)
     if other is None:
-        raise NotFound(f"La traccia «{onto}» non esiste nel progetto")
+        raise NotFound(lang.t("Track “{id}” is not in the project", id=onto))
     ops: list[dict[str, Any]] = []
     if track.kind == other.kind == "midi":
         ops.append({"op": "track.update", "trackId": onto, "patch": {"instrument": track.instrument, "instrumentParams": track.instrument_params}})
     ops += [{"op": "effect.remove", "target": onto, "effectId": e.id} for e in other.effects if e.type != "duck"]
     ops += [{"op": "effect.add", "target": onto, "effect": e} for e in effects]
     if not ops:
-        raise PlakError(f"«{track.name}» non ha né strumento né effetti da riusare")
+        raise PlakError(lang.t("“{name}” has no instrument or effects to reuse", name=track.name))
     return ops, onto
 
 

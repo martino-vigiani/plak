@@ -1,9 +1,12 @@
-"""Nastro che si ferma: rallentamento da giradischi subito prima di un punto."""
+"""Tape stop: a turntable slowdown right before a point."""
 import numpy as np
 
-PARAMETRI = {"punto": ("", "dove il disco è fermo e il brano riparte: «battuta 9»"),
-             "movimenti": (2.0, "quanto dura il rallentamento, in movimenti (1 = un quarto)"),
-             "tracce": ("tutte", "«tutte» o una sola: «batteria», «voce»")}
+from plak.core import lang
+
+PARAMETERS = {"at": ("", "where the record is stopped and the song restarts: “bar 9”"),
+              "beats": (2.0, "how long the slowdown lasts, in beats (1 = one quarter note)"),
+              "tracks": ("all", "“all” or a single one: “drums”, “vocals”")}
+ALIASES = {"punto": "at", "movimenti": "beats", "tracce": "tracks"}  # it
 SR = 48_000
 
 
@@ -12,7 +15,7 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
     ops, toccate, note = [], [], None
     for t in quali:
         midi = t["kind"] == "midi"
-        x = o.audio(t["id"], da, a, asciutta=not midi)
+        x = o.audio(t["id"], da, a, dry=not midi)
         if np.abs(x).max(initial=0) < 1e-4:
             continue
         y = trasforma(np.array(x, np.float64))
@@ -44,13 +47,13 @@ def _sostituisci(o, quali, da, a, trasforma, nome):
             elif not testa:
                 ops.append({"op": "clip.remove", **base})
         ops.append({"op": "clip.add", "trackId": t["id"], "clip": {"name": nome, "start": da, "duration": len(y) / SR,
-                    "assetId": o.nuovo_audio(y), "fadeIn": 0.004, "fadeOut": 0.004}})
+                    "assetId": o.new_audio(y), "fadeIn": 0.004, "fadeOut": 0.004}})
     if note is not None:
         ops.append({"op": "track.add", "track": {"name": nome, "kind": "audio", "role": "fx", "clips": [
-            {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.nuovo_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
+            {"name": nome, "start": da, "duration": len(note) / SR, "assetId": o.new_audio(note), "fadeIn": 0.004, "fadeOut": 0.004}]}})
     if not toccate:
-        raise ValueError("Lì non suona niente: scegli un altro punto o un'altra traccia")
-    o.applica(ops, f"{nome} a battuta {o.battuta(a)}")
+        raise ValueError("Nothing plays there: pick another point or another track")
+    o.apply(ops, lang.t("{name} at bar {bar}", name=nome, bar=o.bar(a)))
     return toccate
 
 
@@ -65,36 +68,36 @@ def _frena(x):
     return y
 
 
-def esegui(o, punto, movimenti, tracce):
-    if not punto:
-        raise ValueError("Indica «punto»: dove il nastro è fermo, per esempio «battuta 9»")
-    a = o.secondi(punto)
-    dur = o.progetto["duration"]
-    lungo = max(0.25, min(16.0, float(movimenti))) * 60 / o.progetto["bpm"]
+def run(o, at, beats, tracks):
+    if not at:
+        raise ValueError("Give `at`: where the tape is stopped, for example “bar 9”")
+    a = o.seconds(at)
+    dur = o.project["duration"]
+    lungo = max(0.25, min(16.0, float(beats))) * 60 / o.project["bpm"]
     if a > dur + 0.01:
-        raise ValueError(f"Il punto è oltre la fine del brano ({dur:.1f} s)")
+        raise ValueError(f"The point is past the end of the song ({dur:.1f} s)")
     a = min(a, dur)
     da = a - lungo
     if da < 0:
-        raise ValueError("Il punto è troppo vicino all'inizio: usa meno «movimenti» o un punto più avanti")
-    quali = o.tracce() if tracce in ("", "tutte") else [o.traccia(tracce)]
-    toccate = _sostituisci(o, quali, da, a, _frena, "Nastro fermo")
-    return (f"Nastro che si ferma da battuta {o.battuta(da)} a {o.battuta(a)} ({da:.2f}–{a:.2f} s) su {', '.join(toccate)}. "
-            "A quel punto il brano riparte di colpo.")
+        raise ValueError("The point is too close to the start: use fewer `beats` or a later point")
+    quali = o.tracks() if tracks in ("", "all", "tutte") else [o.track(tracks)]  # it
+    toccate = _sostituisci(o, quali, da, a, _frena, lang.t("Tape stop"))
+    return (f"Tape stop from bar {o.bar(da)} to {o.bar(a)} ({da:.2f}–{a:.2f} s) on {', '.join(toccate)}. "
+            "At that point the song restarts at once.")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(8 * SR)) / SR
     x = (0.3 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
-    tid = o.nuova_traccia("Synth", np.stack([x, x], 1), ruolo="synth")
-    assert "3.00–4.00" in esegui(o, "4", 2.0, "tutte")
-    y = o.audio(tid, asciutta=True)[:, 0]
+    tid = o.new_track("Synth", np.stack([x, x], 1), role="synth")
+    assert "3.00–4.00" in run(o, "4", 2.0, "all")
+    y = o.audio(tid, dry=True)[:, 0]
     hz = lambda s: np.sum(np.diff(np.signbit(y[int(s * SR): int((s + 0.05) * SR)]).astype(int)) != 0) * 10
     assert abs(hz(2.0) - 1000) <= 20 and hz(3.05) > 900 and 400 < hz(3.5) < 600 and hz(3.85) < 250, (hz(3.05), hz(3.5), hz(3.85))
     assert abs(hz(4.2) - 1000) <= 20 and np.abs(np.diff(y)).max() < 0.05
     for troppo in (("0.3", 2.0), ("20", 2.0), ("", 2.0)):
         try:
-            esegui(o, *troppo, "tutte")
+            run(o, *troppo, "all")
         except ValueError:
             continue
         raise AssertionError(troppo)

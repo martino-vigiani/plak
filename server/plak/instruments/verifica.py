@@ -7,6 +7,7 @@ import time
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+from plak.core.lang import t
 from plak.core.models import Note
 
 from . import catalog
@@ -87,30 +88,30 @@ def scatti(sid: str) -> float:
 def controlla(sid: str) -> dict:
     s = catalog.strumento(sid)
     note, durata = frase_di_prova(s)
-    t = time.perf_counter()
+    t0 = time.perf_counter()
     x = render_notes(sid, note, durata)
-    r = {"id": sid, "ms": round((time.perf_counter() - t) * 1000), "lufs": round(sonorita(x), 1), "picco": round(float(np.abs(x).max()), 2), "guai": []}
+    r = {"id": sid, "ms": round((time.perf_counter() - t0) * 1000), "lufs": round(sonorita(x), 1), "picco": round(float(np.abs(x).max()), 2), "guai": []}
     if not np.isfinite(x).all():
-        r["guai"].append("valori non finiti")
+        r["guai"].append(t("NaN or infinite values"))
     if abs(float(x.mean())) > .003:
-        r["guai"].append(f"continua {x.mean():.4f}")
+        r["guai"].append(t("DC offset {value:.4f}", value=x.mean()))
     if len(x) < round(durata * SR) or np.abs(x[-1]).max() > 1e-3 or np.abs(x[0]).max() > .03:
-        r["guai"].append("bordi")
+        r["guai"].append(t("edges"))
     if not s.kit:
         mute, dislivello = estensione(sid)
         r["dislivello"] = round(dislivello, 1)
         if mute:
-            r["guai"].append(f"mute {mute}")
+            r["guai"].append(t("silent {keys}", keys=mute))
         r["scatto"] = round(scatti(sid), 1)
         if r["scatto"] > 20:
-            r["guai"].append(f"scatto {r['scatto']} dB")
+            r["guai"].append(t("click {db} dB", db=r["scatto"]))
         if sid not in NON_INTONATI:
             m = intonazione(sid)
             r["cent"] = [(k, round(d, 1), round(f, 2)) for k, d, f, _ in m]
             if male := [(k, round(d, 1)) for k, d, f, _ in m if abs(d) > (12 if sid.startswith(BATTIMENTI) else 3) and f > .3]:
-                r["guai"].append(f"cent {male}")
+                r["guai"].append(t("cent {keys}", keys=male))
             if ott := [(k, o) for k, _, _, o in m if o and not (o < 0 and sid.startswith(OTTAVA_SOTTO))]:
-                r["guai"].append(f"ottava {ott}")
+                r["guai"].append(t("octave {keys}", keys=ott))
     return r
 
 
@@ -121,8 +122,9 @@ def main() -> None:
         r = controlla(sid)
         male += bool(r["guai"])
         cent = " ".join(f"{k}:{d:+.1f}" + ("?" if f <= .3 else "") for k, d, f in r.get("cent", []))
-        print(f"{sid:32s} {r['ms']:5d} ms {r['lufs']:6.1f} LUFS picco {r['picco']:.2f} dislivello {r.get('dislivello', '-')} scatto {r.get('scatto', '-')} cent {cent} {'<<< ' + '; '.join(r['guai']) if r['guai'] else ''}", flush=True)
-    print(f"{len(scelti)} strumenti, {male} da guardare")
+        print(t("{id:32s} {ms:5d} ms {lufs:6.1f} LUFS peak {peak:.2f} spread {spread} click {click} cent {cent} {issues}", id=sid, ms=r["ms"], lufs=r["lufs"], peak=r["picco"],
+                spread=r.get("dislivello", "-"), click=r.get("scatto", "-"), cent=cent, issues="<<< " + "; ".join(r["guai"]) if r["guai"] else ""), flush=True)
+    print(t("{n} instruments, {bad} to look at", n=len(scelti), bad=male))
 
 
 if __name__ == "__main__":

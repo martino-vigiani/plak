@@ -1,10 +1,13 @@
-"""Fa spazio alla voce: scava le frequenze medie della base solo mentre si canta."""
+"""Makes room for the voice: dips the backing’s mids only while someone sings."""
 import numpy as np
 
-PARAMETRI = {"quanto": (4.0, "di quanti dB scavare (2 leggero, 6 deciso)"),
-             "voce": ("voce", "la traccia che comanda"),
-             "basi": ("", "tracce da scavare separate da virgola, vuoto = tutti gli strumenti tranne batteria e basso"),
-             "solo_medie": (True, "vero = scava solo intorno a 2 kHz; falso = abbassa tutto il volume")}
+from plak.core import lang
+
+PARAMETERS = {"amount": (4.0, "how many dB to dip (2 gentle, 6 strong)"),
+              "vocals": ("vocals", "the track that drives it"),
+              "backing": ("", "tracks to dip, comma separated, empty = every instrument except drums and bass"),
+              "mids_only": (True, "true = dips only around 2 kHz; false = lowers the whole volume")}
+ALIASES = {"quanto": "amount", "voce": "vocals", "basi": "backing", "solo_medie": "mids_only"}  # it
 SR = 48_000
 BASI = ("other", "piano", "guitar", "keys", "synth", "pad", "strings", "brass", "winds", "lead")
 
@@ -20,13 +23,13 @@ def _automazione(punti, base, zone, prima, dopo):
     return [{"time": float(s), "value": round(float(np.clip(v, -100, 24)), 3)} for s, v in zip(tt, vecchi + delta)]
 
 
-def esegui(o, quanto, voce, basi, solo_medie):
-    v = o.traccia(voce)
-    quali = [o.traccia(n.strip()) for n in basi.split(",") if n.strip()] if basi else o.tracce(*BASI)
+def run(o, amount, vocals, backing, mids_only):
+    v = o.track(vocals)
+    quali = [o.track(n.strip()) for n in backing.split(",") if n.strip()] if backing else o.tracks(*BASI)
     quali = [t for t in quali if t["id"] != v["id"]]
     if not quali:
-        raise ValueError("Non ci sono strumenti da scavare: separa prima il brano o nominali in «basi»")
-    dur = o.progetto["duration"]
+        raise ValueError("There are no instruments to dip: separate the song first or name them in `backing`")
+    dur = o.project["duration"]
     pezzi = []
     for da in np.arange(0.0, dur - 0.01, 30.0):
         x = o.audio(v["id"], da, min(dur, da + 30))
@@ -34,7 +37,7 @@ def esegui(o, quanto, voce, basi, solo_medie):
         pezzi.append((x[: m * 480] ** 2).reshape(m, 960).mean(1))
     db = 10 * np.log10(np.concatenate(pezzi or [np.zeros(1)]) + 1e-12)
     if not (db > -50).any():
-        raise ValueError(f"«{v['name']}» è in silenzio: non c'è un canto a cui fare spazio")
+        raise ValueError(f"“{v['name']}” is silent: there is no singing to make room for")
     canta = db > max(float(np.percentile(db[db > -50], 95)) - 24, -50)
     bordi = np.flatnonzero(np.diff(np.r_[0, canta.astype(np.int8), 0])).reshape(-1, 2) * 0.01
     zone = []
@@ -43,13 +46,13 @@ def esegui(o, quanto, voce, basi, solo_medie):
             zone[-1][1] = b
         else:
             zone.append([a, b])
-    giu = -min(24.0, abs(float(quanto)))
+    giu = -min(24.0, abs(float(amount)))
     zone = [(max(0.0, float(a) - 0.02), min(dur, float(b)), giu) for a, b in zone if b - a >= 0.15]
     if not zone:
-        raise ValueError("Il canto è fatto solo di schegge brevissime: controlla che la traccia sia quella giusta")
+        raise ValueError("The singing is only tiny fragments: check that this is the right track")
     ops = []
     for t in quali:
-        if solo_medie:
+        if mids_only:
             eq = "fx_spazio_" + t["id"][-10:]
             param = f"{eq}.midGain"
             if not any(f["id"] == eq for f in t["effects"]):
@@ -60,31 +63,31 @@ def esegui(o, quanto, voce, basi, solo_medie):
             param = "gainDb"
             punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.12, 0.25)
         ops.append({"op": "automation.set", "trackId": t["id"], "param": param, "points": punti})
-    o.applica(ops, f"Spazio alla voce ({giu:g} dB)")
+    o.apply(ops, lang.t("Room for the vocals ({db} dB)", db=f"{giu:g}"))
     totale = sum(b - a for a, b, _ in zone)
-    come = "scavando intorno a 2 kHz" if solo_medie else "abbassando il volume"
-    return (f"Fatto spazio a «{v['name']}» {come} di {-giu:g} dB su {', '.join(t['name'] for t in quali)}, "
-            f"solo nei {len(zone)} tratti cantati ({totale:.0f} s su {dur:.0f}).")
+    come = "dipping around 2 kHz" if mids_only else "lowering the volume"
+    return (f"Made room for “{v['name']}” by {come}: {-giu:g} dB on {', '.join(t['name'] for t in quali)}, "
+            f"only in the {len(zone)} sung stretches ({totale:.0f} s of {dur:.0f}).")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(8 * SR)) / SR
 
     def due(x):
         return np.stack([x, x], 1).astype(np.float32)
 
-    o.nuova_traccia("Voce", due(0.3 * np.sin(2 * np.pi * 500 * t) * ((t > 2) & (t < 4))), ruolo="vocals")
-    tid = o.nuova_traccia("Pianoforte", due(0.1 * np.sin(2 * np.pi * 2000 * t) + 0.1 * np.sin(2 * np.pi * 100 * t)), ruolo="piano")
+    o.new_track("Vocals", due(0.3 * np.sin(2 * np.pi * 500 * t) * ((t > 2) & (t < 4))), role="vocals")
+    tid = o.new_track("Piano", due(0.1 * np.sin(2 * np.pi * 2000 * t) + 0.1 * np.sin(2 * np.pi * 100 * t)), role="piano")
 
     def quanta(f, da):
         y = o.audio(tid, da, da + 1)[:, 0]
         return 20 * np.log10(2 * abs(np.exp(-2j * np.pi * f * np.arange(len(y)) / SR) @ y) / len(y) + 1e-9)
 
     medie, basse = quanta(2000, 2.5), quanta(100, 2.5)
-    testo = esegui(o, 6.0, "voce", "", True)
-    assert "Pianoforte" in testo and "1 tratti" in testo, testo
+    testo = run(o, 6.0, "vocals", "", True)
+    assert "Piano" in testo and "1 sung stretches" in testo, testo
     assert abs(quanta(2000, 2.5) - medie + 6) < 0.7 and abs(quanta(100, 2.5) - basse) < 0.3 and abs(quanta(2000, 5.5) - medie) < 0.3
-    esegui(o, 6.0, "voce", "", True)
-    assert len(o.traccia(tid)["effects"]) == 1 and abs(quanta(2000, 2.5) - medie + 6) < 0.7
-    esegui(o, 6.0, "voce", "Pianoforte", False)
+    run(o, 6.0, "vocals", "", True)
+    assert len(o.track(tid)["effects"]) == 1 and abs(quanta(2000, 2.5) - medie + 6) < 0.7
+    run(o, 6.0, "vocals", "Piano", False)
     assert quanta(100, 2.5) < basse - 5 and abs(quanta(100, 5.5) - basse) < 0.3

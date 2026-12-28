@@ -44,13 +44,13 @@ def scene(p: Project, start: float, end: float, render) -> str:
             continue
         audio = render(p, edges[0], edges[-1], track_ids=[t.id], apply_master=False)
         rows.append((fmt.clean(t.name, 40), livelli(audio, [e - edges[0] for e in edges])))
-    lines = [f"Da {fmt.clock(start)} a {fmt.clock(end)} (battute {grid.label(start)}–{grid.label(end)}), {fmt.num(p.bpm)} bpm, {p.key or 'tonalità ignota'}, {per} movimenti a battuta.",
-             f"Chi suona, un segno per movimento e «|» a ogni battuta, dalla {bars[0]} alla {bars[-1]} ({LEGENDA}):", *disegna(rows, per)]
+    lines = [f"From {fmt.clock(start)} to {fmt.clock(end)} (bars {grid.label(start)}–{grid.label(end)}), {fmt.num(p.bpm)} bpm, {p.key or 'unknown key'}, {per} beats per bar.",
+             f"Who plays, one mark per beat and “|” at each bar, from bar {bars[0]} to bar {bars[-1]} ({LEGENDA}):", *disegna(rows, per)]
     chords = []
     for b in bars:
         a, z = grid.bar_start(b), grid.bar_start(b + 1)
         inside = [c.name for c in p.chords if min(c.end, z) - max(c.start, a) > (z - a) * 0.2]
         chords.append(" ".join(n for i, n in enumerate(inside) if not i or n != inside[i - 1]) or "-")
     if p.chords:
-        lines.append(f"Accordi: {' | '.join(chords)}")
+        lines.append(f"Chords: {' | '.join(chords)}")
     return "\n".join(lines)[:6000]

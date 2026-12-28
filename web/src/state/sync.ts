@@ -1,5 +1,6 @@
 /** Collegamento col demone: progetto aperto, modifiche ottimistiche, eventi, riconnessione. */
 import { player, setEngineProject } from "../audio/player.ts";
+import { t } from "../i18n.ts";
 import { applyOps, predictable, reconcile, type Op } from "../model/ops.ts";
 import type { Job, Project } from "../types.ts";
 import { agentEvent, hush, loadChat } from "./chat.ts";
@@ -66,13 +67,13 @@ export function commit(ops: Op[], label: string, o: { undo?: string } = {}): Pro
       base = p.revision >= base.revision ? p : base;
       if (!queue.length) settle();
       show();
-      if (o.undo) toast(o.undo, { edit: true, action: { label: "Annulla", run: () => void undo() } });
+      if (o.undo) toast(o.undo, { edit: true, action: { label: t("Undo"), run: () => void undo() } });
     } catch (e) {
       queue = queue.filter((b) => b !== batch);
       if (!queue.length) settle();
       // `show` riparte da `base`: si torna a ciò che il server conosce davvero.
       show();
-      if (e instanceof ApiError && !e.status) toast("Plak non risponde: la modifica non è stata salvata", { tone: "error" }); else oops(e);
+      if (e instanceof ApiError && !e.status) toast(t("Plak isn’t responding: the change wasn’t saved"), { tone: "error" }); else oops(e);
     }
   });
   chain = run;
@@ -88,7 +89,7 @@ async function step(kind: "undo" | "redo"): Promise<boolean> {
   if (!id) return false;
   await chain;
   try { accept(await api[kind](id)); return true; } catch (e) {
-    toast(e instanceof ApiError ? e.message : kind === "undo" ? "Non c'è altro da annullare" : "Non c'è altro da ripetere");
+    toast(e instanceof ApiError ? e.message : kind === "undo" ? t("Nothing left to undo") : t("Nothing left to redo"));
     return false;
   }
 }
@@ -98,7 +99,7 @@ export const redo = async (): Promise<void> => { await step("redo"); };
 /** Va a un punto dello storico, un passo alla volta: `steps` positivo torna indietro, negativo va avanti. */
 export async function backTo(steps: number): Promise<void> {
   const walk = async (n: number) => { for (let i = 0; i < Math.abs(n); i++) if (!(await step(n > 0 ? "undo" : "redo"))) return false; return true; };
-  if (steps && await walk(steps)) toast(steps > 0 ? "Tornato al punto scelto" : "Modifiche ripristinate", { edit: true, action: { label: steps > 0 ? "Ripristina" : "Annulla", run: () => void walk(-steps) } });
+  if (steps && await walk(steps)) toast(steps > 0 ? t("Back to the chosen point") : t("Changes restored"), { edit: true, action: { label: steps > 0 ? t("Restore") : t("Undo"), run: () => void walk(-steps) } });
 }
 
 /** Apre una variante. Senza `revision` parte da adesso; con `move` le modifiche da lì in poi (o l'ultima) lasciano questa strada. */
@@ -112,7 +113,7 @@ export async function fork(o: { revision?: number; move?: boolean } = {}, from =
     await openProject(made.id);
     for (let i = 0; i < 100 && get().project?.id !== made.id; i++) await new Promise((r) => setTimeout(r, 30));
     // Di una variante appena aperta parla già il nome in alto; di uno spostamento va detto cosa è successo all'altra strada.
-    if (o.move) toast(`Spostato in «${made.name}». «${origin}» è com'era prima.`);
+    if (o.move) toast(t("Moved to “{name}”. “{origin}” is as it was before.", { name: made.name, origin }));
     return true;
   } catch (e) { oops(e); return false; }
 }
@@ -138,7 +139,7 @@ export async function openProject(id: string | null): Promise<void> {
       forget(id);
       player.pause();
       base = next; queue = []; parkedRemote = null;
-      const same = next.tracks.some((t) => t.id === get().track);
+      const same = next.tracks.some((x) => x.id === get().track);
       set((s) => ({ ...fresh, projectId: id, project: next, track: same ? s.track : null, panel: s.panel === "track" || s.panel === "instrument" ? (same ? s.panel : null) : s.panel }));
       setEngineProject(next);
       player.seek(Math.min(pos, next.duration));
@@ -165,7 +166,7 @@ export async function openProject(id: string | null): Promise<void> {
 export function goUp(mother: { id: string; name: string }): void {
   const from = get().project;
   void openProject(mother.id);
-  if (from) toast(`Questo è «${short(mother.name)}». La variante «${short(from.name)}» è salvata.`, { ms: 9000, action: { label: "Torna lì", run: () => void openProject(from.id) } });
+  if (from) toast(t("This is “{name}”. The variant “{variant}” is saved.", { name: short(mother.name), variant: short(from.name) }), { ms: 9000, action: { label: t("Go back there"), run: () => void openProject(from.id) } });
 }
 async function reload(): Promise<void> {
   const id = get().projectId;
@@ -212,15 +213,15 @@ function receive(m: Msg): void {
       if (m.author === "claude") {
         const now = performance.now(), after = get().project;
         set({ aiAt: now });
-        const hit = after?.tracks.filter((t) => before?.tracks.find((o) => o.id === t.id) !== t) ?? [];
-        if (hit.length) set((s) => ({ touched: { ...s.touched, ...Object.fromEntries(hit.map((t) => [t.id, now])) } }));
-        if (m.label && !m.travel) toast(m.label, { edit: true, action: { label: "Annulla", run: () => void undo() }, ms: 6000 });
+        const hit = after?.tracks.filter((x) => before?.tracks.find((o) => o.id === x.id) !== x) ?? [];
+        if (hit.length) set((s) => ({ touched: { ...s.touched, ...Object.fromEntries(hit.map((x) => [x.id, now])) } }));
+        if (m.label && !m.travel) toast(m.label, { edit: true, action: { label: t("Undo"), run: () => void undo() }, ms: 6000 });
       }
       return;
     }
     case "project.removed":
       forget(m.id);
-      if (m.id === get().projectId) { toast("Il progetto è stato eliminato"); void openProject(null); }
+      if (m.id === get().projectId) { toast(t("The project was deleted")); void openProject(null); }
       return;
     case "saved": void refreshSaved(); return;
     case "quota": set((s) => ({ quotaAt: s.quotaAt + 1 })); return;
@@ -230,24 +231,24 @@ function receive(m: Msg): void {
       set((s) => ({ jobs: { ...s.jobs, [m.job.id]: m.job } }));
       if (fresh && m.job.type.startsWith("import.") && typeof warning === "string") {
         const id = m.job.projectId ?? (m.job.result?.projectId as string | undefined) ?? null;
-        toast(warning, { ms: 14000, ...(id && { action: { label: "Analizza", run: () => void api.job("analyze", id, {}).catch(oops) } }) });
+        toast(warning, { ms: 14000, ...(id && { action: { label: t("Analyze"), run: () => void api.job("analyze", id, {}).catch(oops) } }) });
       }
       if (fresh && here && m.job.id === get().sheet && typeof m.job.result?.trackId === "string") {
         const show = { sheet: m.job.result.trackId, dialog: "sheet" as const };
         // Si apre da solo se non si sta facendo altro: niente finestre sopra a ciò che si scrive.
         const at = document.activeElement, writing = at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && at.type !== "range");
-        if (get().dialog || writing || document.documentElement.classList.contains("scrubbing")) toast("Lo spartito è pronto", { ms: 12000, action: { label: "Apri lo spartito", run: () => set(show) } });
+        if (get().dialog || writing || document.documentElement.classList.contains("scrubbing")) toast(t("The sheet music is ready"), { ms: 12000, action: { label: t("Open the sheet music"), run: () => set(show) } });
         else set(show);
       }
       const at = home(m.job), look = LOOKS[m.job.type];
-      if (fresh && look && at && at !== get().projectId && !get().chatBusy && get().work[at]?.state !== "run") tellOver(at, { state: "done", text: look.done, claude: false }, `${look.done}: «${named(at)}»`);
-      if (fresh && here && m.job.type === "analyze") toast("Tempo, accordi e sezioni aggiornati");
+      if (fresh && look && at && at !== get().projectId && !get().chatBusy && get().work[at]?.state !== "run") tellOver(at, { state: "done", text: look.done, claude: false }, t("{done}: “{name}”", { done: look.done, name: named(at) }));
+      if (fresh && here && m.job.type === "analyze") toast(t("Tempo, chords and sections updated"));
       // A riquadro chiuso il file pronto si annuncia da sé.
       if (fresh && m.job.type === "export" && get().dialog !== "export") {
         const name = exported(m.job.result)[0];
-        toast("Il file è pronto", { ms: 12000, ...(name && { action: { label: "Mostra nel Finder", run: () => void api.reveal(name).catch(oops) } }) });
+        toast(t("The file is ready"), { ms: 12000, ...(name && { action: { label: t("Show in Finder"), run: () => void api.reveal(name).catch(oops) } }) });
       }
-      if (m.job.status === "error" && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? "Qualcosa non è riuscito"));
+      if (m.job.status === "error" && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? t("Something went wrong##job")));
       return;
     }
     case "agent":
@@ -260,17 +261,17 @@ function receive(m: Msg): void {
       return;
     case "ask":
       if (m.projectId === get().projectId || (m.room && m.room === get().room)) put(m.ask);
-      else if (m.ask) toast(`Claude ha una domanda in «${named(m.projectId)}»`, { ms: 20000, action: { label: "Apri", run: () => void openProject(m.projectId) } });
+      else if (m.ask) toast(t("Claude has a question in “{name}”", { name: named(m.projectId) }), { ms: 20000, action: { label: t("Open"), run: () => void openProject(m.projectId) } });
       return;
     case "ui.command": return command(m);
   }
 }
 
 const short = (n: string): string => n.length > 36 ? `${n.slice(0, 35)}…` : n;
-const named = (id: string): string => short(get().projects?.find((p) => p.id === id)?.name ?? "un altro progetto");
+const named = (id: string): string => short(get().projects?.find((p) => p.id === id)?.name ?? t("another project"));
 function tellOver(id: string, w: Work, text: string): void {
   set((s) => ({ work: { ...s.work, [id]: w } }));
-  toast(text, { ms: 6000, action: { label: "Apri", run: () => void openProject(w.to ?? id) } });
+  toast(text, { ms: 6000, action: { label: t("Open"), run: () => void openProject(w.to ?? id) } });
 }
 /** Una risposta finita lascia il segno sul progetto dove porta; una fermata a mano no, e una nuova toglie quello di prima. */
 function over(id: string, e: Record<string, unknown>, room?: string): void {
@@ -282,12 +283,12 @@ function over(id: string, e: Record<string, unknown>, room?: string): void {
 /** Claude al lavoro in un progetto: si tiene il conto anche di quello aperto, che si può lasciare a metà. */
 function abroad(id: string, e: Record<string, unknown>): void {
   const away = id !== get().projectId, to = typeof e.projectId === "string" ? e.projectId : undefined;
-  const text = e.kind === "tool" ? String(e.label ?? "") : e.kind === "text" ? "Scrive" : "";
+  const text = e.kind === "tool" ? String(e.label ?? "") : e.kind === "text" ? t("Writing##claude") : "";
   if (text) { if (get().work[id]?.text !== text) set((s) => ({ work: { ...s.work, [id]: { state: "run", text, claude: true } } })); return; }
   if (e.kind !== "done" && e.kind !== "error") return;
   if (away && !e.cancelled && to !== get().projectId) {
     const bad = e.kind === "error";
-    return tellOver(id, { state: bad ? "error" : "done", text: bad ? "Si è fermato" : "Claude ha finito", claude: true, ...(to && { to }) }, `Claude ${bad ? "si è fermato" : "ha finito"} in «${named(id)}»`);
+    return tellOver(id, { state: bad ? "error" : "done", text: bad ? t("Stopped##claude") : t("Claude is done"), claude: true, ...(to && { to }) }, bad ? t("Claude stopped in “{name}”", { name: named(id) }) : t("Claude is done in “{name}”", { name: named(id) }));
   }
   seen(id);
 }
@@ -318,7 +319,7 @@ function command(m: Record<string, unknown> & { command: string }): void {
     case "open": if (typeof m.projectId === "string") void openProject(m.projectId); return;
     case "play":
       // Il browser concede l'audio solo dopo un gesto nella pagina: finché non c'è, si chiede.
-      if (!navigator.userActivation?.hasBeenActive) toast("Claude vuole far partire il brano", { ms: 20000, action: { label: "Ascolta", run: () => void player.play(time).catch(() => {}) } });
+      if (!navigator.userActivation?.hasBeenActive) toast(t("Claude wants to play the song"), { ms: 20000, action: { label: t("Listen"), run: () => void player.play(time).catch(() => {}) } });
       else void player.play(time).catch(() => {});
       return;
     case "pause": player.pause(); return;
@@ -340,7 +341,7 @@ async function newer(): Promise<void> {
   if (!mine) return;
   try {
     const page = await (await fetch("/", { cache: "no-store" })).text();
-    if (page.includes("/assets/index-") && !page.includes(mine)) toast("C'è una versione nuova di Plak", { ms: 3_600_000, action: { label: "Ricarica", run: () => location.reload() } });
+    if (page.includes("/assets/index-") && !page.includes(mine)) toast(t("There’s a new version of Plak"), { ms: 3_600_000, action: { label: t("Reload"), run: () => location.reload() } });
   } catch { /* il server sta ancora ripartendo: ci si riprova alla prossima connessione */ }
 }
 
@@ -351,7 +352,7 @@ function connect(): void {
     void newer();
     tries = 0;
     // Gli errori di quando era spenta non valgono più.
-    set((s) => ({ conn: "online", toasts: s.conn === "offline" ? s.toasts.filter((t) => t.tone !== "error") : s.toasts }));
+    set((s) => ({ conn: "online", toasts: s.conn === "offline" ? s.toasts.filter((x) => x.tone !== "error") : s.toasts }));
     lastUi = "";
     reportSoon();
     // Dopo un'interruzione si rilegge tutto: gli eventi persi non tornano.

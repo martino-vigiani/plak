@@ -1,9 +1,12 @@
-"""Azzera fruscii e rientri fra una frase cantata e l'altra."""
+"""Silences hiss and bleed between one sung phrase and the next."""
 import numpy as np
 
-PARAMETRI = {"traccia": ("voce", "la traccia da pulire"),
-             "pausa": (0.4, "secondi: le pause più corte di così restano come sono"),
-             "margine": (0.12, "secondi lasciati intatti prima e dopo il canto")}
+from plak.core import lang
+
+PARAMETERS = {"track": ("vocals", "the track to clean"),
+              "pause": (0.4, "seconds: pauses shorter than this stay as they are"),
+              "margin": (0.12, "seconds left untouched before and after the singing")}
+ALIASES = {"traccia": "track", "pausa": "pause", "margine": "margin"}  # it
 SR = 48_000
 
 
@@ -18,9 +21,9 @@ def _automazione(punti, base, zone, prima, dopo):
     return [{"time": float(s), "value": round(float(np.clip(v, -100, 24)), 3)} for s, v in zip(tt, vecchi + delta)]
 
 
-def esegui(o, traccia, pausa, margine):
-    t = o.traccia(traccia)
-    dur = o.progetto["duration"]
+def run(o, track, pause, margin):
+    t = o.track(track)
+    dur = o.project["duration"]
     pezzi = []
     for da in np.arange(0.0, dur - 0.01, 30.0):
         x = o.audio(t["id"], da, min(dur, da + 30))
@@ -29,14 +32,14 @@ def esegui(o, traccia, pausa, margine):
     potenza = np.concatenate(pezzi or [np.zeros(1)])
     db = 10 * np.log10(potenza + 1e-12)
     if not (db > -55).any():
-        raise ValueError(f"«{t['name']}» è in silenzio: non c'è niente da pulire")
+        raise ValueError(f"“{t['name']}” is silent: there is nothing to clean")
     riferimento = float(np.percentile(db[db > -55], 95))
     canto = db > max(riferimento - 30, -55)
-    for w in (w for v in o.parole(t["id"]) for w in v["words"]):   # le parole note non si toccano mai
+    for w in (w for v in o.lyrics(t["id"]) for w in v["words"]):   # le parole note non si toccano mai
         canto[int(w["start"] * 100): int(w["end"] * 100) + 1] = True
     canto = np.convolve(canto, np.ones(3), "same") >= 2            # un colpetto di 10 ms non è canto
     bordi = np.flatnonzero(np.diff(np.r_[0, canto.astype(np.int8), 0])).reshape(-1, 2) * 0.01
-    margine, pausa = max(0.06, float(margine)), max(0.15, float(pausa))
+    margine, pausa = max(0.06, float(margin)), max(0.15, float(pause))
     fine = [0.0, *bordi[:, 1]]
     inizi = [*bordi[:, 0], len(db) * 0.01]
     zone = []
@@ -48,26 +51,26 @@ def esegui(o, traccia, pausa, margine):
         if b - a > 0.08:
             zone.append((float(a), float(b), -200.0))
     if not zone:
-        return f"Su «{t['name']}» non ci sono pause di almeno {pausa:g} s: niente da pulire"
+        return f"“{t['name']}” has no pauses of at least {pausa:g} s: nothing to clean"
     dentro = np.concatenate([potenza[int(a * 100): int(b * 100)] for a, b, _ in zone])
     prima = 10 * np.log10(dentro.mean() + 1e-12) if dentro.size else -120.0
     if prima < -90:
-        return f"Le {len(zone)} pause di «{t['name']}» sono già in silenzio"
+        return f"The {len(zone)} pauses on “{t['name']}” are already silent"
     punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.05, 0.015)
-    o.applica([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], f"Pause pulite su «{t['name']}»")
+    o.apply([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], lang.t("Cleaned pauses on “{name}”", name=t["name"]))
     totale = sum(b - a for a, b, _ in zone)
-    return (f"Azzerate {len(zone)} pause su «{t['name']}» ({totale:.1f} s in tutto, lì c'era rumore a {prima:.0f} dB). "
-            f"La prima a battuta {o.battuta(zone[0][0])}, l'ultima a battuta {o.battuta(zone[-1][0])}.")
+    return (f"Silenced {len(zone)} pauses on “{t['name']}” ({totale:.1f} s in all, the noise there was at {prima:.0f} dB). "
+            f"The first at bar {o.bar(zone[0][0])}, the last at bar {o.bar(zone[-1][0])}.")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(10 * SR)) / SR
     canto = ((t > 1) & (t < 3)) | ((t > 6) & (t < 8))
     x = (0.3 * np.sin(2 * np.pi * 300 * t) * canto + 0.004 * np.random.default_rng(2).standard_normal(len(t))).astype(np.float32)
-    tid = o.nuova_traccia("Voce", np.stack([x, x], 1), ruolo="vocals")
-    testo = esegui(o, "voce", 0.4, 0.12)
-    assert "Azzerate 3 pause" in testo, testo
+    tid = o.new_track("Vocals", np.stack([x, x], 1), role="vocals")
+    testo = run(o, "vocals", 0.4, 0.12)
+    assert "Silenced 3 pauses" in testo, testo
     forza = lambda da, a: float(np.abs(o.audio(tid, da, a)).max())
     assert max(forza(0, 0.8), forza(3.4, 5.8), forza(8.4, 9.9)) < 1e-4
     assert min(forza(1.05, 1.1), forza(2.9, 2.95), forza(6.05, 6.1)) > 0.25
-    assert "già in silenzio" in esegui(o, "voce", 0.4, 0.12)
+    assert "already silent" in run(o, "vocals", 0.4, 0.12)

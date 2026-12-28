@@ -28,9 +28,10 @@ from typing import Any
 
 import numpy as np
 
-from plak.core import files, paths
+from plak.core import files, lang, paths
 from plak.core.errors import PlakError, readable
 from plak.core.jobs import JobCancelled
+from plak.core.lang import t
 from plak.core.workers import ONE_CORE
 
 from .ospite import LONGEST, Ospite
@@ -59,13 +60,13 @@ PROFILO = """(version 1)
 (allow file-read* file-test-existence (literal "/") (literal "/dev/null") (literal "/dev/urandom")
   (subpath "/usr/lib") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes")
   (subpath {base}) (literal {pacchetti}) (subpath {numpy}) (subpath {scipy})
-  (literal {dentro}) (literal {banco}) (literal {suoni}) (subpath {tuo}))
+  (literal {dentro}) (literal {banco}) (literal {suoni}) (literal {lingua}) (subpath {testi}) (subpath {tuo}))
 (allow file-write-create (require-all (subpath {tuo}) (vnode-type REGULAR-FILE)))
 (allow file-write-data file-write-unlink (subpath {tuo}))
 (allow file-write-data (literal "/dev/null"))
 (deny file-map-executable (subpath {tuo}))
 (allow sysctl-read (sysctl-name-prefix "hw."))
-"""
+"""  # it
 
 
 class AttrezzoError(PlakError):
@@ -76,13 +77,13 @@ def esegui(codice: str, azione: str, parametri: dict[str, Any], ospite: Ospite, 
            memoria: int = MEMORIA, annullato: Callable[[], bool] = lambda: False) -> dict[str, str]:
     """Fa girare `esegui` o `prova` dell'attrezzo, o uno script così com'è (`codice`), e restituisce {testo, stampe}."""
     if not os.access(CHIUDI, os.X_OK):
-        raise AttrezzoError("Su questo Mac manca il recinto per gli attrezzi, quindi non si possono usare")
+        raise AttrezzoError(t("This Mac has no sandbox for tools, so they can’t be used"))
     casa = Path(tempfile.mkdtemp(prefix="attrezzo-", dir=paths.cache_dir()))
     giro = None
     try:
         giro = _Giro(codice, casa.resolve(), ospite, secondi, memoria, annullato)
-        giro.chi = "Il programma" if azione == "codice" else "L'attrezzo"
-        return giro.corri({"codice": codice, "azione": azione, "parametri": parametri, "progetto": ospite.lavoro})
+        giro.chi = t("The program") if azione == "codice" else t("The tool")
+        return giro.corri({"codice": codice, "azione": azione, "parametri": parametri, "progetto": ospite.lavoro})  # it
     finally:
         if giro:
             giro.chiudi()
@@ -94,7 +95,8 @@ def _comando(casa: Path, secondi: int) -> list[str]:
     numpy, scipy = (os.path.realpath(importlib.util.find_spec(n).submodule_search_locations[0]) for n in ("numpy", "scipy"))
     pacchetti = os.path.dirname(numpy)
     luoghi = {"python": python, "base": os.path.realpath(sys.base_prefix), "pacchetti": pacchetti, "numpy": numpy, "scipy": scipy,
-              "dentro": QUI / "dentro.py", "banco": QUI / "banco.py", "suoni": QUI / "suoni.py", "tuo": casa / "tuo"}
+              "dentro": QUI / "dentro.py", "banco": QUI / "banco.py", "suoni": QUI / "suoni.py", "tuo": casa / "tuo",  # it
+              "lingua": QUI.parent / "core" / "lang.py", "testi": QUI.parent / "locales"}
     profilo = PROFILO.format(**{k: '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"' for k, v in luoghi.items()})
     return [CHIUDI, "-p", profilo, python, "-I", "-S", "-B", "-X", "utf8", "-W", "ignore", str(QUI / "dentro.py"),
             pacchetti, str(casa / "tuo"), str(secondi)]
@@ -102,10 +104,10 @@ def _comando(casa: Path, secondi: int) -> list[str]:
 
 class _Giro:
     """Una esecuzione: il processo, i suoi canali, i conti di ciò che ha chiesto."""
-    chi = "L'attrezzo"
 
     def __init__(self, codice: str, casa: Path, ospite: Ospite, secondi: int, memoria: int, annullato: Callable[[], bool]) -> None:
         self.righe_codice, self.ospite, self.secondi, self.memoria, self.annullato = codice.splitlines(), ospite, secondi, memoria, annullato
+        self.chi = t("The tool")
         (casa / "tuo").mkdir()
         # La cartella si tiene aperta: anche se di là la scambiassero, qui si guarda sempre questa.
         self.tuo = os.open(casa / "tuo", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -113,7 +115,7 @@ class _Giro:
         try:
             self.proc = subprocess.Popen(
                 _comando(casa, secondi), cwd=casa / "tuo", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                start_new_session=True, env={"HOME": str(casa / "tuo"), "TMPDIR": str(casa / "tuo"), "PATH": "", "LC_ALL": "C.UTF-8", **ONE_CORE})
+                start_new_session=True, env={"HOME": str(casa / "tuo"), "TMPDIR": str(casa / "tuo"), "PATH": "", "LC_ALL": "C.UTF-8", "PLAK_LANG": lang.language(), **ONE_CORE})
         except BaseException:
             self.chiudi()
             raise
@@ -136,15 +138,15 @@ class _Giro:
             try:
                 messaggio = json.loads(self._riga(), parse_constant=_no)
             except (ValueError, RecursionError):
-                raise self._errore("ha mandato qualcosa che non si capisce") from None
+                raise self._errore(t("{who} sent something unreadable", who=self.chi)) from None
             if not isinstance(messaggio, dict):
-                raise self._errore("ha mandato qualcosa che non si capisce")
+                raise self._errore(t("{who} sent something unreadable", who=self.chi))
             if isinstance(messaggio.get("fine"), str):
                 return {"testo": _pulito(messaggio["fine"], 20_000), "stampe": self._detto()}
             if isinstance(messaggio.get("guasto"), dict):
                 raise self._guasto(messaggio["guasto"])
             if self.via:        # le risposte non lette si accumulerebbero qui, in memoria
-                raise self._errore("ha chiesto altro senza leggere la risposta")
+                raise self._errore(t("{who} asked for more without reading the answer", who=self.chi))
             prima = time.monotonic()
             self._manda(*self._rispondi(messaggio))
             # il tempo speso da Plak (un mix lungo da calcolare) non si toglie all'attrezzo
@@ -204,7 +206,7 @@ class _Giro:
             self.arrivo.clear()
         self.arrivo += resto
         if len(self.arrivo) > RIGA or len(self.righe) > 100:
-            raise self._errore("ha mandato troppi dati in una volta")
+            raise self._errore(t("{who} sent too much data at once", who=self.chi))
 
     def _stampe(self) -> None:
         pezzo = os.read(self.proc.stderr.fileno(), 1 << 16)
@@ -221,41 +223,42 @@ class _Giro:
         except subprocess.TimeoutExpired:
             codice = None
         if codice == -signal.SIGXCPU:
-            raise self._errore(f"ha calcolato per più di {self.secondi} secondi")
-        raise self._errore("si è chiuso all'improvviso", detail=f"codice {codice}")
+            raise self._errore(t("{who} computed for more than {seconds} seconds", who=self.chi, seconds=self.secondi))
+        raise self._errore(t("{who} quit unexpectedly", who=self.chi), detail=f"exit code {codice}")
 
     def _controlla(self) -> None:
         adesso = time.monotonic()
         if self.annullato():
             raise JobCancelled
         if adesso > self.scade:
-            raise self._errore(f"non ha finito in {self.secondi} secondi: forse gira a vuoto, o fa troppi conti per volta")
+            raise self._errore(t("{who} didn’t finish in {seconds} seconds: it may be stuck in a loop, or computing too much at once",
+                                 who=self.chi, seconds=self.secondi))
         if adesso - self.pesato > 0.05:
             self.pesato = adesso
             if _memoria(self.proc.pid) > self.memoria:
-                raise self._errore(f"ha usato più di {self.memoria / (1 << 30):.2g} GB di memoria: conviene lavorare a pezzi")
+                raise self._errore(t("{who} used more than {gb} GB of memory: work in chunks", who=self.chi, gb=f"{self.memoria / (1 << 30):.2g}"))
             if _disco(self.tuo) > DISCO:
-                raise self._errore("ha scritto troppi dati")
+                raise self._errore(t("{who} wrote too much data", who=self.chi))
 
     # --- richieste ------------------------------------------------------------------
 
     def _rispondi(self, messaggio: dict[str, Any]) -> tuple[dict[str, Any], np.ndarray | None]:
         self.richieste += 1
         if self.richieste > RICHIESTE:
-            raise self._errore(f"ha fatto più di {RICHIESTE} richieste")
+            raise self._errore(t("{who} made more than {n} requests", who=self.chi, n=RICHIESTE))
         try:
             nome, dati = messaggio.get("chiama"), self._dati(messaggio)
             vale = self.ospite(nome, **dati)
         except JobCancelled:
             raise
         except PlakError as exc:
-            return {"errore": str(exc)[:1500]}, None
+            return {"errore": str(exc)[:1500]}, None  # it
         except Exception as exc:
-            log.exception("richiesta di un attrezzo non riuscita")
-            return {"errore": readable(exc)}, None
+            log.exception("a tool request failed")
+            return {"errore": readable(exc)}, None  # it
         if isinstance(vale, np.ndarray):
             vale = np.ascontiguousarray(vale, np.float32)
-            return {"suono": vale.shape}, vale
+            return {"suono": vale.shape}, vale  # it
         return {"vale": vale}, None
 
     def _dati(self, messaggio: dict[str, Any]) -> dict[str, Any]:
@@ -263,20 +266,20 @@ class _Giro:
         nome, dati = messaggio.get("chiama"), messaggio.get("dati")
         forma = FORME.get(nome) if isinstance(nome, str) else None
         if forma is None or not isinstance(dati, dict) or set(dati) != set(forma):
-            raise PlakError(f"Richiesta non valida al Banco: {str(nome)[:40]!r}")
+            raise PlakError(t("Invalid request to the bench: {name}", name=repr(str(nome)[:40])))
         for chiave, va in forma.items():
             if not va(dati[chiave]):
-                raise PlakError(f"«{chiave}» non va bene per «{nome}»")
+                raise PlakError(t("“{key}” isn’t valid for “{name}”", key=chiave, name=nome))
         if nome == "applica":
             self.cambi += 1
             if self.cambi > CAMBI:
-                raise PlakError(f"Troppi passi nello storico (al massimo {CAMBI}): le operazioni vanno date tutte insieme ad «applica»")
+                raise PlakError(t("Too many history steps (at most {n}): pass all operations to “apply” at once", n=CAMBI))
         if nome in ("nuovo_audio", "intona"):
             self.suoni += 1
             suono = self._prendi(dati["audio"]["npy"])
             self.suonato += len(suono)
             if self.suoni > SUONI or self.suonato > SUONO_IN_TUTTO:
-                raise PlakError("Troppi suoni nuovi per un attrezzo solo")
+                raise PlakError(t("Too many new sounds for one tool"))
             return {**dati, "audio": suono}
         return dati
 
@@ -285,11 +288,11 @@ class _Giro:
         try:
             fd = os.open(nome, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.tuo)
         except OSError:
-            raise PlakError("Il suono da salvare non si legge") from None
+            raise PlakError(t("The sound to save can’t be read")) from None
         che = os.fstat(fd)
         if not stat.S_ISREG(che.st_mode) or che.st_nlink != 1 or che.st_size > LONGEST * 8 + 4096:
             os.close(fd)
-            raise PlakError("Il suono da salvare non va bene: al massimo 20 minuti")
+            raise PlakError(t("The sound to save isn’t valid: at most 20 minutes"))
         with os.fdopen(fd, "rb") as f:
             grezzo = f.read(LONGEST * 8 + 4097)
         with suppress(OSError):
@@ -300,10 +303,10 @@ class _Giro:
                 raise ValueError
             forma, colonne, tipo = np.lib.format.read_array_header_1_0(testa)
         except Exception:
-            raise PlakError("Il suono da salvare non è un audio") from None
+            raise PlakError(t("The sound to save isn’t audio")) from None
         inizio = testa.tell()
         if tipo != np.dtype("<f4") or colonne or len(forma) not in (1, 2) or forma[1:] not in ((), (2,)) or math.prod(forma) * 4 != len(grezzo) - inizio:
-            raise PlakError("Il suono deve essere stereo ([n, 2]), di numeri float32")
+            raise PlakError(t("The sound must be stereo ([n, 2]), float32 numbers"))
         return np.frombuffer(grezzo, "<f4", offset=inizio).reshape(forma)
 
     # --- errori -----------------------------------------------------------------------
@@ -314,24 +317,25 @@ class _Giro:
 
     def _errore(self, cosa: str, detail: str = "") -> AttrezzoError:
         stampe = self._detto()
-        return AttrezzoError(f"{self.chi} {cosa}", detail="\n".join(x for x in (detail, stampe and f"Aveva stampato:\n{stampe}") if x) or None)
+        stampato = stampe and t("It had printed:") + "\n" + stampe
+        return AttrezzoError(cosa, detail="\n".join(x for x in (detail, stampato) if x) or None)
 
     def _guasto(self, g: dict[str, Any]) -> AttrezzoError:
         tipo, messaggio = (_pulito(g.get(k), 1500).strip() if isinstance(g.get(k), str) else "" for k in ("tipo", "messaggio"))
         dove = [n for n in (g.get("righe") if isinstance(g.get("righe"), list) else [])[-4:] if type(n) is int and 0 < n <= len(self.righe_codice)]
-        perche = f"{tipo[:60]}: {messaggio}" if tipo and messaggio else messaggio or tipo[:60] or "errore sconosciuto"
+        perche = f"{tipo[:60]}: {messaggio}" if tipo and messaggio else messaggio or tipo[:60] or t("unknown error")
         if tipo == "ModuleNotFoundError":
-            perche += " (negli attrezzi ci sono solo numpy, scipy e la libreria standard)"
+            perche = t("{why} (tools only have numpy, scipy and the standard library)", why=perche)
         if not dove:
-            return self._errore(f"si è fermato: {perche}")
-        righe = " → ".join(f"riga {n} «{self.righe_codice[n - 1].strip()[:160]}»" for n in dove)
-        return self._errore(f"si è fermato alla {righe}: {perche}")
+            return self._errore(t("{who} stopped: {why}", who=self.chi, why=perche))
+        righe = " → ".join(t("line {n} “{code}”", n=n, code=self.righe_codice[n - 1].strip()[:160]) for n in dove)
+        return self._errore(t("{who} stopped at {lines}: {why}", who=self.chi, lines=righe, why=perche))
 
 
 # --- controlli su ciò che arriva -----------------------------------------------------------
 
 def _no(_: str) -> None:
-    raise ValueError("numero non finito")
+    raise ValueError("non-finite number")  # it
 
 
 def _testo(v: Any) -> bool:
@@ -347,20 +351,20 @@ def _file(v: Any) -> bool:
 
 
 FORME: dict[str, dict[str, Callable[[Any], bool]]] = {
-    "progetto": {"progetto": _testo},
-    "trova": {"progetto": _testo, "quale": _testo},
-    "secondi": {"progetto": _testo, "quando": lambda v: _testo(v) or _numero(v)},
-    "battuta": {"progetto": _testo, "secondi": _numero},
-    "movimenti": {"progetto": _testo},
-    "audio": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v), "da": _numero, "a": lambda v: v is None or _numero(v), "asciutta": lambda v: type(v) is bool},
-    "parole": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v)},
-    "frase": {"progetto": _testo, "parole": _testo, "traccia": lambda v: v is None or _testo(v)},
-    "ascolta": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v), "da": _numero, "a": _numero},
-    "intona": {"audio": _file, "semitoni": _numero, "durata": _numero, "voce": lambda v: type(v) is bool},
+    "progetto": {"progetto": _testo},  # it
+    "trova": {"progetto": _testo, "quale": _testo},  # it
+    "secondi": {"progetto": _testo, "quando": lambda v: _testo(v) or _numero(v)},  # it
+    "battuta": {"progetto": _testo, "secondi": _numero},  # it
+    "movimenti": {"progetto": _testo},  # it
+    "audio": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v), "da": _numero, "a": lambda v: v is None or _numero(v), "asciutta": lambda v: type(v) is bool},  # it
+    "parole": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v)},  # it
+    "frase": {"progetto": _testo, "parole": _testo, "traccia": lambda v: v is None or _testo(v)},  # it
+    "ascolta": {"progetto": _testo, "traccia": lambda v: v is None or _testo(v), "da": _numero, "a": _numero},  # it
+    "intona": {"audio": _file, "semitoni": _numero, "durata": _numero, "voce": lambda v: type(v) is bool},  # it
     "altro": {"quale": _testo},
-    "applica": {"progetto": _testo, "etichetta": _testo, "operazioni": lambda v: isinstance(v, list) and 0 < len(v) <= 5000 and all(isinstance(o, dict) for o in v)},
-    "nuovo_audio": {"progetto": _testo, "audio": _file},
-    "avanza": {"quanto": _numero, "testo": _testo},
+    "applica": {"progetto": _testo, "etichetta": _testo, "operazioni": lambda v: isinstance(v, list) and 0 < len(v) <= 5000 and all(isinstance(o, dict) for o in v)},  # it
+    "nuovo_audio": {"progetto": _testo, "audio": _file},  # it
+    "avanza": {"quanto": _numero, "testo": _testo},  # it
 }
 
 

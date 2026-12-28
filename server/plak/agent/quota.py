@@ -24,7 +24,7 @@ _lock = threading.Lock()
 
 
 def _file() -> Path:
-    return claude.agent_dir() / "quote.json"
+    return claude.agent_dir() / "quote.json"  # it
 
 
 def account() -> str:
@@ -83,8 +83,8 @@ def _past() -> dict[str, Any]:
     data: dict[str, Any] = {"account": account(), "windows": {}, "at": 0, "spend": []}
     for d in sorted(trace.folder().glob("*/")):
         try:
-            asked, meter = json.loads((d / "richiesta.json").read_text()), Meter()
-            for line in (d / "eventi.jsonl").read_text().splitlines():
+            asked, meter = json.loads((d / "richiesta.json").read_text()), Meter()  # it
+            for line in (d / "eventi.jsonl").read_text().splitlines():  # it
                 meter.event(json.loads(line))
             data["spend"].append([asked["time"], asked.get("projectId"), round(meter.spent, 5)])
             if meter.windows:

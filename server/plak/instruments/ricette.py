@@ -21,12 +21,12 @@ def _elettroniche(p, src: Path):
 
 
 def _salamander(p, src: Path):
-    _sfz(p, "piano.grand", "SalamanderGrandPianoV3.sfz", src / "salamander/SalamanderGrandPianoV3_48khz24bit", ril=0.25, coda_db=-60, max_s=15, accorda="pianoforte")
+    _sfz(p, "piano.grand", "SalamanderGrandPianoV3.sfz", src / "salamander/SalamanderGrandPianoV3_48khz24bit", ril=0.25, coda_db=-60, max_s=15, accorda="pianoforte")  # it
 
 
 def _tastiere(p, src: Path):
     v = src / "vcsl"
-    _sfz(p, "piano.upright", "Chordophones/Zithers/Upright Piano, Knight.sfz", v, ril=.22, coda_db=-52, max_s=9, accorda="pianoforte")
+    _sfz(p, "piano.upright", "Chordophones/Zithers/Upright Piano, Knight.sfz", v, ril=.22, coda_db=-52, max_s=9, accorda="pianoforte")  # it
     _sfz(p, "harpsichord.french", "Chordophones/Zithers/Harpsichord, French.sfz", v, ril=.12, coda_db=-60, max_s=9)
     _sfz(p, "harpsichord.flemish", "Chordophones/Zithers/Harpsichord, Flemish - Full.sfz", v, ril=.12, coda_db=-58, max_s=7)
     _sfz(p, "organ.renaissance", "Aerophones/Edge-blown Aerophones/Renaissance Organ - 4'+8'.sfz", v, ril=.22, ciclo_auto=True)
@@ -166,28 +166,28 @@ def _percussioni(p, src: Path):
 
 def _jazz(p, src: Path):
     from .build import da_kit
-    da_kit(p, "drums.jazz", "Programs/02-full-kit.sfz", src / "batteria-jazz", tasti={35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 48, 49, 50, 51, 53, 54, 55, 56, 57, 59, 63, 64, 70, 75}, vt=.75, cc={4: 127},
+    da_kit(p, "drums.jazz", "Programs/02-full-kit.sfz", src / "batteria-jazz", tasti={35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 48, 49, 50, 51, 53, 54, 55, 56, 57, 59, 63, 64, 70, 75}, vt=.75, cc={4: 127},  # it
            aggiunte=[({4: 0}, {42: 46})])
 
 
 def _rock(p, src: Path):
     from .build import da_kit
-    da_kit(p, "drums.rock", "Wilkinson Audio/Naked Drums/Stereo/Naked Drums CR.sfz", src / "batteria-rock", velocita=(18, 44, 66, 86, 104, 122), giri=5)
+    da_kit(p, "drums.rock", "Wilkinson Audio/Naked Drums/Stereo/Naked Drums CR.sfz", src / "batteria-rock", velocita=(18, 44, 66, 86, 104, 122), giri=5)  # it
 
 
 PACCHI = {
     "organo": (["organo-burea"], _organo),
     "elettroniche": ([], _elettroniche),
-    "pianoforte": (["salamander"], _salamander),
+    "pianoforte": (["salamander"], _salamander),  # it
     "tastiere": (["vcsl", "rhodes", "epiani", "fp-button-accordion-HN"], _tastiere),
-    "archi": (["sso"], _archi),
+    "archi": (["sso"], _archi),  # it
     "fiati": (["sso", "vcsl", "sax"], _fiati),
-    "voci": (["coro-s", "coro-a", "coro-t", "coro-b", "sso"], _voci),
+    "voci": (["coro-s", "coro-a", "coro-t", "coro-b", "sso"], _voci),  # it
     "corde": (["fp-spanish-classical-guitar", "shiny", "fp-electric-guitar-FSBS-clean", "fp-electric-guitar-FSBS-jazz", "fp-electric-guitar-FSBS-dist1", "fp-electric-guitar-FSBS-dist2",
                "emily", "fp-ukulele1", "gtown", "ganjo", "growlybass", "fp-electric-bass-YR", "meatbass", "sneakybass", "vcsl"], _corde),
     "intonate": (["sso", "vcsl", "steeldrum"], _intonate),
     "mondo": (["vcsl", "vcsl-salterio", "erhu", "cetra", "zither", "tagelharpa", "fp-bagpipe", "fp-hang-D-minor", "fp-glass"], _mondo),
     "percussioni": (["vcsl"], _percussioni),
-    "batteria-jazz": (["batteria-jazz"], _jazz),
-    "batteria-rock": (["batteria-rock"], _rock),
+    "batteria-jazz": (["batteria-jazz"], _jazz),  # it
+    "batteria-rock": (["batteria-rock"], _rock),  # it
 }

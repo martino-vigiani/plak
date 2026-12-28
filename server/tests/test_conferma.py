@@ -107,14 +107,14 @@ def conferma(**args):
 def test_domanda_e_risposta(live):
     pid = live.song()
     window = live.window(pid)
-    result = conferma(domanda="L'incastro è a tempo? <b>", punto="segnaposto incastro")
+    result = conferma(question="L'incastro è a tempo? <b>", at="segnaposto incastro")
     ask = window.next()["ask"]
     assert (ask["projectId"], ask["start"], ask["point"], ask["end"]) == (pid, 7.5, 10, 12.5)
     assert ask["options"] == ["Giusto", "Prima", "Dopo"] and ask["question"] == "L'incastro è a tempo? <b>"
     assert httpx.get(f"{live.base}/api/ask", params={"projectId": pid}).json()["ask"] == ask     # chi ricarica la pagina la ritrova
     assert live.answer({"id": "ask_0000000000"}, 0).status_code == 404 and live.answer(ask, 3).status_code == 400
     assert live.answer(ask, 1).json() == {"ok": True}
-    assert result() == ("Ha scelto «Prima».", False)
+    assert result() == ("The user chose “Prima” (earlier).", False)
     assert window.next()["ask"] is None
     assert live.answer(ask, 1).status_code == 404
     assert httpx.get(f"{live.base}/api/ask", params={"projectId": pid}).json() == {"ask": None}
@@ -123,30 +123,30 @@ def test_domanda_e_risposta(live):
 def test_ai_bordi_e_opzioni_proprie(live):
     pid = live.song()
     window = live.window(pid)
-    result = conferma(domanda="Quale?", punto="0:01", secondi=99, opzioni=["La prima", "La seconda"])
+    result = conferma(question="Quale?", at="0:01", seconds=99, options=["La prima", "La seconda"])
     ask = window.next()["ask"]
     assert (ask["start"], ask["end"], ask["options"]) == (0, 11, ["La prima", "La seconda"])
     live.answer(ask, 1)
-    assert result() == ("Ha scelto «La seconda».", False)
-    for args in ({"opzioni": ["una"]}, {"opzioni": ["a", "a"]}, {"punto": "1:00"}, {"domanda": " "}):
-        assert conferma(**{"domanda": "x", "punto": "1", **args})()[1], args
+    assert result() == ("The user chose “La seconda”.", False)
+    for args in ({"options": ["una"]}, {"options": ["a", "a"]}, {"at": "1:00"}, {"question": " "}):
+        assert conferma(**{"question": "x", "at": "1", **args})()[1], args
 
 
 def test_senza_dashboard_lo_dice_subito(live):
     pid = live.song()
     began = time.monotonic()
-    text, error = conferma(domanda="Va bene?", punto="5", progetto=pid)()
-    assert "non è aperta" in text and not error and time.monotonic() - began < 10
+    text, error = conferma(question="Va bene?", at="5", project=pid)()
+    assert "not open" in text and not error and time.monotonic() - began < 10
     assert httpx.post(f"{live.base}/api/ask", json={"projectId": pid, "question": "x", "start": 0, "end": 5, "point": 2, "options": ["a", "b"]}).json() == {"open": False, "answer": None}
 
 
 def test_nessuna_risposta(live, monkeypatch):
     monkeypatch.setattr(asks, "WAIT", 0.3)
     window = live.window(live.song())
-    result = conferma(domanda="Va bene?", punto="5")
+    result = conferma(question="Va bene?", at="5")
     assert window.next()["ask"] and window.next()["ask"] is None
     text, error = result()
-    assert "Nessuna risposta" in text and not error
+    assert "No answer" in text and not error
 
 
 def test_l_attesa_sta_sotto_il_tempo_morto_della_chat():
@@ -162,7 +162,7 @@ def test_se_claude_si_ferma_la_scheda_sparisce(live):
 
     async def stopped():
         async with Client(linked(mcp)) as client:
-            task = asyncio.create_task(client.call_tool("ask_user", {"domanda": "Va bene?", "punto": "5"}))
+            task = asyncio.create_task(client.call_tool("ask_user", {"question": "Va bene?", "at": "5"}))
             ask = await asyncio.to_thread(window.next)
             task.cancel()
             return ask
@@ -174,29 +174,29 @@ def test_se_claude_si_ferma_la_scheda_sparisce(live):
 
 def test_una_alla_volta(live):
     window = live.window(live.song())
-    first = conferma(domanda="Uno?", punto="5")
+    first = conferma(question="Uno?", at="5")
     ask = window.next()["ask"]
-    text, error = conferma(domanda="Due?", punto="6")()
+    text, error = conferma(question="Due?", at="6")()
     assert error and "una alla volta" in text
     live.answer(ask, 0)
-    assert first() == ("Ha scelto «Giusto».", False)
+    assert first() == ("The user chose “Giusto” (just right).", False)
 
 
 def test_in_chat_la_scheda_sta_nella_conversazione(live, monkeypatch):
     home, made = live.song("Partenza"), live.song("Remix")
     monkeypatch.setenv("PLAK_CHAT_PROGETTO", home)
     window = live.window(home)
-    result = conferma(domanda="Va bene?", punto="5", progetto="Remix")
+    result = conferma(question="Va bene?", at="5", project="Remix")
     message = window.next()
     assert message["projectId"] == home and message["ask"]["projectId"] == made
     live.answer(message["ask"], 2)
-    assert result() == ("Ha scelto «Dopo».", False)
+    assert result() == ("The user chose “Dopo” (later).", False)
 
 
 def test_da_fuori_si_apre_il_progetto(live):
     shown, other = live.song("Uno"), live.song("Due")
     window = live.window(shown)
-    result = conferma(domanda="Va bene?", punto="5", progetto="Due")
+    result = conferma(question="Va bene?", at="5", project="Due")
     assert window.next("ui.command")["projectId"] == other
     live.answer(window.next()["ask"], 0)
     result()
@@ -205,8 +205,8 @@ def test_da_fuori_si_apre_il_progetto(live):
 def test_nella_conversazione_resta_la_scelta():
     events = []
     t = Translator(events.append)
-    t.feed({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__plak__ask_user", "input": {"domanda": "La rima cade bene?"}}]}})
-    t.feed({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "Ha scelto «Prima»."}]}})
+    t.feed({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__plak__ask_user", "input": {"question": "La rima cade bene?"}}]}})
+    t.feed({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "The user chose “Prima” (earlier)."}]}})
     assert events[0]["label"] == "Chiedo di ascoltare"
     assert events[1]["label"] == t.tools[0]["label"] == "La rima cade bene? Prima"
 

@@ -77,7 +77,7 @@ def _scegli(i) -> tuple[list[Riga], float]:
         return GROOVE[sid], {"drums.trap": 142, "drums.lofi": 82, "drums.jazz": 132, "drums.brush": 96, "drums.909": 128, "drums.house": 122, "world.taiko": 96}.get(sid, 100)
     if fam == "Batterie":
         return ROCK, 108
-    if sid.startswith("organ.church") or fam == "Voci" or sid == "organ.reed" or sid.startswith("organ.ren"):
+    if sid.startswith("organ.church") or fam == "Voci" or sid == "organ.reed" or sid.startswith("organ.ren"):  # it
         return (CORALE if i.polyphonic else MELODIA), 72 if fam == "Organi" else 66
     if fam == "Bassi":
         return (GIRO_808 if "808" in sid or sid == "bass.sub" else GIRO), 104 if "808" not in sid else 140
@@ -85,14 +85,14 @@ def _scegli(i) -> tuple[list[Riga], float]:
         return RIFF_POTENTE, 116
     if fam == "Chitarre":
         return STRIMPELLO, 100
-    if fam == "Dal mondo":
+    if fam == "Dal mondo":  # it
         occidente = sid.split(".")[1] in ("hang", "kalimba", "mbira", "koto", "dantranh", "guzheng", "pipa", "erhu", "shakuhachi", "kora", "lyre", "glass", "wineglass", "charango", "ukulele", "mandolin", "banjo", "ocarina", "bagpipe", "shamisen", "balafon")
         return (PENTA if occidente and i.polyphonic else MELODIA if occidente else ORIENTE), 92
     if not i.polyphonic:
         return MELODIA, 88
     if sid.startswith("pad.") or sid in ("strings.ensemble", "strings.ensemble.slow", "strings.synth", "strings.tremolo", "brass.ensemble", "brass.horns", "winds.ensemble", "synth.supersaw", "synth.poly"):
         return ACCORDI, 80
-    if fam in ("Archi", "Ottoni", "Fiati") and sid not in ("strings.harp", "strings.harp.concert", "strings.pizzicato"):
+    if fam in ("Archi", "Ottoni", "Fiati") and sid not in ("strings.harp", "strings.harp.concert", "strings.pizzicato"):  # it
         return MELODIA, 92
     return ARPEGGIO, 100
 

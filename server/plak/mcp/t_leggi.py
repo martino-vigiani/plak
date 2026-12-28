@@ -10,18 +10,18 @@ from .view import project_view
 
 
 @tool("read_project", read=True)
-def leggi_progetto(progetto: str = "", accordi: bool = True) -> str:
-    """Il progetto in breve: bpm, tonalità, sezioni, segnaposti, tracce con clip, effetti e id per `edit_project`, accordi per battuta (accordi=false li toglie: per tagli e volumi non servono). Posizioni in battute (9.3 = terzo movimento della nona): negli argomenti scrivi «battuta 9.3»."""
-    project = studio.project(progetto)
-    return project_view(project, chords=accordi, verses=studio.verses(project))
+def leggi_progetto(project: str = "", chords: bool = True) -> str:
+    """The project in short: bpm, key, sections, markers, tracks with clips, effects and ids for `edit_project`, chords per bar (chords=false drops them: cuts and volumes don't need them). Positions are in bars (9.3 = third beat of bar 9): in arguments write “bar 9.3”."""
+    song = studio.project(project)
+    return project_view(song, chords=chords, verses=studio.verses(song))
 
 
 @tool("read_notes", read=True)
-def leggi_note(traccia: str, da: str = "", a: str = "", progetto: str = "") -> str:
-    """Le note di una traccia a note, nella scrittura che `write_part` rilegge (batteria: a griglia). Una parte lunga pesa: chiedi il passaggio che serve con da/a. Per l'audio `convert_track` senza strumento."""
-    project = studio.project(progetto)
-    track = tracks.find(project, traccia, studio.selected())
-    if track["kind"] != "midi":
-        raise ToolError(f"{fmt.quote(track['name'])} è audio: non ha note. `convert_track` (senza strumento) le trascrive.")
-    start, end = studio.grid(project).span(da, a, studio.ui().get("playhead"))
-    return describe_notes(project, track, start or 0.0, end)
+def leggi_note(track: str, start: str = "", end: str = "", project: str = "") -> str:
+    """The notes of a note track, in the notation `write_part` reads back (drums: a grid). A long part is heavy: ask for the passage you need with start/end. For audio, `convert_track` without instrument."""
+    song = studio.project(project)
+    found = tracks.find(song, track, studio.selected())
+    if found["kind"] != "midi":
+        raise ToolError(f"{fmt.quote(found['name'])} is audio: it has no notes. `convert_track` (without instrument) transcribes it.")
+    begin, stop = studio.grid(song).span(start, end, studio.ui().get("playhead"))
+    return describe_notes(song, found, begin or 0.0, stop)

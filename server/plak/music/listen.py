@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import soxr
 
-from plak.core import paths
+from plak.core import lang, paths
 from plak.core.assets import as_stereo
 from plak.core.models import SAMPLE_RATE
 
@@ -29,6 +29,10 @@ from .listen_findings import Clock, Findings
 
 def _r(x: float | None, digits: int = 1) -> float | None:
     return None if x is None or not np.isfinite(x) else round(float(x), digits) + 0.0
+
+
+def _english(by_band: dict[str, float]) -> dict[str, float]:
+    return {bands.ENGLISH[name]: value for name, value in by_band.items()}
 
 
 def report(
@@ -53,8 +57,8 @@ def report(
     clock = Clock(start or 0.0, length, list(downbeats or []))
     found = Findings(clock, master)
     if length < 0.5 or float(np.abs(a).max()) < 1e-3:
-        found.add("alto", "empty", "Non si sente niente: la parte è vuota o muta.",
-                  "Controlla mute, solo e volumi (track.update), e che ci siano clip in quel punto")
+        found.add("alto", "empty", lang.t("Nothing can be heard: this part is empty or muted."),  # it
+                  lang.t("Check mute, solo and volumes (track.update), and that there are clips there"))
         return {"metrics": {"lufs": None, "truePeakDb": None, "durationS": _r(length)}, "findings": found.done(), "images": {}}
 
     workers = paths.threads()
@@ -119,7 +123,7 @@ def report(
         "correlation": _r(wide.correlation, 2), "bassMonoLossDb": _r(wide.bass_mono_loss_db),
         "clippedSamples": clip_count, "clicks": len(click_times), "dc": _r(dc, 4),
         "silences": [[_r(x + clock.start), _r(y + clock.start)] for x, y in gaps],
-        "curve": chosen, "bandsVsCurveDb": off,
+        "curve": bands.ENGLISH.get(chosen, chosen), "bandsVsCurveDb": _english(off),
     }
 
     found.clipping(clip_count, clip_first)
@@ -143,7 +147,7 @@ def report(
         d_lufs = (level.integrated - other_level.integrated
                   if level.integrated is not None and other_level.integrated is not None else None)
         metrics["reference"] = {"lufs": _r(other_level.integrated, 2), "deltaLufs": _r(d_lufs),
-                                "truePeakDb": _r(other_peak, 2), "lra": _r(other_level.lra), "bandsDeltaDb": delta,
+                                "truePeakDb": _r(other_peak, 2), "lra": _r(other_level.lra), "bandsDeltaDb": _english(delta),
                                 "comparable": comparable}
         if comparable and not partial:
             found.against(d_lufs, delta)
@@ -163,11 +167,11 @@ def report(
         for t in parts:
             names[t.name] = names.get(t.name, 0) + 1
             label = t.name if names[t.name] == 1 else f"{t.name} {names[t.name]}"
-            volume = "muta" if t.lufs is None else f"{t.lufs:.1f} LUFS"
-            rows[label] = f"{volume}, picco {t.peak_db:.1f} dB, soprattutto {per_track.dominant(t)}"
+            volume = "silent" if t.lufs is None else f"{t.lufs:.1f} LUFS"
+            rows[label] = f"{volume}, peak {t.peak_db:.1f} dB, mostly {per_track.dominant(t)}"
         metrics["tracks"] = rows
         masks = per_track.masking(parts)
-        metrics["masking"] = [f"{m.by.name} copre {m.target.name} {per_track.band_name(m.low, m.high)} {m.share:.0%}"
+        metrics["masking"] = [f"{m.by.name} covers {m.target.name} {per_track.band_name(m.low, m.high)} {m.share:.0%}"
                               for m in masks[:4]]
         found.sibilance(parts)
         found.masking(masks)
@@ -178,7 +182,7 @@ def report(
             found.clashes(harmony.clashes([t.info() for t in parts], key, chords or []))
 
     lanes = [("Mix", "" if level.integrated is None else f"{level.integrated:.1f} LUFS", per_track.wave(a))]
-    lanes += [(t.name, "muta" if t.lufs is None else f"{t.lufs:.1f} LUFS", t.wave) for t in parts]
+    lanes += [(t.name, "silent" if t.lufs is None else f"{t.lufs:.1f} LUFS", t.wave) for t in parts]
     marks = [*click_times[:20], *([clip_first] if clip_count else [])]
     pictures = images.render(mono, lanes, chroma, clock, sections or [], chords or [], key, marks)
     return {"metrics": metrics, "findings": found.done(), "images": pictures}

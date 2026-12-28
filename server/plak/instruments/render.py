@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+from plak.core.lang import t
 from plak.core.models import Note
 
 from . import catalog, fluid, organo, pacchi, spazio, suoni, trame
@@ -51,14 +52,14 @@ def parametri(s: catalog.Strumento, dati: dict[str, Any] | None) -> dict[str, An
             v = d["default"]
         if "options" in d:
             if v not in d["options"]:
-                raise ValueError(f"«{k}» accetta: {', '.join(d['options'])}")
+                raise ValueError(t("“{name}” accepts: {options}", name=k, options=", ".join(d["options"])))
         else:
             try:
                 v = float(v)
             except (TypeError, ValueError):
-                raise ValueError(f"«{k}» deve essere un numero") from None
+                raise ValueError(t("“{name}” must be a number", name=k)) from None
             if not math.isfinite(v):
-                raise ValueError(f"«{k}» deve essere un numero")
+                raise ValueError(t("“{name}” must be a number", name=k))
             v = min(d["max"], max(d["min"], v))
         out[k] = v
     return out
@@ -209,8 +210,8 @@ def render_notes(instrument_id: str, notes: list[Note], duration: float, params:
     """Suona le note e ritorna `(frame, 2)` float32 a 48 kHz: almeno `duration` secondi, più la coda. Accordi fitti possono superare 1: ci pensa il mixer."""
     s = catalog.strumento(instrument_id)
     if not catalog.installato(instrument_id):
-        raise RuntimeError(f"«{s.info.name}» non è installato: esegui scripts/install-instruments.py")
-    t = catalog.taratura().get(instrument_id, {})
-    x = rendi_senza_taratura(s, notes, duration, params, accordatura=t.get("acc"))
-    g = t.get("g", 1.0)
+        raise RuntimeError(t("“{name}” isn’t installed: run scripts/install-instruments.py", name=t(s.info.name)))
+    tar = catalog.taratura().get(instrument_id, {})
+    x = rendi_senza_taratura(s, notes, duration, params, accordatura=tar.get("acc"))
+    g = tar.get("g", 1.0)
     return (x * np.float32(g)).astype(np.float32, copy=False)

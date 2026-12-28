@@ -32,6 +32,8 @@ from acestep.models.mlx.dit_generate import (
 )
 from transformers import AutoModel, AutoTokenizer
 
+from plak.core.lang import t
+
 RATE = 48_000
 HOP = 1920  # campioni per frame latente: 25 al secondo
 HALF = mx.bfloat16
@@ -115,7 +117,7 @@ def _load_condition_model(folder: Path):
     state = load_file(folder / "cond.safetensors")
     missing, unexpected = model.load_state_dict(state, strict=False, assign=True)  # dal file alla GPU, senza copia in RAM
     if missing or unexpected:
-        raise RuntimeError(f"Pesi incompleti in {folder.name}: {missing[:3]} {unexpected[:3]}")
+        raise RuntimeError(t("Incomplete weights in {name}: {missing} {unexpected}", name=folder.name, missing=missing[:3], unexpected=unexpected[:3]))
     return model.to("mps", torch.bfloat16).eval()
 
 
@@ -131,7 +133,7 @@ class Engine(AceStepHandler):
         self._load_vae_model(checkpoint_dir=str(models), device="cpu", compile_model=False)
         self.vae.to("cpu", torch.float32)
         if not self._init_mlx_vae():
-            raise RuntimeError("Il decodificatore audio MLX non è partito")
+            raise RuntimeError(t("The MLX audio decoder did not start"))
         decoder = self.mlx_vae.decoder
         self._mlx_compiled_decode = _in_steps(decoder.conv1, *decoder.block, lambda x: decoder.conv2(decoder.snake1(x)))
         self.vae.to("meta")  # da qui in poi lavora solo la copia MLX
@@ -273,7 +275,7 @@ class Engine(AceStepHandler):
             mx.clear_cache()  # la memoria della diffusione non si somma a quella del VAE
             latents = out["target_latents"].transpose(1, 2).float()
             if not torch.isfinite(latents).all():
-                raise RuntimeError("Il modello ha prodotto valori non validi")
+                raise RuntimeError(t("The model produced invalid values"))
             audio = self._mlx_vae_decode(latents).numpy()
         self.free_cache()
         return [np.ascontiguousarray(a.T[:frames]) for a in audio]

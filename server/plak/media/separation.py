@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from plak.core import ram
+from plak.core import lang, ram
 
 from . import strumenti, weights
 from .processo import Processo, scambio
@@ -23,7 +23,7 @@ from .processo import Processo, scambio
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
 DRUM_STEMS = ("kick", "snare", "toms", "hihat", "cymbals")
 MODELLI = {"6stem": weights.ROFORMER_SW, "drums": weights.DRUMSEP, "mega": weights.MEGA}
-QUALE = {"6stem": "il modello di separazione", "drums": "il modello della batteria", "mega": "il modello che riconosce gli strumenti"}
+QUALE = {"6stem": lang.mark("the separation model"), "drums": lang.mark("the drum model"), "mega": lang.mark("the instrument recognition model")}
 MUTO_LUFS = -50.0      # sotto questo livello una traccia è solo perdite…
 SOTTO_IL_MIX = 30.0   # …purché stia almeno 30 dB sotto il brano (un brano piano ha tracce piane)
 
@@ -37,7 +37,7 @@ def separate(audio: np.ndarray, model: str = "6stem", progress: Progress | None 
              cancelled: Cancelled | None = None) -> dict[str, np.ndarray]:
     """(frames, 2) a 48 kHz -> una traccia della stessa forma per ogni voce di STEMS."""
     if model != "6stem":
-        raise weights.ErroreModello(f"Modello di separazione sconosciuto: «{model}». Disponibile: 6stem")
+        raise weights.ErroreModello(lang.t("Unknown separation model: “{model}”. Available: 6stem", model=model))
     return _separa(audio, "6stem", STEMS, progress, cancelled)
 
 
@@ -49,7 +49,7 @@ def separate_drums(audio: np.ndarray, progress: Progress | None = None,
 def _separa(audio, model, nomi, progress, cancelled) -> dict[str, np.ndarray]:
     audio = np.ascontiguousarray(audio, dtype=np.float32)
     if audio.ndim != 2 or audio.shape[1] != 2:
-        raise ValueError(f"serve audio (frames, 2), non {audio.shape}")
+        raise ValueError(lang.t("expected audio (frames, 2), not {shape}", shape=audio.shape))
     if len(audio) == 0:
         return {n: audio.copy() for n in nomi}
     ram.only("separazione")
@@ -92,7 +92,7 @@ def prepara(model: str, progress: Progress | None = None, cancelled: Cancelled |
     weights.scarica_tutti((peso,), QUALE[model], progress, cancelled)
     ckpt = weights.cartella() / peso.file
     if progress:
-        progress(1.0, "Preparazione del modello, solo la prima volta")
+        progress(1.0, lang.t("Preparing the model, first time only"))
     _processo.chiama("converti", {"origine": str(ckpt), "dest": str(dest), "model": model}, None, cancelled)
     ckpt.unlink(missing_ok=True)
 

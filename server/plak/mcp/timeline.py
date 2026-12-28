@@ -1,39 +1,24 @@
-"""Tempi: secondi, «1:23», «battuta 9», «9.3», nomi di sezione. Le battute partono da 1."""
+"""Tempi: secondi, «1:23», «bar 9» / «battuta 9», «9.3», nomi di sezione. Le battute partono da 1."""
 from __future__ import annotations
 
 import bisect
 import re
-import unicodedata
 from typing import Any
+
+from plak.core.names import SECTION_WORDS, fold, section_kind  # noqa: F401  (`fold` si importa anche da qui)
 
 from . import fmt
 from .stdio import ToolError
 
-SECTION_WORDS = {
-    "intro": ("intro", "introduzione"),
-    "verse": ("verse", "strofa"),
-    "prechorus": ("prechorus", "pre-chorus", "preritornello", "pre-ritornello"),
-    "chorus": ("chorus", "ritornello", "refrain", "hook"),
-    "bridge": ("bridge", "ponte"),
-    "solo": ("solo", "assolo"),
-    "drop": ("drop",),
-    "break": ("break", "stacco", "breakdown"),
-    "instrumental": ("instrumental", "strumentale", "interlude", "interludio"),
-    "outro": ("outro", "finale", "coda", "ending"),
-}
-
-
-def fold(text: str) -> str:
-    plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode()
-    return re.sub(r"\s+", " ", plain.casefold()).strip()
-
-
-def _section_key(label: str) -> str:
-    base = re.sub(r"[\s_]*\d+$", "", fold(label))
-    for key, words in SECTION_WORDS.items():
-        if base in words:
-            return key
-    return base
+_PLAYHEAD = ("playhead", "cursor", "here", "qui", "cursore")     # it
+_START = ("start", "beginning", "inizio")     # it
+_END = ("end", "fine")     # it
+_SECONDS = r"(?:s|sec|secs|seconds?|secondi)"     # it
+_BAR = r"(?:battut[ae]|batt\.?|bars?|b)"     # it
+# Ciò che è già un tempo scritto in un altro modo, e non il testo di un segnaposto.
+_TIMED = "|".join((rf"[\d.:,\s]+{_SECONDS}?", rf"{_BAR}\s*\d.*", *_START, *_END, *_PLAYHEAD))
+_MARKER = re.compile(r"(?:(?:il|al|dal|the|at|from|to) )?(?:segnaposto|marker)\b[\s:]*(.*)")     # it
+_RANGE = re.compile(rf"{_BAR}\s*(\d+)\s*(?:-|a|fino a|to|through|thru)\s*(?:{_BAR}\s*)?(\d+)")     # it
 
 
 class Grid:
@@ -86,23 +71,23 @@ class Grid:
     # --- lettura di quello che scrive Claude ---
 
     def sections(self, text: str) -> list[dict[str, Any]]:
-        """Sezioni che corrispondono a «ritornello», «strofa 2», …"""
+        """Sezioni che corrispondono a «chorus», «ritornello», «strofa 2», …"""     # it
         match = re.fullmatch(r"(.+?)\s*(\d+)?", fold(text))
         if not match:
             return []
         word, nth = match.group(1), match.group(2)
-        key = _section_key(word)
+        key = section_kind(word)
         found = [s for s in self.project.get("sections") or []
-                 if _section_key(s["label"]) == key or fold(s["label"]) == fold(text)]
+                 if section_kind(s["label"]) == key or fold(s["label"]) == fold(text)]
         if nth:
             exact = [s for s in found if fold(s["label"]) == fold(text)]
             found = exact or found[int(nth) - 1: int(nth)]
         return found
 
     def marker(self, value: str) -> dict[str, Any] | None:
-        """Il segnaposto di cui si parla: «segnaposto rima», «segnaposto 2», o solo il testo della sua nota."""
+        """Il segnaposto di cui si parla: «marker rima», «segnaposto 2», o solo il testo della sua nota."""     # it
         marks = self.project.get("markers") or []
-        named = re.fullmatch(r"(?:il |al |dal )?segnaposto\b[\s:]*(.*)", fold(value))
+        named = _MARKER.fullmatch(fold(value))
         wanted = (named.group(1) if named else fold(value)).strip("\"' ")
         texts = [fold(m.get("text") or "") for m in marks]
         found = [m for m, t in zip(marks, texts) if m["id"] == value or (wanted and t == wanted)]
@@ -116,50 +101,50 @@ class Grid:
             return found[0]
         if not found and not named:
             return None
-        listed = ", ".join(f"{i}) {fmt.quote(m.get('text') or 'senza testo', 40)} {fmt.clock(m['start'])}" for i, m in enumerate(marks, 1)) or "nessuno"
-        raise ToolError(f"{'Più segnaposti corrispondono a' if found else 'Nessun segnaposto'} {fmt.quote(value)}. Ci sono: {listed}. "
-                        "Indicalo col numero: «segnaposto 1».")
+        listed = ", ".join(f"{i}) {fmt.quote(m.get('text') or 'no text', 40)} {fmt.clock(m['start'])}" for i, m in enumerate(marks, 1)) or "none"
+        raise ToolError(f"{'Several markers match' if found else 'No marker'} {fmt.quote(value)}. There are: {listed}. "
+                        "Give its number: “marker 1”.")
 
     def time(self, value: str | float | int, playhead: float | None = None) -> float:
         if isinstance(value, (int, float)):
             return max(0.0, float(value))
         text = fold(value).replace(",", ".")
-        if re.fullmatch(r"\d+(\.\d+)?\s*(s|sec|secondi)?", text):
-            return float(text.split()[0].rstrip("sec"))
+        if match := re.fullmatch(rf"(\d+(?:\.\d+)?)\s*{_SECONDS}?", text):
+            return float(match.group(1))
         if match := re.fullmatch(r"(\d+):(\d{1,2}(\.\d+)?)", text):
             return int(match.group(1)) * 60 + float(match.group(2))
-        if match := re.fullmatch(r"(?:battuta|batt\.?|bar|b)\s*(\d+)(?:[.:](\d+(?:\.\d+)?))?", text):
+        if match := re.fullmatch(rf"{_BAR}\s*(\d+)(?:[.:](\d+(?:\.\d+)?))?", text):
             bar, beat = int(match.group(1)), float(match.group(2) or 1)
             if bar < 1:
-                raise ToolError("Le battute partono da 1.")
+                raise ToolError("Bars start at 1.")
             return self.bar_start(bar) + (beat - 1) * (self.bar_length / self.beats_per_bar)
-        if text in ("inizio", "start"):
+        if text in _START:
             return 0.0
-        if text in ("fine", "end"):
+        if text in _END:
             return float(self.project.get("duration") or 0)
-        if text in ("playhead", "qui", "cursore"):
+        if text in _PLAYHEAD:
             if playhead is None:
-                raise ToolError("Il cursore non è disponibile: la dashboard non è aperta. Indica un tempo.")
+                raise ToolError("The playhead is not available: the dashboard is not open. Give a time.")
             return playhead
         if found := self.sections(text):
             return float(found[0]["start"])
         if mark := self.marker(str(value)):
             return float(mark["start"])
-        names = ", ".join(fmt.clean(s["label"], 30) for s in self.project.get("sections") or []) or "nessuna"
-        raise ToolError(f"Tempo non capito: {fmt.quote(value)}. Usa secondi («12.5»), «1:23», «battuta 9» "
-                        f"(o «battuta 9.3» per il terzo movimento) il nome di una sezione (ci sono: {names}) o «segnaposto …».")
+        names = ", ".join(fmt.clean(s["label"], 30) for s in self.project.get("sections") or []) or "none"
+        raise ToolError(f"Time not understood: {fmt.quote(value)}. Use seconds (“12.5”), “1:23”, “bar 9” "
+                        f"(or “bar 9.3” for its third beat), a section name (there are: {names}) or “marker …”.")
 
     def _loose(self, value: str) -> dict[str, Any] | None:
-        """Un segnaposto, se il testo non è già un tempo scritto in un altro modo («9», «qui»)."""
-        return None if re.fullmatch(r"[\d.:,\s]+(s|sec|secondi)?|(battuta|batt\.?|bar|b)\s*\d.*|inizio|start|fine|end|playhead|qui|cursore", fold(value)) else self.marker(value)
+        """Un segnaposto, se il testo non è già un tempo scritto in un altro modo («9», «here»)."""
+        return None if re.fullmatch(_TIMED, fold(value)) else self.marker(value)
 
     def span(self, start: str | float | None, end: str | float | None,
              playhead: float | None = None) -> tuple[float | None, float | None]:
-        """Intervallo da «da»/«a». Un nome di sezione o «battute 9-16» in «da» bastano da soli."""
+        """Intervallo da «start»/«end». Un nome di sezione o «bars 9-16» in «start» bastano da soli."""
         a = b = None
         if start not in (None, ""):
-            text = fold(str(start))
-            if match := re.fullmatch(r"battut[ae]\s*(\d+)\s*(?:-|–|a|fino a)\s*(\d+)", text):
+            text = fold(str(start).replace("–", "-").replace("—", "-"))     # `fold` toglierebbe il trattino lungo, e «9–12» diventerebbe 912
+            if match := _RANGE.fullmatch(text):
                 a, b = self.bar_start(int(match.group(1))), self.bar_start(int(match.group(2)) + 1)
             elif found := self.sections(text):
                 a, b = float(found[0]["start"]), float(found[0]["end"])
@@ -172,5 +157,5 @@ class Grid:
             mark = None if found or not isinstance(end, str) else self._loose(end)
             b = float(found[-1]["end"]) if found else float(mark.get("end") or mark["start"]) if mark else self.time(end, playhead)
         if a is not None and b is not None and b <= a:
-            raise ToolError(f"L'intervallo è vuoto: {fmt.clock(a)} → {fmt.clock(b)}.")
+            raise ToolError(f"Empty range: {fmt.clock(a)} → {fmt.clock(b)}.")
         return a, b

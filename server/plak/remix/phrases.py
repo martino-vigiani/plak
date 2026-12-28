@@ -15,7 +15,7 @@ from plak.core.models import SAMPLE_RATE, Project
 from plak.core.ops import DRUM_ROLES
 from plak.music import listen_harmony
 
-from .align import Pulse, Song
+from .align import Pulse, Song, is_chorus
 
 GROUPS = ("vocals", "drums", "bass", "music")
 SLOTS = 8           # note: ottavi di battuta
@@ -131,7 +131,7 @@ class Map:
     def chorus(self, k: float, n: float) -> float:
         a, b = k * self.song.bar, (k + n) * self.song.bar
         inside = sum(max(0.0, min(b, s["end"]) - max(a, s["start"])) for s in self.song.sections
-                     if s["label"].lower().startswith(("ritornello", "chorus", "drop")))
+                     if is_chorus(s["label"]))
         return inside / (b - a)
 
     def starts(self) -> list[int]:

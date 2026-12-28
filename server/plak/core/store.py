@@ -22,11 +22,12 @@ from typing import Any, Literal, Protocol
 import numpy as np
 from pydantic import ValidationError
 
-from . import assets, events, files, paths
+from . import assets, events, files, lang, paths
 from .cover import allowed, is_web_page
 from .errors import NotFound, OpError, explain
 from .files import write_atomic
 from .history import History, patched
+from .lang import mark
 from .models import Asset, Clip, Parent, Project, new_id
 from .ops import apply_ops
 from .rendering import RenderSpec, needs_render, spec_for
@@ -72,7 +73,7 @@ def renders_dir() -> Path:
 def trash_dir() -> Path:
     folder = paths.projects_dir() / ".trash"
     if folder.is_symlink():
-        raise OpError("Il cestino di Plak è un collegamento a un'altra cartella: non lo uso")
+        raise OpError(lang.t("The Plak trash is a link to another folder: not using it"))
     folder.mkdir(exist_ok=True)
     return folder
 
@@ -98,7 +99,7 @@ class Store:
                 try:
                     out.append(self._unsaved(folder) or summary(folder))
                 except Exception:
-                    log.exception("progetto illeggibile: %s", folder)
+                    log.exception("unreadable project: %s", folder)
         return sorted(out, key=lambda s: s["updated"], reverse=True)
 
     def _unsaved(self, folder: Path) -> dict[str, Any] | None:
@@ -132,22 +133,22 @@ class Store:
 
     def create(self, name: str, bpm: float = 120, key: str = "", **fields: Any) -> Project:
         try:
-            project = Project.model_validate({"name": (name or "").strip() or "Senza titolo", "bpm": bpm, "key": key, **fields})
+            project = Project.model_validate({"name": (name or "").strip() or lang.t("Untitled"), "bpm": bpm, "key": key, **fields})
         except ValidationError as exc:
-            raise OpError(explain(exc, "Progetto")) from None
+            raise OpError(explain(exc, lang.t("Project"))) from None
         cover = project.source.thumbnail
         if cover and not allowed(cover):
-            log.warning("miniatura non ammessa, progetto creato senza: %s", project.id)
+            log.warning("thumbnail not allowed, project created without it: %s", project.id)
             project.source.thumbnail = None
         if project.source.url and not is_web_page(project.source.url):
-            raise OpError("«source.url» deve essere un indirizzo http o https")
+            raise OpError(lang.t("“source.url” must be an http or https address"))
         folder = paths.projects_dir() / _safe(project.id)
         if folder.exists():
-            raise OpError(f"Il progetto «{project.id}» esiste già")
+            raise OpError(lang.t("Project “{id}” already exists", id=project.id))
         (folder / "assets").mkdir(parents=True)
         entry = _Entry(folder, project, History(folder / "history.jsonl"))
         with entry.lock:
-            self._commit(entry, project, author="sistema", label="Nuovo progetto")
+            self._commit(entry, project, author="sistema", label=lang.t("New project"))
         with self._lock:
             self._entries[str(folder)] = entry
             self._evict(keep=entry)
@@ -167,7 +168,7 @@ class Store:
     ) -> bytes:
         """Come `apply`, ma restituisce il JSON già pronto (per l'API)."""
         if author not in ("utente", "claude", "sistema"):
-            raise OpError(f"Autore sconosciuto «{author}»: utente, claude o sistema")
+            raise OpError(lang.t("Unknown author “{author}”: utente, claude or sistema", author=author))
         with self._open(project_id) as e:
             new = apply_ops(e.project, ops, lambda a: self._asset_duration(e, a))
             old = e.project
@@ -190,10 +191,10 @@ class Store:
         with self._open(project_id) as e:
             entry = e.history.peek(way)
             if entry is None:
-                raise OpError("Non c'è niente da annullare" if way == "undo" else "Non c'è niente da ripetere")
+                raise OpError(lang.t("Nothing to undo") if way == "undo" else lang.t("Nothing to redo"))
             new = patched(e.project, [entry[way]])
-            verb = "Annullato" if way == "undo" else "Ripetuto"
-            self._commit(e, new, author=entry["author"], label=f"{verb}: {entry['label']}", move=way)
+            said = mark("Undone: {label}") if way == "undo" else mark("Redone: {label}")
+            self._commit(e, new, author=entry["author"], label=lang.t(said, label=entry["label"]), move=way)
 
     def retract(self, project_id: str, revisions: list[int], label: str) -> bool:
         """Toglie le modifiche `revisions`, lasciate da un lavoro che si è fermato a metà. Se sono le ultime si torna al punto di
@@ -214,7 +215,7 @@ class Store:
                 self._save(e)
             target = trash_dir() / project_id
             if os.path.lexists(target) and not files.remove(target, paths.projects_dir()):
-                raise OpError("Il progetto non si può eliminare: il cestino di Plak non è accessibile")
+                raise OpError(lang.t("The project cannot be deleted: the Plak trash is not accessible"))
             os.utime(e.folder, follow_symlinks=False)   # da adesso contano i giorni; prima di spostarlo, o chiudendosi qui in mezzo arriverebbe nel cestino già scaduto
             e.folder.rename(target)
             e.dead = True
@@ -229,7 +230,7 @@ class Store:
         source = trash_dir() / _safe(project_id)
         target = paths.projects_dir() / project_id
         if not source.exists() or target.exists():
-            raise NotFound(f"Il progetto «{project_id}» non è nel cestino")
+            raise NotFound(lang.t("Project “{id}” is not in the trash", id=project_id))
         source.rename(target)
         events.publish({"type": "projects"})
         return self.get(project_id)
@@ -237,7 +238,7 @@ class Store:
     def duplicate(self, project_id: str, name: str | None = None) -> Project:
         with self._open(project_id) as e:
             fresh = e.project.model_copy(update={
-                "id": new_id("prj"), "name": name or f"{e.project.name} (copia)",
+                "id": new_id("prj"), "name": name or lang.t("{name} (copy)", name=e.project.name),
                 "created": time.time(), "updated": time.time(), "revision": 0, "parent": None,
             })
             self._branch(e, fresh)
@@ -263,12 +264,12 @@ class Store:
                 if revision is None:
                     base = now - 1
                     if base < 0:
-                        raise OpError("Non c'è nessuna modifica da spostare in una variante")
+                        raise OpError(lang.t("There is no change to move into a new variant"))
                 else:
                     base = self._place(e, revision)
                 last = now if base < now else base + 1
                 if base > now:
-                    raise OpError("Questa modifica poggia su altre annullate prima: si parte dalla prima di quelle")
+                    raise OpError(lang.t("This change builds on others undone before it: start from the first of those"))
             elif revision is None:
                 base = last = now
             else:
@@ -291,7 +292,7 @@ class Store:
             if move and base < now:
                 try:
                     self._commit(e, patched(e.project, [x["undo"] for x in reversed(entries[base:now])]),
-                                 author=author, label=f"Spostato in «{fresh.name}»", jump=base)
+                                 author=author, label=lang.t("Moved to “{name}”", name=fresh.name), jump=base)
                 except BaseException:
                     files.remove(folder, paths.projects_dir())  # o tutto o niente: la modifica non resta in due posti
                     raise
@@ -303,7 +304,7 @@ class Store:
         la cui madre non c'è più fa da radice."""
         known = {p["id"]: p for p in self.list_projects()}
         if project_id not in known:
-            raise NotFound(f"Il progetto «{project_id}» non esiste")
+            raise NotFound(lang.t("Project “{id}” does not exist", id=project_id))
         root, seen = project_id, {project_id}
         while (parent := known[root].get("parent")) and parent["id"] in known and parent["id"] not in seen:
             root = parent["id"]
@@ -329,7 +330,7 @@ class Store:
     def _place(self, e: _Entry, revision: int) -> int:
         place = e.history.find(revision)
         if place is None:
-            raise OpError("Questa modifica non è più nello storico")
+            raise OpError(lang.t("This change is no longer in the history"))
         return place
 
     def _branch(self, e: _Entry, fresh: Project, journal: bytes = b"") -> Path:
@@ -356,28 +357,28 @@ class Store:
         try:
             return assets.write_asset(folder, new_id("ast"), audio)
         except FileNotFoundError:  # eliminato mentre si scriveva: la sua cartella non si ricrea
-            raise NotFound(f"Il progetto «{project_id}» non esiste") from None
+            raise NotFound(lang.t("Project “{id}” does not exist", id=project_id)) from None
 
     def asset_folder(self, project_id: str) -> Path:
         folder = paths.projects_dir() / _safe(project_id)
         if not (folder / "project.json").exists():
-            raise NotFound(f"Il progetto «{project_id}» non esiste")
+            raise NotFound(lang.t("Project “{id}” does not exist", id=project_id))
         return folder / "assets"
 
     def asset_path(self, project_id: str, asset_id: str, suffix: str = ".f32") -> Path:
         """Il file dell'asset. Le rese tolte dal progetto si trovano ancora nella cache."""
         if not _ID.match(asset_id):
-            raise NotFound(f"L'audio «{asset_id}» non esiste")
+            raise NotFound(lang.t("Audio “{id}” does not exist", id=asset_id))
         for folder in (self.asset_folder(project_id), renders_dir()):
             if assets.exists(folder, asset_id):
                 return folder / (asset_id + suffix)
-        raise NotFound(f"L'audio «{asset_id}» non esiste nel progetto «{project_id}»")
+        raise NotFound(lang.t("Audio “{id}” does not exist in project “{project}”", id=asset_id, project=project_id))
 
     def asset_info(self, project_id: str, asset_id: str) -> Asset:
         path = self.asset_path(project_id, asset_id, ".json")
         info = assets.load_info(path.parent, asset_id)
         if info is None:
-            raise NotFound(f"L'audio «{asset_id}» è rovinato")
+            raise NotFound(lang.t("Audio “{id}” is damaged", id=asset_id))
         return info
 
     def read_asset(self, project_id: str, asset_id: str, start: int = 0, frames: int | None = None) -> np.ndarray:
@@ -412,7 +413,7 @@ class Store:
     def render_errors(self, project_id: str) -> dict[str, str]:
         with self._open(project_id) as e:
             return {
-                c.id: e.failed.get(self._spec_id(e, t, c) or "", "resa non riuscita")
+                c.id: e.failed.get(self._spec_id(e, t, c) or "", lang.t("rendering failed"))
                 for t in e.project.tracks for c in t.clips if c.render_status == "error"
             }
 
@@ -534,7 +535,7 @@ class Store:
             e.history.compact(e.project.revision)
             _align(e.folder)
         except OSError as exc:
-            log.warning("%s: project.json non riscritto, vale il giornale: %s", e.folder.name, exc)
+            log.warning("%s: project.json not rewritten, the journal holds: %s", e.folder.name, exc)
 
     def flush(self) -> None:
         """Riscrive i `project.json` rimasti indietro: prima di spegnersi, e per chi legge i file da fuori."""
@@ -612,11 +613,11 @@ class Store:
         try:
             data = path.read_bytes()
         except FileNotFoundError:
-            raise NotFound(f"Il progetto «{folder.name}» non esiste") from None
+            raise NotFound(lang.t("Project “{id}” does not exist", id=folder.name)) from None
         try:
             project = Project.model_validate_json(data)
         except ValidationError as exc:
-            raise OpError(f"Il progetto «{folder.name}» è rovinato: {explain(exc)}") from None
+            raise OpError(lang.t("Project “{name}” is damaged: {error}", name=folder.name, error=explain(exc))) from None
         history = History(folder / "history.jsonl")
         saved, project = project.revision, history.load(project)
         entry = _Entry(folder, project, history)
@@ -687,7 +688,7 @@ def _orphans(folder: Path, reachable: set[str], now: float, dry: bool = False) -
                 if dry or files.remove(path, paths.projects_dir()):
                     gone.append(s)
         except OSError:
-            log.warning("pulizia di %s non riuscita", path)
+            log.warning("could not clean up %s", path)
     return gone, young
 
 
@@ -720,14 +721,14 @@ def _variant_name(moved: list[dict[str, Any]], family: list[dict[str, Any]]) -> 
     if len(moved) == 1 and (label := moved[0]["label"].strip()) and len(label) <= 60 and label not in taken:
         return label
     n = 1
-    while f"Variante {n}" in taken:
+    while {lang.t("Variant {n}", n=n), f"Variante {n}", f"Variant {n}"} & taken:    # it
         n += 1
-    return f"Variante {n}"
+    return lang.t("Variant {n}", n=n)
 
 
 def _safe(project_id: str) -> str:
     if not isinstance(project_id, str) or not _ID.match(project_id):
-        raise NotFound(f"Il progetto «{project_id}» non esiste")
+        raise NotFound(lang.t("Project “{id}” does not exist", id=project_id))
     return project_id
 
 
@@ -740,16 +741,16 @@ def _named(folder: Path, journals: str) -> set[str]:
 
 
 _LABELS = {
-    "project.setTempo": "Tempo", "project.transpose": "Trasporto", "track.add": "Traccia nuova",
-    "marker.add": "Segnaposto", "marker.update": "Segnaposto", "marker.remove": "Segnaposto tolto",
-    "track.remove": "Traccia tolta", "track.update": "Traccia", "clip.split": "Taglio", "notes.set": "Note",
-    "notes.edit": "Note", "effect.add": "Effetto nuovo", "effect.update": "Effetto", "effect.remove": "Effetto tolto",
-    "master.update": "Master", "automation.set": "Automazione",
+    "project.setTempo": mark("Tempo"), "project.transpose": mark("Transpose"), "track.add": mark("New track"),
+    "marker.add": mark("Marker"), "marker.update": mark("Marker"), "marker.remove": mark("Marker removed"),
+    "track.remove": mark("Track removed"), "track.update": mark("Track"), "clip.split": mark("Split"), "notes.set": mark("Notes"),
+    "notes.edit": mark("Notes"), "effect.add": mark("New effect"), "effect.update": mark("Effect"), "effect.remove": mark("Effect removed"),
+    "master.update": mark("Master"), "automation.set": mark("Automation"),
 }
 
 
 def _default_label(ops: list[dict[str, Any]]) -> str:
-    return _LABELS.get(ops[0].get("op", ""), "Modifica")
+    return lang.t(_LABELS.get(ops[0].get("op", ""), mark("Change")))
 
 
 store = Store()

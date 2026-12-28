@@ -10,17 +10,18 @@ from pathlib import Path
 from typing import Any
 
 from ..core.errors import PlakError
+from ..core.lang import t
 from ..core.store import store as projects
 from .claude import agent_dir
 
 KEEP = 200
-NONE = "_nessuno"  # chat dalla schermata iniziale, senza un progetto aperto
+NONE = "_nessuno"  # chat dalla schermata iniziale, senza un progetto aperto # it
 
 
 def key(project_id: str | None) -> str:
     pid = project_id or NONE
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", pid):
-        raise ValueError("Id di progetto non valido.")
+        raise ValueError(t("Invalid project id."))
     return pid
 
 
@@ -98,7 +99,7 @@ def _turns(data: dict[str, Any]) -> list[list[dict[str, Any]]]:
 
 
 def _spoken(message: dict[str, Any]) -> dict[str, str]:
-    return {"role": message["role"], "text": message["text"] or "(un'immagine)"}
+    return {"role": message["role"], "text": message["text"] or "(an image)"}
 
 
 def load(project_id: str | None) -> dict[str, Any]:

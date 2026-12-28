@@ -1,9 +1,12 @@
-"""Abbassa i respiri fra le frasi cantate, senza cancellarli."""
+"""Turns down the breaths between sung phrases, without erasing them."""
 import numpy as np
 from scipy.signal import resample_poly
 
-PARAMETRI = {"traccia": ("voce", "la traccia cantata"),
-             "di": (12.0, "di quanti dB abbassare i respiri (6 poco, 18 molto)")}
+from plak.core import lang
+
+PARAMETERS = {"track": ("vocals", "the sung track"),
+              "db": (12.0, "how many dB to lower the breaths (6 a little, 18 a lot)")}
+ALIASES = {"traccia": "track", "di": "db"}  # it
 SR = 48_000
 
 
@@ -31,19 +34,19 @@ def _misura(x):
     return db, per
 
 
-def esegui(o, traccia, di):
-    t = o.traccia(traccia)
-    dur = o.progetto["duration"]
-    parti = [o.audio(t["id"], da, min(dur, da + 30), asciutta=True).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)]
+def run(o, track, db):
+    t = o.track(track)
+    dur = o.project["duration"]
+    parti = [o.audio(t["id"], da, min(dur, da + 30), dry=True).mean(1) for da in np.arange(0.0, dur - 0.01, 30.0)]
     x = resample_poly(np.concatenate(parti or [np.zeros(1)]), 1, 3)
     if len(x) < 8000 or np.abs(x).max() < 1e-3:
-        raise ValueError(f"«{t['name']}» è in silenzio: non ci sono respiri da abbassare")
-    db, per = _misura(x)
-    cantate = db[(per > 0.7) & (db > -50)]
+        raise ValueError(f"“{t['name']}” is silent: there are no breaths to lower")
+    volume, per = _misura(x)
+    cantate = volume[(per > 0.7) & (volume > -50)]
     if cantate.size < 20:
-        raise ValueError(f"Su «{t['name']}» non riconosco un canto: questo attrezzo serve su una voce separata")
+        raise ValueError(f"No singing recognized on “{t['name']}”: this tool works on separated vocals")
     rif = float(np.percentile(cantate, 75))
-    fiato = (db < rif - 9) & (db > max(rif - 42, -62)) & (per < 0.5)
+    fiato = (volume < rif - 9) & (volume > max(rif - 42, -62)) & (per < 0.5)
     bordi = np.flatnonzero(np.diff(np.r_[0, fiato.astype(np.int8), 0])).reshape(-1, 2)
     uniti = []
     for a, b in bordi:
@@ -51,34 +54,34 @@ def esegui(o, traccia, di):
             uniti[-1][1] = b
         else:
             uniti.append([a, b])
-    parole = [w for v in o.parole(t["id"]) for w in v["words"]]
+    parole = [w for v in o.lyrics(t["id"]) for w in v["words"]]
     zone = []
     for a, b in uniti:
         s, e = a * 0.01 + 0.016, b * 0.01 + 0.016
         # un fiato sta fra le parole: se ne copre una, è una consonante e non si tocca
         dentro = any(min(e, w["end"]) - max(s, w["start"]) > min(0.08, 0.35 * (w["end"] - w["start"])) for w in parole)
         if 0.12 <= (b - a) * 0.01 <= 1.0 and not dentro:
-            zone.append((float(s), float(min(e, dur)), -abs(float(di))))
+            zone.append((float(s), float(min(e, dur)), -abs(float(db))))
     if not zone:
-        return f"Su «{t['name']}» non trovo respiri che si stacchino dal canto: niente è cambiato"
-    livello = float(np.mean([db[int(a * 100): int(b * 100)].mean() for a, b, _ in zone]))
+        return f"No breaths stand out from the singing on “{t['name']}”: nothing changed"
+    livello = float(np.mean([volume[int(a * 100): int(b * 100)].mean() for a, b, _ in zone]))
     punti = _automazione(t["automation"].get("gainDb", []), t["gainDb"], zone, 0.025, 0.025)
-    o.applica([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], f"Respiri abbassati su «{t['name']}»")
-    dove = ", ".join(o.battuta(a) for a, _, _ in zone[:6])
-    return (f"Abbassati di {abs(float(di)):g} dB {len(zone)} respiri su «{t['name']}» (erano a {livello:.0f} dB, il canto a {rif:.0f}); "
-            f"i primi a battuta {dove}. Se l'attrezzo si usa due volte si abbassano due volte.")
+    o.apply([{"op": "automation.set", "trackId": t["id"], "param": "gainDb", "points": punti}], lang.t("Lowered breaths on “{name}”", name=t["name"]))
+    dove = ", ".join(o.bar(a) for a, _, _ in zone[:6])
+    return (f"Lowered {len(zone)} breaths on “{t['name']}” by {abs(float(db)):g} dB (they were at {livello:.0f} dB, the singing at {rif:.0f}); "
+            f"the first at bar {dove}. Running the tool twice lowers them twice.")
 
 
-def prova(o):
+def test(o):
     t = np.arange(int(8 * SR)) / SR
     nota = sum(np.sin(2 * np.pi * 220 * k * t) / k for k in (1, 2, 3))
     canto = ((t > 1) & (t < 2.5)) | ((t > 3.2) & (t < 4.8)) | ((t > 5.6) & (t < 7))
     fiato = ((t > 2.7) & (t < 3.05)) | ((t > 5.1) & (t < 5.45))
     x = (0.2 * nota * canto + 0.015 * np.random.default_rng(3).standard_normal(len(t)) * fiato).astype(np.float32)
-    tid = o.nuova_traccia("Voce", np.stack([x, x], 1), ruolo="vocals")
+    tid = o.new_track("Vocals", np.stack([x, x], 1), role="vocals")
     forza = lambda da, a: float(np.sqrt(np.mean(o.audio(tid, da, a) ** 2)))
     prima, cantato = forza(2.75, 3.0), forza(1.2, 2.3)
-    testo = esegui(o, "voce", 12.0)
-    assert "2 respiri" in testo, testo
+    testo = run(o, "vocals", 12.0)
+    assert "2 breaths" in testo, testo
     assert abs(20 * np.log10(forza(2.75, 3.0) / prima) + 12) < 1 and abs(20 * np.log10(forza(5.15, 5.4) / prima) + 12) < 1.5
     assert abs(forza(1.2, 2.3) / cantato - 1) < 0.01 and abs(forza(3.25, 3.4) / cantato - 1) < 0.05

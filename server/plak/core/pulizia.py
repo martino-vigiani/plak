@@ -54,23 +54,24 @@ class Regola:
     avvio: bool = False     # all'accensione non serve più a nessuno, per quanto recente
 
 
+# Il primo campo è la chiave di /api/disk: resta com'è, a Claude la traduce il server MCP.
 REGOLE = (
-    Regola("file di lavoro", "cache", (f"media-tmp/{H * 32}*", *(f"{chi}-{CASO}" for chi in ("attrezzo", "neural", "trascrivi", "parole")), f"export-job_{H * 10}", f"export-{H * 16}.wav"), ORA, lavoro=True, avvio=True),
-    Regola("file di lavoro", "projects", (PROVA, f".trash/{PROVA}"), ORA, lavoro=True, avvio=True),
-    Regola("scritture a metà", "cache", (f"*/{META}", f"transcribe/{H * 32}.*.part.npz", f"instruments/tmp{CASO}*"), ORA, lavoro=True, avvio=True),
-    Regola("scritture a metà", "projects", (f"*/{META}", f"*/assets/{META}"), ORA, lavoro=True),
-    Regola("scritture a metà", "agent", ("testo-*.tmp", "chat/*.tmp", "immagini/*.tmp", META, f"*/{META}"), ORA),
-    Regola("scritture a metà", "salvati", (f"*/{META}", f"*/assets/{META}"), ORA),
-    Regola("scritture a metà", "attrezzi", (META, f"*/{META}"), ORA),
-    Regola("scritture a metà", ".", (META.replace("*", "jobs.jsonl", 1),), ORA),
-    Regola("file caricati", "cache/uploads", (H * 16,), ORA, lavoro=True),
-    Regola("biglietti per Claude", "agent", tuple(f"{cosa}-{chi}.json" for cosa in ("mcp", "testo") for chi in ("prj_*", "_nessuno")), GIORNO),
-    Regola("anteprime", "cache/previews", ("*.wav",), ORA, tieni=100 * MB),
-    Regola("anteprime", "cache/instruments/anteprime", ("*.npy",), ORA),       # fino a dicembre 2026 ogni anteprima si scriveva due volte
-    Regola("trascrizioni", "cache/transcribe", ("*.npz",), ORA, tieni=60 * MB),
-    Regola("cestino", "projects/.trash", ("prj_*",), 7 * GIORNO),
-    Regola("cestino", "salvati/.cestino", ("sav_*",), 30 * GIORNO),
-    Regola("cestino", "attrezzi/.cestino", ("*",), 30 * GIORNO),
+    Regola("file di lavoro", "cache", (f"media-tmp/{H * 32}*", *(f"{chi}-{CASO}" for chi in ("attrezzo", "neural", "trascrivi", "parole")), f"export-job_{H * 10}", f"export-{H * 16}.wav"), ORA, lavoro=True, avvio=True),     # it
+    Regola("file di lavoro", "projects", (PROVA, f".trash/{PROVA}"), ORA, lavoro=True, avvio=True),     # it
+    Regola("scritture a metà", "cache", (f"*/{META}", f"transcribe/{H * 32}.*.part.npz", f"instruments/tmp{CASO}*"), ORA, lavoro=True, avvio=True),     # it
+    Regola("scritture a metà", "projects", (f"*/{META}", f"*/assets/{META}"), ORA, lavoro=True),     # it
+    Regola("scritture a metà", "agent", ("testo-*.tmp", "chat/*.tmp", "immagini/*.tmp", META, f"*/{META}"), ORA),     # it
+    Regola("scritture a metà", "salvati", (f"*/{META}", f"*/assets/{META}"), ORA),     # it
+    Regola("scritture a metà", "attrezzi", (META, f"*/{META}"), ORA),     # it
+    Regola("scritture a metà", ".", (META.replace("*", "jobs.jsonl", 1),), ORA),     # it
+    Regola("file caricati", "cache/uploads", (H * 16,), ORA, lavoro=True),     # it
+    Regola("biglietti per Claude", "agent", tuple(f"{cosa}-{chi}.json" for cosa in ("mcp", "testo") for chi in ("prj_*", "_nessuno")), GIORNO),     # it
+    Regola("anteprime", "cache/previews", ("*.wav",), ORA, tieni=100 * MB),     # it
+    Regola("anteprime", "cache/instruments/anteprime", ("*.npy",), ORA),       # fino a dicembre 2026 ogni anteprima si scriveva due volte     # it
+    Regola("trascrizioni", "cache/transcribe", ("*.npz",), ORA, tieni=60 * MB),     # it
+    Regola("cestino", "projects/.trash", ("prj_*",), 7 * GIORNO),     # it
+    Regola("cestino", "salvati/.cestino", ("sav_*",), 30 * GIORNO),     # it
+    Regola("cestino", "attrezzi/.cestino", ("*",), 30 * GIORNO),     # it
 )
 
 
@@ -199,10 +200,10 @@ def giro(store: Store | None = None, *, tieni: int = RESE, occupato: bool = Fals
             via(r.voce, r.dove, _scelti(r, ora, aperti))
     orfani = store.sweep_closed(ora, dry=conta) if store and not occupato else []
     if byte := conto.via(orfani):
-        out["audio che nessun progetto usa più"] = byte
-    via("rese non usate", "cache/renders", _rese(tieni, ora, aperti, conto))
+        out["audio che nessun progetto usa più"] = byte     # it
+    via("rese non usate", "cache/renders", _rese(tieni, ora, aperti, conto))     # it
     if out and not conta:
-        log.info("pulizia: %s", ", ".join(f"{voce} {byte / MB:.1f} MB" for voce, byte in out.items()))
+        log.info("cleanup: %s", ", ".join(f"{voce} {byte / MB:.1f} MB" for voce, byte in out.items()))
     return out
 
 
@@ -236,11 +237,11 @@ def spazio(store: Store, *, occupato: bool = False) -> dict[str, Any]:
     """Byte veri sul disco, voce per voce: un audio che sta in più progetti conta una volta, nel primo che lo tiene."""
     casa, visti = paths.home(), set()
     voci = {voce: _quanto(casa / dove, visti) for voce, dove in (
-        ("progetti", "projects"), ("salvati", "salvati"), ("cestino dei progetti", "projects/.trash"), ("esportazioni", "exports"),
-        ("rese non usate", "cache/renders"), ("altre cache", "cache"), ("conversazioni e registri", "agent"), ("registri", "logs"), ("attrezzi", "attrezzi"))}
-    voci["conversazioni e registri"] += voci.pop("registri")
-    voci |= {"modelli": _fermi(paths.models_dir()), "strumenti": _fermi(paths.instruments_dir())}
-    return {"voci": voci, "liberabili": giro(store, tieni=RESE_POCHE, occupato=occupato, conta=True), "liberi": shutil.disk_usage(casa).free}
+        ("progetti", "projects"), ("salvati", "salvati"), ("cestino dei progetti", "projects/.trash"), ("esportazioni", "exports"),     # it
+        ("rese non usate", "cache/renders"), ("altre cache", "cache"), ("conversazioni e registri", "agent"), ("registri", "logs"), ("attrezzi", "attrezzi"))}   # it
+    voci["conversazioni e registri"] += voci.pop("registri")    # it
+    voci |= {"modelli": _fermi(paths.models_dir()), "strumenti": _fermi(paths.instruments_dir())}     # it
+    return {"voci": voci, "liberabili": giro(store, tieni=RESE_POCHE, occupato=occupato, conta=True), "liberi": shutil.disk_usage(casa).free}   # nomi dei campi JSON: # it
 
 
 def _quanto(cartella: Path, visti: set[int]) -> int:
@@ -307,7 +308,7 @@ class Pulizia:
         try:
             return giro(self.store, **come)
         except Exception:
-            log.exception("pulizia non riuscita")
+            log.exception("cleanup failed")
             return {}
 
     def ferma(self) -> None:

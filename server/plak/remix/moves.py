@@ -6,9 +6,13 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
+from plak.core import lang
 from plak.core.jobs import JobContext, JobError, job
 
-BLEND = "Dissolvenza: "
+# l'etichetta della dissolvenza, com'è stata scritta nelle due lingue: per riconoscere quella di prima
+BLENDS = ("Dissolvenza: {}", "Crossfade: {}")  # it
+CURVES = {"smooth": "dolce", "straight": "dritta"}
+ACTIONS = {"set": "fissa", "check": "controlla"}
 
 
 def _read(ctx: JobContext, share: float) -> None:
@@ -31,13 +35,15 @@ def dissolve_job(ctx: JobContext, first: str, second: str, start: float, full: f
     from . import blend
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
-    ctx.progress(0.05, "Preparo la dissolvenza")
+        raise JobError(lang.t("No project"))
+    curve = CURVES.get(curve, curve)
+    ctx.progress(0.05, lang.t("Preparing the crossfade"))
     p = ctx.store.get(ctx.project_id)
     a, b = blend.group(p, first), blend.group(p, second)
-    label = f"{BLEND}{first[:30]} → {second[:30]}"
+    pair = f"{first[:30]} → {second[:30]}"
+    label = lang.t("Crossfade: {pair}", pair=pair)
     done = [h for h in ctx.store.history(p.id) if not h.get("undone")]
-    again = bool(done) and done[-1]["label"] == label       # rifatta con altri punti: la prova di prima si toglie, se no si sommano
+    again = bool(done) and done[-1]["label"] in (label, *(x.format(pair) for x in BLENDS))       # rifatta con altri punti: la prova di prima si toglie, se no si sommano
     if again:
         ctx.store.retract(p.id, [done[-1]["revision"]], label)
         p = ctx.store.get(p.id)
@@ -46,9 +52,10 @@ def dissolve_job(ctx: JobContext, first: str, second: str, start: float, full: f
         longer, more, told = blend.reach(p, a, b, start, full, back, end, lambda asset: ctx.store.asset_info(p.id, asset).duration)
         a, b = ([t for t in longer.tracks if t.id in {x.id for x in side}] for side in (a, b))
         ops, notes = blend.plan(longer, a, b, start, full, back, end, keep_a=keep, curve=curve, sweep=sweep, swap=swap, together=together)
-        for side, who in ((a, "esce"), (b, "entra")):
+        for side, note in ((a, lang.mark("the outgoing backing is already silent in its own song for {seconds} s of this stretch: to hear the crossfade, pick another point or put another part of that backing here")),
+                           (b, lang.mark("the incoming backing is already silent in its own song for {seconds} s of this stretch: to hear the crossfade, pick another point or put another part of that backing here"))):
             if (mute := blend.quiet(longer, side, start, full, mixdown.render)) > 0.3 * (full - start):
-                told.append(f"la base che {who} per {mute:.1f} s di questo tratto non suona già nel suo brano: per sentire la dissolvenza serve un altro punto, o un altro pezzo di quella base messo qui")
+                told.append(lang.t(note, seconds=f"{mute:.1f}"))
         ops, notes = more + ops, told + notes
     except BaseException:
         if again:
@@ -57,7 +64,7 @@ def dissolve_job(ctx: JobContext, first: str, second: str, start: float, full: f
     ctx.check()
     p = ctx.store.apply(p.id, ops, label=label, author="claude")
     settle(ctx.store, p.id, ctx.cancelled)
-    ctx.progress(0.5, "Riascolto battuta per battuta")
+    ctx.progress(0.5, lang.t("Listening back bar by bar"))
     seen = blend.measure(p, [t.id for t in a], [t.id for t in b], start, end if end is not None else full, mixdown.render)
     return {"start": start, "full": full, "back": back, "end": end, "first": [t.name for t in a], "second": [t.name for t in b], "ids": [t.id for t in (*a, *b)],
             "notes": notes, "again": again, "wanted": together, **seen}
@@ -73,16 +80,16 @@ def join_job(ctx: JobContext, first: str = "", then: str = "", until: str = "", 
     from . import joined
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
+        raise JobError(lang.t("No project"))
     _read(ctx, 0.5)
     p = ctx.store.get(ctx.project_id)
     if not first or not then:
         return {"pairs": joined.pairs(p)}
-    ctx.progress(0.55, "Cerco le due parole nel suono")
+    ctx.progress(0.55, lang.t("Finding the two words in the audio"))
     skip = 0.0
     for turn in range(2):
         made = joined.plan(p, first, then, until=until, breath=breath, voice_first=voice_first, voice_then=voice_then, skip=skip, band=band, cancelled=ctx.cancelled)
-        ctx.progress(0.75 + 0.1 * turn, "Riascolto l'aggancio")
+        ctx.progress(0.75 + 0.1 * turn, lang.t("Listening back to the join"))
         with draft(ctx.store, p.id) as copy:
             ctx.store.apply(copy, made["ops"], label="prova", author="sistema")
             settle(ctx.store, copy, ctx.cancelled)
@@ -92,8 +99,8 @@ def join_job(ctx: JobContext, first: str = "", then: str = "", until: str = "", 
     ctx.check()
     if seen["ok"]:
         if ctx.store.get(p.id).revision != p.revision:
-            raise JobError("Il progetto è cambiato mentre preparavo l'aggancio: va rifatto")
-        ctx.store.apply(p.id, made["ops"], label=f"Aggancio: «{made['first'][-24:]}» / «{made['then'][:24]}»", author="claude")
+            raise JobError(lang.t("The project changed while the join was being prepared: it has to be redone"))
+        ctx.store.apply(p.id, made["ops"], label=lang.t("Join: “{first}” / “{then}”", first=made["first"][-24:], then=made["then"][:24]), author="claude")
     return {**{k: v for k, v in made.items() if k != "ops"}, "applied": seen["ok"], "seen": seen}
 
 
@@ -107,11 +114,12 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
     from . import asked
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
+        raise JobError(lang.t("No project"))
+    action = ACTIONS.get(action, action)
     if action == "fissa":
         data = {"projectId": ctx.project_id, "revision": ctx.store.get(ctx.project_id).revision, "request": " ".join(request.split())[:1200], "expects": asked.valid(expects)}
     elif not (data := asked.load(ctx.store, ctx.project_id)):
-        raise JobError("Qui non c'è una richiesta fissata: prima serve l'azione «fissa»")
+        raise JobError(lang.t("No request is pinned here: the “set” action comes first"))
     if any(e["tipo"] in asked.SUNG for e in data["expects"]):
         _read(ctx, 0.4)
     settle(ctx.store, ctx.project_id, ctx.cancelled)
@@ -125,7 +133,7 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
         rows = []
         for i, e in enumerate(data["expects"]):
             ctx.check()
-            ctx.progress(0.4 + 0.58 * i / len(data["expects"]), "Controllo la richiesta")
+            ctx.progress(0.4 + 0.58 * i / len(data["expects"]), lang.t("Checking the request"))
             rows.append(exam.look(e))
     data = {**data, "rows": rows, "checked": time.time(), "action": action}
     asked.save(ctx.project_id, data)

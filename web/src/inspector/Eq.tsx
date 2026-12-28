@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { t } from "../i18n.ts";
 import { num, signed } from "../model/format.ts";
 import type { Effect } from "../types.ts";
 import { openMenu } from "../ui/ui.tsx";
@@ -12,7 +13,7 @@ const gy = (g: number) => H / 2 - (g / MAX) * (H / 2 - 12);
 
 type Band = "low" | "mid" | "high";
 const BANDS: { k: Band; name: string; tech: string; min: number; max: number }[] = [
-  { k: "low", name: "Bassi", tech: "peso", min: 40, max: 600 }, { k: "mid", name: "Medi", tech: "corpo", min: 150, max: 8000 }, { k: "high", name: "Alti", tech: "aria", min: 2000, max: 16000 },
+  { k: "low", name: t("Lows"), tech: t("weight"), min: 40, max: 600 }, { k: "mid", name: t("Mids"), tech: t("body"), min: 150, max: 8000 }, { k: "high", name: t("Highs"), tech: t("air"), min: 2000, max: 16000 },
 ];
 
 /** Risposta in dB dei tre filtri (le formule RBJ, le stesse del motore). */
@@ -39,7 +40,7 @@ function response(p: Record<string, number>, f: number): number {
 
 /** «Tono»: tre punti da trascinare. Su e giù la quantità, a destra e a sinistra dove agiscono. */
 export function Eq({ target, effect, list, nth }: { target: string; effect: Effect | undefined; list: Effect[]; /** dal secondo in poi: Claude può metterne più d'uno */ nth?: number }) {
-  const ctl = useEffectControl(target, "eq", effect, list, "Tono");
+  const ctl = useEffectControl(target, "eq", effect, list, t("Tone"));
   const [local, setLocal] = useState<Record<string, number> | null>(null);
   const svg = useRef<SVGSVGElement>(null), now = useRef(ctl);
   now.current = ctl;
@@ -90,9 +91,9 @@ export function Eq({ target, effect, list, nth }: { target: string; effect: Effe
   const area = `${d}L${W} ${H / 2}L0 ${H / 2}Z`;
   return (
     <div className={off ? "eq off" : "eq"}>
-      <div className="lab"><b>{nth ? `Tono ${nth}` : "Tono"}</b>
-        <button type="button" className="mini" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, "Tono", [{ title: "Punti di partenza" }, ...EQ_PRESETS.map(([label, v]) => ({ label, run: () => ctl.save({ ...EQ_DEFAULTS, ...v }) })), ...(effect ? ["-" as const, { label: effect.enabled ? "Spegni" : "Accendi", run: ctl.toggle }, { label: "Togli", run: () => ctl.remove("Tono: tolto") }] : [])])}>Preset</button></div>
-      <svg ref={svg} className={local ? "held" : undefined} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Tono: bassi, medi, alti">
+      <div className="lab"><b>{nth ? t("Tone {n}", { n: nth }) : t("Tone")}</b>
+        <button type="button" className="mini" aria-haspopup="menu" onClick={(e) => openMenu(e.currentTarget, t("Tone"), [{ title: t("Starting points") }, ...EQ_PRESETS.map(([label, v]) => ({ label, run: () => ctl.save({ ...EQ_DEFAULTS, ...v }) })), ...(effect ? ["-" as const, { label: t(effect.enabled ? "Turn off" : "Turn on"), run: ctl.toggle }, { label: t("Remove"), run: () => ctl.remove(t("{name}: removed", { name: t("Tone") })) }] : [])])}>{t("Preset")}</button></div>
+      <svg ref={svg} className={local ? "held" : undefined} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={t("Tone: lows, mids, highs")}>
         <line x1="0" x2={W} y1={H / 2} y2={H / 2} className="zero" />
         {[100, 1000, 10000].map((f) => <line key={f} x1={fx(f)} x2={fx(f)} y1="0" y2={H} className="tick" />)}
         <path d={area} style={{ d: `path("${area}")` } as React.CSSProperties} className="area" />
@@ -100,7 +101,7 @@ export function Eq({ target, effect, list, nth }: { target: string; effect: Effe
         {BANDS.map((b) => {
           const g = p[`${b.k}Gain`] as number, f = p[`${b.k}Freq`] as number, y = b.k === "mid" ? gy(g) : gy(Math.max(-MAX, Math.min(MAX, response(p, f) * 0.5 + g * 0.5)));
           return (
-            <g key={b.k} className="knob" tabIndex={0} role="slider" aria-label={`${b.name} (${b.tech})`} aria-valuemin={-MAX} aria-valuemax={MAX} aria-valuenow={g} aria-valuetext={`${signed(g)} dB a ${num(f, 0)} hertz`}
+            <g key={b.k} className="knob" tabIndex={0} role="slider" aria-label={`${b.name} (${b.tech})`} aria-valuemin={-MAX} aria-valuemax={MAX} aria-valuenow={g} aria-valuetext={t("{db} dB at {hz} hertz", { db: signed(g), hz: num(f, 0) })}
               style={{ transform: `translate(${fx(f).toFixed(1)}px, ${y.toFixed(1)}px)` }} onPointerDown={(e) => press(e, b)} onKeyDown={(e) => keys(e, b)} onBlur={flush} onDoubleClick={() => ctl.save({ ...p, [`${b.k}Gain`]: 0 })}>
               <circle r="16" className="hit" /><circle r="7" className="dot" />
             </g>

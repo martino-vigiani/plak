@@ -78,12 +78,12 @@ VERSES = [verse("mi hai lasciato un segno sul dito", 10), verse("e adesso", 16)]
 
 def test_cosa_si_canta_li():
     say = lambda *a: marks.spoken(VERSES, *a)
-    assert say(13.2) == say(13.6) == "fine di “…segno sul dito”"
-    assert say(9.8) == say(10.1) == "inizio di “mi hai lasciato un…”"
-    assert say(11.1) == "su “lasciato” in “mi hai lasciato un segno”"
-    assert say(16.9) == "fine di “e adesso”"
+    assert say(13.2) == say(13.6) == "end of “…segno sul dito”"
+    assert say(9.8) == say(10.1) == "start of “mi hai lasciato un…”"
+    assert say(11.1) == "on “lasciato” in “mi hai lasciato un segno”"
+    assert say(16.9) == "end of “e adesso”"
     assert say(14.9) == "" and marks.spoken([], 3) == ""
-    assert say(12.4, 13.5) == "si dice “sul dito”"
+    assert say(12.4, 13.5) == "says “sul dito”"
     assert say(14, 15) == ""
 
 
@@ -100,31 +100,33 @@ def test_tempi_a_parole():
     assert grid.span("segnaposto chitarra", "") == (20, 24) and grid.span("segnaposto 1", "segnaposto 2") == (13.21, 24)
     assert grid.span("segnaposto 1", None) == (13.21, None)
     assert grid.span("ritornello", "") == (40, 48) and grid.time("9") == 9 and grid.time("battuta 2") == 2 and grid.time("qui", 7) == 7
-    with pytest.raises(ToolError, match="Più segnaposti"):
+    assert grid.span("chorus", "") == (40, 48) and grid.time("bar 2") == 2 and grid.time("here", 7) == 7 and grid.time("marker 1") == grid.time("the marker rima") == 13.21
+    assert grid.span("bars 2-3", "") == grid.span("bars 2–3", "") == grid.span("battute 2 a 3", "") == (2, 6)
+    with pytest.raises(ToolError, match="Several markers"):
         grid.time("segnaposto")
     with pytest.raises(ToolError, match="1\\) «qui la rima»"):
         grid.time("segnaposto 9")
     with pytest.raises(ToolError, match="chorus"):
         grid.time("ponte")
-    with pytest.raises(ToolError, match="Nessun segnaposto"):
+    with pytest.raises(ToolError, match="No marker"):
         Grid({"bpm": 120}).time("segnaposto")
 
 
 def test_li_vede_nel_progetto_e_nello_schermo():
     p = song()
     text = project_view(p, verses=VERSES)
-    assert f"1) «qui la rima» 0:13.21 (battuta 7.3.5), fine di “…segno sul dito” {p['markers'][0]['id']}" in text
-    assert "0:20.00→0:24.00 (battuta 11→13)" in text and "[messo da te]" in text
+    assert f"1) «qui la rima» 0:13.21 (bar 7.3.5), end of “…segno sul dito” {p['markers'][0]['id']}" in text
+    assert "0:20.00→0:24.00 (bar 11→13)" in text and "[added by you]" in text
     line = context.render({"projectId": p["id"], "playhead": 13}, p, VERSES)
-    assert "1) «qui la rima» 0:13.21" in line and "fine di “…segno sul dito”" in line
+    assert "1) «qui la rima» 0:13.21" in line and "end of “…segno sul dito”" in line
     assert line.count("</dashboard>") == 1 and "‹la›" in line
-    assert "Segnaposti" not in context.render({}, {**p, "markers": []})
+    assert "Markers" not in context.render({}, {**p, "markers": []})
 
 
 def test_nello_schermo_i_piu_vicini():
     p = do(Project(name="x"), *(put(i * 10, text=f"n{i}") for i in range(20))).json_dict()
     line = context.render({"projectId": p["id"], "playhead": 100}, p)
-    assert "«n10»" in line and "«n2»" not in line and "11) «n10»" in line and "altri 14" in line
+    assert "«n10»" in line and "«n2»" not in line and "11) «n10»" in line and "14 more" in line
 
 
 def test_stamp():

@@ -1,15 +1,16 @@
-"""Dove si può tagliare senza rompere una parola o una nota."""
+"""Where you can cut without breaking a word or a note."""
 import numpy as np
 
-PARAMETRI = {"vicino": ("", "il punto desiderato («battuta 9», «1:23»), vuoto = tutto il brano"),
-             "quanti": (5, "quanti punti proporre vicino al punto")}
+PARAMETERS = {"near": ("", "the point you want (“bar 9”, “1:23”), empty = the whole song"),
+              "count": (5, "how many points to suggest near it")}
+ALIASES = {"vicino": "near", "quanti": "count"}  # it
 SR = 48_000
 TONALI = ("bass", "other", "piano", "guitar", "keys", "synth", "pad", "strings", "brass", "winds", "lead")
 
 
 def _potenze(o, tracce):
     """Potenza ogni 10 ms della somma di queste tracce."""
-    dur, tot = o.progetto["duration"], np.zeros(int(o.progetto["duration"] * 100) + 1)
+    dur, tot = o.project["duration"], np.zeros(int(o.project["duration"] * 100) + 1)
     for t in tracce:
         for k, da in enumerate(np.arange(0.0, dur - 0.01, 30.0)):
             x = o.audio(t["id"], da, min(dur, da + 30))
@@ -29,19 +30,19 @@ def _rif(env):
     return float(np.percentile(db[db > -60], 90)) if (db > -60).any() else 0.0
 
 
-def esegui(o, vicino, quanti):
-    p = o.progetto
+def run(o, near, count):
+    p = o.project
     dur, movimento = p["duration"], 60 / p["bpm"]
-    voci = o.tracce("vocals")
-    altre = o.tracce(*TONALI) or o.tracce("mix")
-    ritmo = o.tracce("drums", "kick", "snare")
+    voci = o.tracks("vocals")
+    altre = o.tracks(*TONALI) or o.tracks("mix")
+    ritmo = o.tracks("drums", "kick", "snare")
     if dur <= 0 or not (voci or altre or ritmo):
-        raise ValueError("Non c'è audio in cui cercare: prima importa un brano")
+        raise ValueError("There is no audio to search: import a song first")
     v, n, b = (_potenze(o, x) for x in (voci, altre, ritmo))
     rv, rn = _rif(v), _rif(n)
-    parole = [w for riga in o.parole() for w in riga["words"]]
-    punto = o.secondi(vicino) if vicino else None
-    movimenti = o.movimenti()
+    parole = [w for riga in o.lyrics() for w in riga["words"]]
+    punto = o.seconds(near) if near else None
+    movimenti = o.beats()
     if punto is not None:
         movimenti = movimenti[np.abs(movimenti - punto) <= 2 * p["timeSignature"][0] * movimento]
     def sporco(t):
@@ -58,47 +59,47 @@ def esegui(o, vicino, quanti):
         dentro, canta = sporco(t)
         perche, voto = [], 0.0
         if dentro:
-            voto, perche = voto + 2, [f"a metà di «{dentro}»"]
+            voto, perche = voto + 2, [f"in the middle of “{dentro}”"]
         if canta > 0.3:
-            voto, perche = voto + canta, perche or ["la voce sta tenendo"]
+            voto, perche = voto + canta, perche or ["the voice is holding"]
         prima, dopo = _db(n, t - 0.09, t - 0.02), _db(n, t + 0.01, t + 0.08)
         if rn and min(prima, dopo) > rn - 10 and dopo - prima < 2.5:
-            voto, perche = voto + 0.6, perche + ["nota tenuta a cavallo"]
+            voto, perche = voto + 0.6, perche + ["a held note runs across"]
         if _db(b, t, t + 0.05 + battito - t) - _db(b, t - 0.07, t - 0.02) > 6:
             voto -= 0.25
-        etichetta = o.battuta(battito)
-        inizio = "." not in etichetta and abs(battito - o.secondi(f"battuta {etichetta}")) < 0.1
+        etichetta = o.bar(battito)
+        inizio = "." not in etichetta and abs(battito - o.seconds(f"bar {etichetta}")) < 0.1
         voti.append((voto, inizio, float(t), etichetta, ", ".join(perche)))
     if not voti:
-        raise ValueError("Vicino a quel punto non ci sono movimenti: indica un punto dentro il brano")
-    dove = lambda x: f"battuta {x[3]} (a {x[2]:.2f} s)"
+        raise ValueError("There are no beats near that point: give a point inside the song")
+    dove = lambda x: f"bar {x[3]} (at {x[2]:.2f} s)"
     if punto is not None:
-        buoni = sorted((x for x in voti if x[0] < 0.7), key=lambda x: (abs(x[2] - punto) - 0.3 * x[1], x[0]))[: max(1, quanti)]
+        buoni = sorted((x for x in voti if x[0] < 0.7), key=lambda x: (abs(x[2] - punto) - 0.3 * x[1], x[0]))[: max(1, count)]
         if buoni:
-            testo = f"Tagli puliti vicino a {o.battuta(punto)}: {', '.join(map(dove, buoni))}."
+            testo = f"Clean cuts near {o.bar(punto)}: {', '.join(map(dove, buoni))}."
         else:
-            meno = sorted(voti, key=lambda x: (round(x[0], 1), abs(x[2] - punto)))[: max(1, quanti)]
-            testo = (f"Vicino a {o.battuta(punto)} nessun taglio è pulito. I meno peggio: "
-                     + "; ".join(f"{dove(x)}, {x[4]}" for x in meno) + ". Meglio tagliare solo gli strumenti e lasciare intera la voce.")
+            meno = sorted(voti, key=lambda x: (round(x[0], 1), abs(x[2] - punto)))[: max(1, count)]
+            testo = (f"No cut is clean near {o.bar(punto)}. The least bad: "
+                     + "; ".join(f"{dove(x)}, {x[4]}" for x in meno) + ". Better to cut only the instruments and leave the vocals whole.")
         male = sorted((x for x in voti if x[0] >= 0.7), key=lambda x: abs(x[2] - punto))[:4]
-        return testo + (f"\nDa evitare: {'; '.join(f'{x[3]} {x[4]}' for x in male)}." if male and buoni else "")
+        return testo + (f"\nAvoid: {'; '.join(f'{x[3]} {x[4]}' for x in male)}." if male and buoni else "")
     inizi = [x for x in voti if x[1]]
     puliti = [x for x in inizi if x[0] < 0.7]
-    elenco = ", ".join(f"{x[3]} ({x[2]:.2f} s)" for x in puliti[:40]) or "nessuno"
-    testo = f"Inizi di battuta dove si taglia pulito, con l'istante esatto: {elenco}."
+    elenco = ", ".join(f"{x[3]} ({x[2]:.2f} s)" for x in puliti[:40]) or "none"
+    testo = f"Bar starts that cut clean, with the exact time: {elenco}."
     sporchi = sorted((x for x in inizi if x[0] >= 0.7), key=lambda x: -x[0])[:6]
-    return testo + (f"\nI peggiori: {'; '.join(f'{x[3]} {x[4]}' for x in sporchi)}." if sporchi else "")
+    return testo + (f"\nThe worst: {'; '.join(f'{x[3]} {x[4]}' for x in sporchi)}." if sporchi else "")
 
 
-def prova(o):
+def test(o):
     def suono(x):
         return np.stack([x, x], 1).astype(np.float32)
 
     t = np.arange(int(10 * SR)) / SR
-    o.nuova_traccia("Voce", suono(0.3 * np.sin(2 * np.pi * 300 * t) * ((t > 1) & (t < 5.3))), ruolo="vocals")
-    o.nuova_traccia("Batteria", suono(np.where(t % 0.5 < 0.03, 0.5, 0.0) * np.sin(2 * np.pi * 90 * t)), ruolo="drums")
-    testo = esegui(o, "", 5)
-    assert "4 (" in testo and "5 (" in testo and "2 la voce sta tenendo" in testo and "3 (" not in testo, testo
-    vicino = esegui(o, "battuta 2.3", 3)
-    assert "Vicino a 2.3 nessun" not in vicino and "battuta 1.4" not in vicino and "la voce sta tenendo" in vicino, vicino
-    assert "Tagli puliti" in esegui(o, "0", 2)
+    o.new_track("Vocals", suono(0.3 * np.sin(2 * np.pi * 300 * t) * ((t > 1) & (t < 5.3))), role="vocals")
+    o.new_track("Drums", suono(np.where(t % 0.5 < 0.03, 0.5, 0.0) * np.sin(2 * np.pi * 90 * t)), role="drums")
+    testo = run(o, "", 5)
+    assert "4 (" in testo and "5 (" in testo and "2 the voice is holding" in testo and "3 (" not in testo, testo
+    vicino = run(o, "bar 2.3", 3)
+    assert "clean near 2.3" not in vicino and "bar 1.4" not in vicino and "the voice is holding" in vicino, vicino
+    assert "Clean cuts" in run(o, "0", 2)

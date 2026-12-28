@@ -35,4 +35,4 @@ def publish(message: dict[str, Any]) -> None:
         try:
             listener(message)
         except Exception:
-            log.exception("evento %s non consegnato", message.get("type"))
+            log.exception("event %s not delivered", message.get("type"))

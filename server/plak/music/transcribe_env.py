@@ -21,6 +21,7 @@ import numpy as np
 
 from plak.core import paths
 from plak.core.errors import PlakError
+from plak.core.lang import t
 from plak.media.processo import scambio
 
 HERE = Path(__file__).resolve().parent
@@ -75,10 +76,10 @@ def prepare(progress: Progress = None, cancelled: Callable[[], bool] | None = No
         root.mkdir(parents=True, exist_ok=True)
         mark = root / "venv/plak-ok"
         if not (mark.is_file() and mark.read_text() == _signature()):
-            say(0.0, "Preparazione dei trascrittori, solo la prima volta (circa 1,8 GB)")
+            say(0.0, t("Setting up transcription, first time only (about 1.8 GB)"))
             uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
             if uv is None:
-                raise TranscriptionError("Per trascrivere serve «uv» (https://docs.astral.sh/uv)")
+                raise TranscriptionError(t("Transcription needs “uv” (https://docs.astral.sh/uv)"))
             for command in ([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")],
                             [uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)]):
                 _install(command, cancelled)
@@ -93,7 +94,7 @@ def _install(command: list[str], cancelled: Callable[[], bool] | None) -> None:
         try:
             while child.poll() is None:
                 if cancelled and cancelled():
-                    raise TranscriptionError("Annullato")
+                    raise TranscriptionError(t("Canceled"))
                 time.sleep(0.1)
         finally:
             if child.poll() is None:
@@ -101,7 +102,7 @@ def _install(command: list[str], cancelled: Callable[[], bool] | None) -> None:
                 child.wait()
         if child.returncode:
             errors.seek(0)
-            raise TranscriptionError("Preparazione dei trascrittori non riuscita: " + (errors.read().strip().splitlines() or ["errore di uv"])[-1][:200])
+            raise TranscriptionError(t("Could not set up transcription: {detail}", detail=(errors.read().strip().splitlines() or [t("uv error")])[-1][:200]))
 
 
 def _download(url: str, target: Path, sha: str, say: Callable[..., None], cancelled: Callable[[], bool] | None) -> None:
@@ -113,16 +114,16 @@ def _download(url: str, target: Path, sha: str, say: Callable[..., None], cancel
             total, got = int(reply.headers.get("Content-Length") or 0), 0
             while block := reply.read(1 << 20):
                 if cancelled and cancelled():
-                    raise TranscriptionError("Annullato")
+                    raise TranscriptionError(t("Canceled"))
                 out.write(block)
                 digest.update(block)
                 got += len(block)
-                say(0.4 + 0.6 * (got / total if total else 0.5), "Download del modello che trascrive, solo la prima volta")
+                say(0.4 + 0.6 * (got / total if total else 0.5), t("Downloading the transcription model, first time only"))
         if digest.hexdigest() != sha:
-            raise TranscriptionError("Il modello scaricato è rovinato: riprova")
+            raise TranscriptionError(t("The downloaded model is corrupted: try again"))
         os.replace(part, target)
     except OSError as exc:
-        raise TranscriptionError(f"Modello non scaricato: {exc}") from exc
+        raise TranscriptionError(t("Model not downloaded: {error}", error=exc)) from exc
     finally:
         part.unlink(missing_ok=True)
 
@@ -157,7 +158,7 @@ def run(audio: np.ndarray, engines: dict[str, dict[str, Any]], progress: Progres
             try:
                 for line in child.stdout:
                     if cancelled and cancelled():
-                        raise TranscriptionError("Annullato")
+                        raise TranscriptionError(t("Canceled"))
                     try:
                         said = json.loads(line)
                     except ValueError:
@@ -176,7 +177,7 @@ def run(audio: np.ndarray, engines: dict[str, dict[str, Any]], progress: Progres
             if child.returncode or not finished:
                 errors.seek(0)
                 tail = [r for r in errors.read().strip().splitlines() if r.strip()]
-                raise TranscriptionError(f"Trascrizione non riuscita: {(tail or ['processo interrotto'])[-1][:300]}")
+                raise TranscriptionError(t("Transcription failed: {detail}", detail=(tail or [t("process interrupted")])[-1][:300]))
         out: dict[str, dict[str, np.ndarray]] = {n: {} for n in order}
         with np.load(box / "out.npz") as data:
             for key in data.files:

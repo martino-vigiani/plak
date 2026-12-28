@@ -8,51 +8,54 @@ from .stdio import ToolError
 from .timeline import fold
 
 ROLE_WORDS = {
-    "mix": ("mix", "originale"),
-    "vocals": ("vocals", "vocal", "voce", "voci", "voice", "cantato", "canto", "cantante"),
-    "drums": ("drums", "drum", "batteria", "percussioni", "ritmica"),
-    "bass": ("bass", "basso"),
-    "guitar": ("guitar", "chitarra", "chitarre"),
-    "piano": ("piano", "pianoforte"),
-    "other": ("other", "altro", "resto"),
-    "kick": ("kick", "cassa", "grancassa"),
-    "snare": ("snare", "rullante"),
+    "mix": ("mix", "original", "originale"),     # it
+    "vocals": ("vocals", "vocal", "voice", "lead vocal", "singer", "singing", "voce", "voci", "cantato", "canto", "cantante"),     # it
+    "drums": ("drums", "drum", "percussion", "rhythm", "batteria", "percussioni", "ritmica"),     # it
+    "bass": ("bass", "basso"),     # it
+    "guitar": ("guitar", "guitars", "chitarra", "chitarre"),     # it
+    "piano": ("piano", "pianoforte"),     # it
+    "other": ("other", "others", "rest", "altro", "resto"),     # it
+    "kick": ("kick", "kick drum", "bass drum", "cassa", "grancassa"),     # it
+    "snare": ("snare", "snare drum", "rullante"),     # it
     "toms": ("toms", "tom", "timpani"),
-    "hihat": ("hihat", "hi-hat", "hi hat", "charleston", "charlie"),
-    "cymbals": ("cymbals", "piatti", "piatto", "crash", "ride"),
-    "keys": ("keys", "tastiere", "tastiera", "organo", "rhodes", "piano elettrico", "campanelle"),
-    "strings": ("strings", "archi", "violini", "violino", "violoncello", "arpa"),
-    "brass": ("brass", "ottoni", "trombe", "tromba", "trombone", "corno"),
-    "winds": ("winds", "fiati", "legni", "sax", "sassofono", "flauto", "clarinetto", "oboe"),
-    "synth": ("synth", "sintetizzatore", "sinth"),
-    "pad": ("pad", "tappeto"),
-    "lead": ("lead", "solista", "melodia"),
-    "fx": ("fx", "effetti sonori", "rumori"),
+    "hihat": ("hihat", "hi-hat", "hi hat", "hi-hats", "hihats", "hats", "charleston", "charlie"),     # it
+    "cymbals": ("cymbals", "cymbal", "crash", "ride", "piatti", "piatto"),     # it
+    "keys": ("keys", "keyboard", "keyboards", "organ", "rhodes", "electric piano", "bells", "tastiere", "tastiera", "organo", "piano elettrico", "campanelle"),     # it
+    "strings": ("strings", "violins", "violin", "cello", "harp", "archi", "violini", "violino", "violoncello", "arpa"),     # it
+    "brass": ("brass", "trumpets", "trumpet", "trombone", "horn", "horns", "ottoni", "trombe", "tromba", "corno"),     # it
+    "winds": ("winds", "woodwinds", "sax", "saxophone", "flute", "clarinet", "oboe", "fiati", "legni", "sassofono", "flauto", "clarinetto"),     # it
+    "synth": ("synth", "synthesizer", "sintetizzatore", "sinth"),     # it
+    "pad": ("pad", "pads", "tappeto"),     # it
+    "lead": ("lead", "melody", "solista", "melodia"),     # it
+    "fx": ("fx", "sound effects", "noises", "effetti sonori", "rumori"),     # it
 }
 
-_ARTICLES = ("la traccia ", "traccia ", "il ", "lo ", "la ", "l'", "i ", "gli ", "le ")
+_ARTICLES = ("the track ", "the ", "track ", "la traccia ", "traccia ", "il ", "lo ", "la ", "l'", "i ", "gli ", "le ")     # it
+_SELECTED = ("selected", "selection", "this", "this one", "current", "selezionata", "selezionato", "selezione", "questa", "questa traccia")     # it
 
 
 def listing(project: dict[str, Any]) -> str:
-    return ", ".join(f"{fmt.quote(t['name'], 40)} ({t['id']})" for t in project["tracks"]) or "nessuna traccia"
+    return ", ".join(f"{fmt.quote(t['name'], 40)} ({t['id']})" for t in project["tracks"]) or "no tracks"
 
 
 def find(project: dict[str, Any], ref: str, selected: str | None = None) -> dict[str, Any]:
     tracks = project["tracks"]
-    raw = str(ref or "").strip().strip("«»\"'")
+    raw = str(ref or "").strip().strip("«»“”\"'")
     for track in tracks:
         if track["id"] == raw:
             return track
     text = fold(raw)
-    for article in _ARTICLES:
-        if text.startswith(article):
-            text = text[len(article):]
-            break
-    if text in ("selezionata", "selezionato", "selezione", "questa", "selected"):
+    if not any(fold(t["name"]) == text for t in tracks):       # una traccia che si chiama proprio così vince sugli articoli
+        for article in _ARTICLES:
+            if text.startswith(article):
+                text = text[len(article):]
+                break
+        text = text.removesuffix(" track")      # «the bass track»
+    if text in _SELECTED:
         for track in tracks:
             if track["id"] == selected:
                 return track
-        raise ToolError(f"Nessuna traccia selezionata nella dashboard. Ci sono: {listing(project)}.")
+        raise ToolError(f"No track is selected in the dashboard. There are: {listing(project)}.")
 
     def matching(test) -> list[dict[str, Any]]:
         return [t for t in tracks if test(t)]
@@ -71,11 +74,11 @@ def find(project: dict[str, Any], ref: str, selected: str | None = None) -> dict
             audible = [t for t in found if not t.get("mute")]
             if len(audible) != 1:
                 options = ", ".join(f"{fmt.quote(t['name'], 40)} ({t['id']})" for t in found)
-                raise ToolError(f"Più tracce corrispondono a {fmt.quote(ref)}: {options}. Indica l'id.")
+                raise ToolError(f"Several tracks match {fmt.quote(ref)}: {options}. Give the id.")
             found = audible
         if found:
             return found[0]
-    raise ToolError(f"Nessuna traccia {fmt.quote(ref)}. Ci sono: {listing(project)}.")
+    raise ToolError(f"No track {fmt.quote(ref)}. There are: {listing(project)}.")
 
 
 def is_drums(track: dict[str, Any]) -> bool:

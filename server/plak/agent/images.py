@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from plak.core.lang import t
+
 from .claude import agent_dir
 
 MOST = 6                      # per messaggio
@@ -18,7 +20,7 @@ TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "
 
 
 def folder() -> Path:
-    path = agent_dir() / "immagini"
+    path = agent_dir() / "immagini"  # it
     path.mkdir(exist_ok=True)
     return path
 
@@ -39,18 +41,18 @@ def _kind(data: bytes) -> str | None:
 def keep(items: list[str]) -> list[str]:
     """Salva le immagini (base64) e ne dà i nomi. Se una non va, non se ne salva nessuna."""
     if len(items) > MOST:
-        raise ValueError(f"Al massimo {MOST} immagini per messaggio.")
+        raise ValueError(t("At most {count} images per message.", count=MOST))
     ready: dict[str, bytes] = {}
     for item in items:
         try:
             data = base64.b64decode(item, validate=True)
         except (binascii.Error, ValueError):
-            raise ValueError("Un'immagine è arrivata rovinata: riprova.") from None
+            raise ValueError(t("An image arrived damaged: try again.")) from None
         kind = _kind(data)
         if not kind:
-            raise ValueError("Si possono allegare immagini PNG, JPEG, WebP o GIF.")
+            raise ValueError(t("You can attach PNG, JPEG, WebP or GIF images."))
         if len(data) > LIMIT:
-            raise ValueError("Un'immagine è troppo grande.")
+            raise ValueError(t("An image is too large."))
         ready[f"{hashlib.sha256(data).hexdigest()[:32]}.{kind}"] = data
     for name, data in ready.items():
         path = folder() / name

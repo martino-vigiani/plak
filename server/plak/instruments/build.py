@@ -9,6 +9,7 @@ import numpy as np
 import soxr
 from scipy.signal import butter, sosfiltfilt
 
+from plak.core.lang import t
 from . import campioni as K
 from . import sfz
 from .nucleo import SR
@@ -21,7 +22,7 @@ def _lavora(voce: tuple) -> dict | None:
     try:
         x, sr, meta = K.leggi(f)
     except Exception as e:  # un file rotto non ferma l'installazione, ma si vede
-        print(f"    illeggibile {f.name}: {e}", flush=True)
+        print(t("    unreadable {name}: {error}", name=f.name, error=e), flush=True)
         return None
     if o.get("mono"):
         x = x.mean(1, keepdims=True)
@@ -30,7 +31,7 @@ def _lavora(voce: tuple) -> dict | None:
     if o.get("passa_alto"):  # toglie la continua lasciata dai distorsori
         x = sosfiltfilt(butter(2, o["passa_alto"], "high", fs=sr, output="sos"), x, axis=0).astype(np.float32)
     if root == "sample":
-        root = meta["nota"] or 60
+        root = meta["nota"] or 60  # it
     off = min(off, len(x) - 64)
     x = x[off:end + 1 if end else None]
     cicli = meta["cicli"]
@@ -105,7 +106,7 @@ def da_sfz(pacco: K.Pacco, sid: str, percorsi, radice: Path, **o) -> None:
     if not o.get("rilasci", True):
         regioni = [r for r in regioni if r["trigger"] != "release"]
     if not regioni:
-        raise RuntimeError(f"{sid}: nessuna regione da {percorsi}")
+        raise RuntimeError(t("{id}: no regions in {paths}", id=sid, paths=percorsi))
     chiavi = {}
     for r in regioni:
         k = (r["file"], r["root"], r["cent"], r["track"], r["loop"], r["ls"], r["le"], r["xf"], r["off"], r["end"])
@@ -138,7 +139,7 @@ def da_sfz(pacco: K.Pacco, sid: str, percorsi, radice: Path, **o) -> None:
             d = s["dev"] if o.get("accorda") == "singolo" and s["fid"] > 0.35 else note.get(s["root"], s["dev"] if s["fid"] > 0.35 else 0.0)
             if o.get("accorda") is False or o.get("percussione"):
                 d = 0.0
-            if o.get("accorda") == "pianoforte" and not 45 <= s["root"] <= 81:
+            if o.get("accorda") == "pianoforte" and not 45 <= s["root"] <= 81:  # it
                 d *= 0.5  # agli estremi resta metà dell'accordatura allargata naturale: raddrizzarla suona falso
             # root effettivo: quello che suona davvero quando il passo vale 1
             root = s["root"] - r["cent"] / 100 + d / 100
@@ -156,8 +157,9 @@ def da_sfz(pacco: K.Pacco, sid: str, percorsi, radice: Path, **o) -> None:
     att = [r for r in fuori if not r.get("rel")]
     pacco.strumenti[sid] = {"regioni": fuori, "lo": min(r["lo"] for r in att), "hi": max(r["hi"] for r in att)}
     mis = [abs(v) for v in note.values()]
-    print(f"  {sid:34s} {len(fuori):5d} regioni {len(fatti):5d} file  {pacco.strumenti[sid]['lo']}-{pacco.strumenti[sid]['hi']}"
-          f"  scarto max {max(mis, default=0):5.1f} cent{f'  senza ciclo {senza_ciclo}' if senza_ciclo else ''}", flush=True)
+    print(t("  {id:34s} {regions:5d} regions {files:5d} files  {low}-{high}  max drift {drift:5.1f} cent{extra}", id=sid, regions=len(fuori), files=len(fatti),
+            low=pacco.strumenti[sid]["lo"], high=pacco.strumenti[sid]["hi"], drift=max(mis, default=0),
+            extra=t("  no loop {n}", n=senza_ciclo) if senza_ciclo else ""), flush=True)
 
 
 def da_kit(pacco: K.Pacco, sid: str, percorso: str, radice: Path, *, velocita=(14, 34, 52, 68, 84, 100, 114, 126), giri: int = 4, tasti=None,
@@ -169,10 +171,10 @@ def da_kit(pacco: K.Pacco, sid: str, percorso: str, radice: Path, *, velocita=(1
         regioni += [{**r, "lo": mappa[r["lo"]], "hi": mappa[r["lo"]]} for r in sfz.leggi(radice / percorso, radice, cc=cc) if r["trigger"] == "attack" and r["lo"] == r["hi"] and r["lo"] in mappa]
     tagli = [0, *[(a + b) // 2 for a, b in zip(velocita, velocita[1:])], 127]
     fuori, noti, livelli = [], {}, []
-    for t in sorted({t for r in regioni for t in range(r["lo"], r["hi"] + 1)}):
-        if tasti and t not in tasti:
+    for tasto in sorted({k for r in regioni for k in range(r["lo"], r["hi"] + 1)}):
+        if tasti and tasto not in tasti:
             continue
-        qui = [r for r in regioni if r["lo"] <= t <= r["hi"]]
+        qui = [r for r in regioni if r["lo"] <= tasto <= r["hi"]]
         for i, v in enumerate(velocita):
             att = [r for r in qui if r["lv"] <= v <= r["hv"]]
             quanti = min(giri, max((r["rr"][1] for r in att), default=1))
@@ -198,11 +200,11 @@ def da_kit(pacco: K.Pacco, sid: str, percorso: str, radice: Path, *, velocita=(1
                     noti[ch] = pacco.campione(mix, SR)
                     livelli.append(float(np.abs(mix).max()))
                 r0 = sc[0]
-                fuori.append({"c": noti[ch], "lo": t, "hi": t, "lv": tagli[i] + (i > 0), "hv": tagli[i + 1], "root": float(t), "tr": 1.0, "g": 1.0, "pan": 0.0,
+                fuori.append({"c": noti[ch], "lo": tasto, "hi": tasto, "lv": tagli[i] + (i > 0), "hv": tagli[i + 1], "root": float(tasto), "tr": 1.0, "g": 1.0, "pan": 0.0,
                               "rr": [g + 1, quanti], "vt": o.get("vt", r0["vt"]), "a": .0005, "h": 0, "d": 0, "s": 1, "r": .06, "un": True,
-                              **({"gr": 1, "ob": 1} if t in (42, 44, 46) else {})})
+                              **({"gr": 1, "ob": 1} if tasto in (42, 44, 46) else {})})
     pacco.strumenti[sid] = {"regioni": fuori, "lo": min(r["lo"] for r in fuori), "hi": max(r["hi"] for r in fuori)}
-    print(f"  {sid:34s} {len(fuori):5d} regioni {len(noti):5d} colpi  tasti {sorted({r['lo'] for r in fuori})}", flush=True)
+    print(t("  {id:34s} {regions:5d} regions {hits:5d} hits  keys {keys}", id=sid, regions=len(fuori), hits=len(noti), keys=sorted({r["lo"] for r in fuori})), flush=True)
 
 
 def costruisci(src: Path, dest: Path, solo: set[str] | None = None) -> None:
@@ -212,9 +214,9 @@ def costruisci(src: Path, dest: Path, solo: set[str] | None = None) -> None:
             continue
         manca = [f for f in fonti if not (src / f).exists()]
         if manca:
-            print(f"  {nome}: salto, mancano {', '.join(manca)}")
+            print(t("  {name}: skipped, missing {files}", name=nome, files=", ".join(manca)))
             continue
-        t = time.time()
+        t0 = time.time()
         p = K.Pacco(packs, nome)
         try:
             lavoro(p, src)
@@ -222,4 +224,4 @@ def costruisci(src: Path, dest: Path, solo: set[str] | None = None) -> None:
             p.f.close()
             p.tmp.unlink(missing_ok=True)
             raise
-        print(f"{nome}: {p.chiudi() / 1e6:.0f} MB in {time.time() - t:.0f} s", flush=True)
+        print(f"{nome}: {p.chiudi() / 1e6:.0f} MB in {time.time() - t0:.0f} s", flush=True)

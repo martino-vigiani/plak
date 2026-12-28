@@ -97,14 +97,14 @@ def fetch_cover(where: str | None, project_folder: Path, work: Path) -> tuple[Pa
         elif path := relative_file(where):
             data = _read(project_folder, path)
         else:
-            log.warning("copertina rifiutata: indirizzo non ammesso")
+            log.warning("cover refused: address not allowed")
             return None
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        log.warning("copertina non disponibile: %s", exc)
+        log.warning("cover not available: %s", exc)
         return None
     kind = image_kind(data) if data and len(data) <= MAX_BYTES else None
     if kind is None:
-        log.warning("copertina scartata: non è un'immagine JPEG, PNG o WebP sotto i 10 MB")
+        log.warning("cover discarded: not a JPEG, PNG or WebP image under 10 MB")
         return None
     target = work / f"copertina.{kind}"
     target.write_bytes(data)

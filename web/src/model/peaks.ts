@@ -4,7 +4,7 @@ export interface Peaks { bytes: Uint8Array; signed: Int8Array; levels: PeakLevel
 
 export function parsePeaks(buf: ArrayBuffer): Peaks {
   const v = new DataView(buf);
-  if (buf.byteLength < 12 || v.getUint32(0, false) !== 0x4f54504b) throw new Error("Forma d'onda illeggibile");
+  if (buf.byteLength < 12 || v.getUint32(0, false) !== 0x4f54504b) throw new Error("Unreadable waveform");
   const n = v.getUint32(8, true);
   const levels: PeakLevel[] = [];
   for (let i = 0; i < n; i++) levels.push({ framesPerBucket: v.getUint32(12 + i * 8, true), count: v.getUint32(16 + i * 8, true), at: 0 });

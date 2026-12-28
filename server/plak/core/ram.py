@@ -24,4 +24,4 @@ def only(name: str) -> None:
             try:
                 close()
             except Exception:
-                log.warning("il modello «%s» non si è chiuso", other, exc_info=True)
+                log.warning("model “%s” did not close", other, exc_info=True)

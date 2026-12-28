@@ -14,8 +14,10 @@ from typing import Any
 import numpy as np
 from scipy.ndimage import median_filter
 
+from plak.core import lang
 from plak.core.errors import PlakError
 from plak.core.models import Project, new_id
+from plak.core.names import fold, section_kind
 from plak.core.ops import apply_ops
 from plak.mcp.slicing import copies
 
@@ -25,6 +27,11 @@ EDGE = 0.008        # dissolvenza ai bordi di un pezzo tagliato: niente scatti
 
 class RemixError(PlakError):
     pass
+
+
+def is_chorus(label: str) -> bool:
+    """A chorus or a drop, in whatever language the section is named."""
+    return section_kind(label) == "chorus" or fold(label).startswith(("ritornello", "chorus", "drop"))  # it
 
 
 @dataclass(slots=True)
@@ -67,7 +74,7 @@ def pulse(p: Project) -> Pulse:
     beats = np.unique(np.asarray(p.beats, float))
     if len(beats) < 8:
         if p.source.url or any(t.role == "mix" for t in p.tracks):
-            raise RemixError(f"Di «{p.name}» non conosco il tempo: prima va analizzato")
+            raise RemixError(lang.t("The tempo of “{name}” is unknown: analyze it first", name=p.name))
         return Pulse(0.0, per_bar * 60 / p.bpm, 0.0, [], per_bar)
     step = float(np.median(np.diff(beats)))
     index = np.r_[0, np.cumsum(np.maximum(1, np.round(np.diff(beats) / step)))]
@@ -179,15 +186,17 @@ def align(p: Project, bar: float, semitones: int, asset_duration, beat: Pulse, f
     ends = [c["start"] + c["duration"] for t in tracks for c in t["clips"]]
     starts = [c["start"] for t in tracks for c in t["clips"]]
     if not ends:
-        raise RemixError(f"«{p.name}» è vuoto")
+        raise RemixError(lang.t("“{name}” is empty", name=p.name))
     song = Song(p.name, bar, tracks, data["chords"], data["sections"], q.key, math.floor(min(starts) / bar + 0.02),
                 math.ceil(max(ends) / bar - 0.02), semitones, ratio, guest, beats)
     if beat.beats != beats:
-        song.notes.append(f"«{short(p.name)}» conta {beat.beats} movimenti per battuta e il remix {beats}: le battute non coincidono")
+        song.notes.append(lang.t("“{name}” has {own} beats per bar and the remix {other}: the bars do not line up", name=short(p.name), own=beat.beats, other=beats))
     if double != 1:
-        song.notes.append(f"«{short(p.name)}» è letto a tempo {'dimezzato' if double > 1 else 'doppio'}")
+        song.notes.append(lang.t("“{name}” is read at half time", name=short(p.name)) if double > 1 else lang.t("“{name}” is read at double time", name=short(p.name)))
     if abs(ratio - 1) > 0.12:
-        song.notes.append(f"«{short(p.name)}» è {'rallentato' if ratio > 1 else 'accelerato'} del {abs(1 / ratio - 1) * 100:.0f}%: si può sentire, un `bpm` a metà strada ({goal * ratio ** 0.5:.0f}) lo divide fra i due")
+        said = {"name": short(p.name), "percent": f"{abs(1 / ratio - 1) * 100:.0f}", "bpm": f"{goal * ratio ** 0.5:.0f}"}
+        song.notes.append(lang.t("“{name}” is slowed down by {percent}%: it may be audible; a `bpm` halfway ({bpm}) splits it between the two", **said) if ratio > 1 else
+                          lang.t("“{name}” is sped up by {percent}%: it may be audible; a `bpm` halfway ({bpm}) splits it between the two", **said))
     return song
 
 

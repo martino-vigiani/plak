@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from plak.core import lang
+
 FINESTRA, QUANTE = 3.0, 12   # si ascoltano i 12 pezzi da 3 s più pieni: bastano, e durano mezzo secondo
 VUOTO = 0.05                 # sotto un ventesimo dell'energia del più pieno non c'è lo strumento: in media lo annacquerebbe
 
@@ -38,12 +40,12 @@ def ascolta(x: np.ndarray, sr: int = 48_000) -> dict[str, float]:
         analista, err = SN.SNAudioFileAnalyzer.alloc().initWithURL_error_(NSURL.fileURLWithPath_(str(f)), None)
         richiesta, err2 = SN.SNClassifySoundRequest.alloc().initWithClassifierIdentifier_error_(SN.SNClassifierIdentifierVersion1, None)
         if analista is None or richiesta is None:
-            raise RuntimeError(f"riconoscitore di suoni: {err or err2}")
+            raise RuntimeError(lang.t("sound classifier: {error}", error=err or err2))
         chi = _osservatore(NSObject, objc).alloc().init()
         chi.voti, chi.n = {}, 0
         ok, err = analista.addRequest_withObserver_error_(richiesta, chi, None)
         if not ok:
-            raise RuntimeError(f"riconoscitore di suoni: {err}")
+            raise RuntimeError(lang.t("sound classifier: {error}", error=err))
         analista.analyze()
         return {k: v / max(chi.n, 1) for k, v in chi.voti.items()}
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { attach, isImage } from "../chat/shots.tsx";
+import { t } from "../i18n.ts";
 import { run } from "../state/actions.ts";
 import { api } from "../state/api.ts";
 import { get, oops, toast } from "../state/store.ts";
@@ -9,11 +10,11 @@ const AUDIO = /\.(wav|aiff?|flac|mp3|m4a|aac|ogg|opus|wma|mp4|mov|webm|mkv|caf)$
 /** Dalla pagina iniziale nasce un progetto; dentro lo studio il file diventa una traccia. */
 export async function importFile(file: File): Promise<string | null> {
   if (!file.type.startsWith("audio/") && !file.type.startsWith("video/") && !AUDIO.test(file.name)) {
-    toast(`«${file.name}» non è un file audio`, { tone: "error" });
+    toast(t("“{name}” isn’t an audio file", { name: file.name }), { tone: "error" });
     return null;
   }
   try {
-    if (file.size > 60e6) toast(`Carico «${file.name}»`);
+    if (file.size > 60e6) toast(t("Uploading “{name}”", { name: file.name }));
     const { path } = await api.upload(file);
     const name = file.name.replace(/\.[^.]+$/, "");
     return await run("import.file", get().projectId ? { path, name, projectId: get().projectId, separate: false } : { path, name });
@@ -41,7 +42,7 @@ export function useDrop(done: (id: string | null) => void): false | "audio" | "i
       e.preventDefault(); depth = 0; setOver(false);
       const files = [...(e.dataTransfer?.files ?? [])];
       // Nello studio ogni file è una traccia; dalla pagina iniziale nasce un progetto solo.
-      if (!get().projectId && files.length > 1) toast(`Un brano alla volta: si apre «${files[0]?.name}»`);
+      if (!get().projectId && files.length > 1) toast(t("One song at a time: opening “{name}”", { name: String(files[0]?.name) }));
       void (async () => { if (get().projectId && files.some(isImage)) void attach(files.filter(isImage)); for (const f of get().projectId ? files.filter((x) => !isImage(x)) : files.slice(0, 1)) done(await importFile(f)); })();
     };
     addEventListener("dragenter", enter); addEventListener("dragleave", leave); addEventListener("dragover", hold); addEventListener("drop", drop);

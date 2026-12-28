@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from plak.core import paths
+from plak.core import lang, paths
 from plak.core.errors import PlakError
 
 Progress = Callable[[float, str], None]
@@ -24,7 +24,7 @@ class Annullato(Exception):
 
 
 class ErroreModello(PlakError):
-    """Messaggio in italiano, da mostrare all'utente."""
+    """Message for the user, already in their language."""
 
 
 @dataclass(frozen=True)
@@ -56,18 +56,18 @@ def _tsu(file: str, sha: str, size: int) -> Peso:
 
 ROFORMER_SW = Peso(
     "bs-roformer-sw/BS-Rofo-SW-Fixed.ckpt", _hf(*_SW, "BS-Rofo-SW-Fixed.ckpt"),
-    "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e", 699_412_152, "non dichiarata")
+    "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e", 699_412_152, "not declared")
 
 DRUMSEP = Peso(
     "drumsep-mdx23c/drumsep_5stems_mdx23c_jarredou.ckpt",
     _hf("xavriley/source_separation_mirror", "da6dc5af5458a296e04cbf52b97babced90eb908", "drumsep_5stems_mdx23c_jarredou.ckpt"),
-    "1f8e636fb674b88a52c8399fde9a4ebe2b72b065ca07eed4e03ab1c9f0bfb2e0", 437_648_758, "CC BY-NC-SA 4.0 (secondo Intel, che la ridistribuisce)")
+    "1f8e636fb674b88a52c8399fde9a4ebe2b72b065ca07eed4e03ab1c9f0bfb2e0", 437_648_758, "CC BY-NC-SA 4.0 (according to Intel, which redistributes it)")
 
 # 53 strumenti, di ZFTurbo (MVSep Mega v1). Il codice con cui è pubblicato è MIT; per i pesi non c'è una licenza a parte.
 MEGA = Peso(
     "mega53/mvsep_mega_53_v1.ckpt",
     _hf("oulianov/mvsep_mega_53", "911881e9f5c306e3f4f021fc6c4f61890ef32955", "mvsep_mega_model_bs_roformer_53_stems_v1.ckpt"),
-    "c62820893bbf86d4e734f966bd142d9157cfc8bb8e79e9d8f9ea553f3ff3519f", 1_368_919_887, "MIT (il repository)")
+    "c62820893bbf86d4e734f966bd142d9157cfc8bb8e79e9d8f9ea553f3ff3519f", 1_368_919_887, "MIT (the repository)")
 
 ANALISI = (
     _ss2("sheetsage2/model.safetensors", "68ea331558421117c5cdffe7f26c80ed1296fca3780508b7262810915e90ff26", 2_708_194_940),
@@ -147,29 +147,29 @@ def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: C
                             if arrivati:
                                 arrivati(done)
         except (httpx.HTTPError, httpx.InvalidURL) as e:
-            raise ErroreModello("Il modello non si scarica: controllare la connessione e riprovare. Si riprende da dove si era fermato.") from e
+            raise ErroreModello(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped.")) from e
         if sha256(part) != p.sha256:
             part.unlink()
-            raise ErroreModello(f"Il file {dest.name} scaricato non corrisponde a quello atteso. Riprovare.")
+            raise ErroreModello(lang.t("The downloaded file {name} does not match the expected one. Try again.", name=dest.name))
         part.rename(dest)
     return dest
 
 
 def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: Cancelled | None = None) -> None:
-    """«Scarico il modello di separazione, solo la prima volta: 320 di 700 MB»."""
+    """«Download: il modello di separazione, solo la prima volta: 320 di 700 MB». `cosa` passa da `t`."""
     da_fare = [p for p in pesi if not presente(p)]
     if not da_fare:
         return
     totale, fatti, detto = sum(p.size for p in da_fare), 0, -1
     if shutil.disk_usage(cartella()).free < totale + 2e9:
-        raise ErroreModello(f"Per scaricare {cosa} servono {round(totale / 1e6)} MB, ma il disco è quasi pieno. Liberare spazio e riprovare.")
+        raise ErroreModello(lang.t("Downloading {what} needs {size} MB, but the disk is almost full. Free up space and try again.", what=lang.t(cosa), size=round(totale / 1e6)))
 
     def arrivati(n: int) -> None:
         nonlocal detto
         mega = int((fatti + n) / 1e6)
         if progress and (mega // 10 != detto // 10 or fatti + n == totale):
             detto = mega
-            progress((fatti + n) / totale, f"Download: {cosa}, solo la prima volta: {mega} di {round(totale / 1e6)} MB")
+            progress((fatti + n) / totale, lang.t("Download: {what}, first time only: {done} of {total} MB", what=lang.t(cosa), done=mega, total=round(totale / 1e6)))
 
     for p in da_fare:
         arrivati(0)

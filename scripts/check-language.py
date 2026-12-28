@@ -31,7 +31,7 @@ def docstrings(tree: ast.Module) -> dict[int, bool]:
     out = {}
     for n in ast.walk(tree):
         if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef)) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant):
-            decorated = any("tool" in ast.unparse(d) for d in getattr(n, "decorator_list", []))
+            decorated = any(re.match(r"tool\(", ast.unparse(d)) for d in getattr(n, "decorator_list", []))
             out[id(n.body[0].value)] = decorated
     return out
 

@@ -20,7 +20,7 @@ def pitch_name(pitch: int, names: tuple[str, ...] = _NAMES) -> str:
 
 
 def _spelling(key: str) -> tuple[str, ...]:
-    """In Fa minore si legge Reb, non Do#."""
+    """In Fa minore si legge Reb, non Do#."""     # it
     from plak.music.theory import parse_key, uses_flats
 
     if not parse_key(key or ""):
@@ -47,24 +47,24 @@ def timeline_notes(track: dict[str, Any], start: float, end: float | None) -> li
 
 
 def _short(value: float) -> str:
-    """«.4» per 0,396: il centesimo di movimento non si sente, e in una parte fitta ogni cifra si paga centinaia di volte."""
+    """«.4» per 0,396: il centesimo di movimento non si sente, e in una parte fitta ogni cifra si paga centinaia di volte."""     # it
     return fmt.num(value, 2).removeprefix("0") or "0"
 
 
 def describe_notes(project: dict[str, Any], track: dict[str, Any], start: float, end: float | None) -> str:
-    """Testo che `write_part` e `write_drums` rileggono: «bN movimento:nota/durata», o griglia per la batteria."""
+    """Testo che `write_part` e `write_drums` rileggono: «bN beat:note/duration», o griglia per la batteria."""
     from plak.core.models import Note
     from plak.music.notation import Clock, format_notes  # numpy solo quando serve
 
     notes = timeline_notes(track, start, end)
     if not notes:
-        return f"Nessuna nota in quel tratto di {fmt.quote(track['name'], 40)}."
+        return f"No notes in that part of {fmt.quote(track['name'], 40)}."
     grid = Grid(project)
     beats, downbeats = project.get("beats") or None, project.get("downbeats") or None
     signature = tuple(project.get("timeSignature") or (4, 4))
     bpm = float(project.get("bpm") or 120)
     total, notes = len(notes), notes[:MOST]
-    more = f"\n// … altre {total - MOST} note: restringi con da/a." if total > MOST else ""
+    more = f"\n// … {total - MOST} more notes: narrow with start/end." if total > MOST else ""
     head = f"// {fmt.quote(track['name'], 40)} · {track.get('instrument')}"
 
     if is_drums(track):
@@ -73,7 +73,7 @@ def describe_notes(project: dict[str, Any], track: dict[str, Any], start: float,
         local = [Note(pitch=n["pitch"], start=max(0.0, n["start"] - at), duration=n["duration"],
                       velocity=n["velocity"]) for n in notes]
         text = format_notes(local, bpm, beats=beats, downbeats=downbeats, time_signature=signature, at=at, drums=True)
-        return f"{head} · griglia dalla battuta {first}\n{text}{more}"
+        return f"{head} · grid from bar {first}\n{text}{more}"
 
     clock, names = Clock(bpm, beats, downbeats, signature), _spelling(project.get("key") or "")
     bars: dict[int, list[str]] = {}
@@ -84,6 +84,6 @@ def describe_notes(project: dict[str, Any], track: dict[str, Any], start: float,
         length = max(1, round((clock.beat(note["start"] + note["duration"]) - clock.beat(note["start"])) * 48)) / 48
         force = "" if abs(note["velocity"] - 0.8) < 0.05 else "@" + _short(note["velocity"])
         bars.setdefault(bar, []).append(f"{_short(beat)}:{pitch_name(note['pitch'], names)}/{_short(length)}{force}")
-    lines = [f"{head} · movimento:nota/durata in movimenti[@forza]"]
+    lines = [f"{head} · beat:note/duration in beats[@velocity]"]
     lines += [f"b{bar}  " + " ".join(items) for bar, items in bars.items()]
     return "\n".join(lines) + more

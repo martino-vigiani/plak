@@ -1,6 +1,7 @@
 /** Effetti di una traccia o del master: si sentono mentre si trascina, si salvano al rilascio. */
 import { useCallback, useRef } from "react";
 import { player, setEngineProject } from "../audio/player.ts";
+import { t } from "../i18n.ts";
 import { applyOps } from "../model/ops.ts";
 import { get } from "../state/store.ts";
 import { commit } from "../state/sync.ts";
@@ -30,6 +31,6 @@ export function useEffectControl(target: string, type: EffectType, effect: Effec
   // Tornati a zero senza lasciare: l'effetto nato sotto al dito non resta a suonare nel motore.
   const drop = useCallback(() => { if (!born.current) return; born.current = null; setEngineProject(get().project); }, []);
   const remove = useCallback((text: string) => { if (effect) void commit([{ op: "effect.remove", target, effectId: effect.id }], text, { undo: text }); }, [target, effect]);
-  const toggle = useCallback(() => { if (effect) void commit([{ op: "effect.update", target, effectId: effect.id, patch: { enabled: !effect.enabled } }], effect.enabled ? `${label}: spento` : `${label}: acceso`); }, [target, effect, label]);
+  const toggle = useCallback(() => { if (effect) void commit([{ op: "effect.update", target, effectId: effect.id, patch: { enabled: !effect.enabled } }], t(effect.enabled ? "{name}: off" : "{name}: on", { name: label })); }, [target, effect, label]);
   return { live, save, drop, remove, toggle };
 }

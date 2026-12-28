@@ -6,19 +6,20 @@ import re
 from typing import Any
 
 from plak.core.jobs import JobCancelled, JobContext, JobError, job
+from plak.core.lang import mark, t
 from plak.core.models import Clip, Project, Track, new_id
 
 DEFAULT_BPM = 100.0  # senza un tempo il modello suona fuori griglia: meglio sceglierne uno
-NAMES = {
-    "similar": ("Simile", "generazione neurale, simile a {}"),
-    "layer": ("Strato", "generazione neurale, aggiunto a {}"),
-    "repaint": ("Rifatto", "generazione neurale, tratto rifatto di {}"),
-    "extend": ("Continuazione", "generazione neurale, continuazione di {}"),
-    "restyle": ("Nuovo stile", "generazione neurale, nuovo stile di {}"),
+NAMES = {   # mode: (title of the new track, its origin)
+    "similar": (mark("Similar"), mark("neural generation, similar to {name}")),
+    "layer": (mark("Layer"), mark("neural generation, added to {name}")),
+    "repaint": (mark("Redone"), mark("neural generation, redone stretch of {name}")),
+    "extend": (mark("Continuation"), mark("neural generation, continuation of {name}")),
+    "restyle": (mark("New style"), mark("neural generation, new style of {name}")),
 }
 LABELS = {
-    "text": "Generata musica nuova", "similar": "Generata una versione simile", "layer": "Aggiunto uno strato",
-    "repaint": "Rifatto un tratto", "extend": "Continuato il brano", "restyle": "Cambiato lo stile",
+    "text": mark("Generated new music"), "similar": mark("Generated a similar version"), "layer": mark("Added a layer"),
+    "repaint": mark("Redid a stretch"), "extend": mark("Extended the song"), "restyle": mark("Changed the style"),
 }
 ROLES = {"drums": "drums", "bass": "bass", "vocals": "vocals", "melodic": "other"}
 
@@ -40,11 +41,11 @@ def generate(
     lyrics = (lyrics or "").strip()
     _check(mode, prompt, strength, variations, bpm, start, end, duration, lyrics, instrumental)
     if mode != "text" and not ctx.project_id:
-        raise JobError("Manca il progetto: solo la modalità «text» può partire da zero")
+        raise JobError(t("Missing project: only the “text” mode can start from nothing"))
     if what := missing():
-        raise JobError(f"Manca {what}: si installa con server/plak/neural/setup.sh (circa 8 GB)")
+        raise JobError(t("Missing {what}: install it with server/plak/neural/setup.sh (about 8 GB)", what=t(what)))
 
-    ctx.progress(0.0, "Preparazione della musica")
+    ctx.progress(0.0, t("Preparing the music"))
     created = None
     if ctx.project_id:
         settle(ctx.store, ctx.project_id, ctx.cancelled)
@@ -53,8 +54,7 @@ def generate(
         project = Project(name=_short(prompt), bpm=bpm or DEFAULT_BPM, key=key or "")
         created = project
     if mode == "text" and bpm and abs(bpm - project.bpm) > 0.01 and project.tracks:
-        raise JobError(f"Il progetto è a {project.bpm:g} bpm: la musica nuova deve avere lo stesso tempo, "
-                       "oppure si parte da un progetto nuovo")
+        raise JobError(t("The project is at {bpm:g} bpm: new music must have the same tempo, or start from a new project", bpm=project.bpm))
     setup = []  # un progetto ancora vuoto prende tempo e tonalità dalla richiesta
     if mode == "text" and not project.tracks and not created:
         patch = {k: v for k, v in (("bpm", bpm), ("key", key)) if v}
@@ -76,15 +76,15 @@ def generate(
         clips, reports = [], []
         for i, audio in enumerate(made):
             a, b = 0.75 + 0.22 * i / len(made), 0.75 + 0.22 * (i + 1) / len(made)
-            ctx.progress(a, "Messa a tempo")
-            piece, info = modes.finish(audio, plan, grid, lambda v, _=None: ctx.progress(a + (b - a) * v, "Isolamento dello strumento"), ctx.cancelled)
+            ctx.progress(a, t("Matching the tempo"))
+            piece, info = modes.finish(audio, plan, grid, lambda v, _=None: ctx.progress(a + (b - a) * v, t("Isolating the instrument")), ctx.cancelled)
             clips.append(piece)
             reports.append(info)
     except NeuralCancelled:
         raise JobCancelled from None
     except (NeuralError, modes.ModeError) as error:
         raise JobError(str(error)) from None
-    ctx.progress(0.98, "Aggiunta delle tracce")
+    ctx.progress(0.98, t("Adding the tracks"))
     if created:  # il progetto nasce solo quando c'è qualcosa da metterci
         project = ctx.store.create(created.name, bpm=created.bpm, key=created.key)
         ctx.project_id = project.id
@@ -95,23 +95,23 @@ def _check(mode, prompt, strength, variations, bpm, start, end, duration, lyrics
     from .modes import LONGEST, MODES
 
     if mode not in MODES:
-        raise JobError(f"Modalità «{mode}» sconosciuta: {', '.join(MODES)}")
+        raise JobError(t("Unknown mode “{mode}”: {modes}", mode=mode, modes=", ".join(MODES)))
     if not prompt and mode != "similar":
-        raise JobError("Manca «prompt»: la descrizione della musica, meglio in inglese (genere, strumenti, atmosfera)")
+        raise JobError(t("“prompt” is missing: the description of the music, preferably in English (genre, instruments, mood)"))
     if not 0 <= strength <= 1:
-        raise JobError("«strength» va da 0 (quasi uguale) a 1 (molto diverso)")
+        raise JobError(t("“strength” goes from 0 (almost the same) to 1 (very different)"))
     if not 1 <= variations <= 4:
-        raise JobError("«variations» va da 1 a 4")
+        raise JobError(t("“variations” goes from 1 to 4"))
     if bpm is not None and not 40 <= bpm <= 240:
-        raise JobError("«bpm» deve stare tra 40 e 240")
+        raise JobError(t("“bpm” must be between 40 and 240"))
     if start is not None and start < 0:
-        raise JobError("«start» non può essere negativo")
+        raise JobError(t("“start” cannot be negative"))
     if end is not None and end <= (start or 0):
-        raise JobError("«end» deve venire dopo «start»")
+        raise JobError(t("“end” must come after “start”"))
     if duration is not None and not 1 <= duration <= LONGEST:
-        raise JobError(f"«duration» va da 1 a {LONGEST:g} secondi")
+        raise JobError(t("“duration” goes from 1 to {longest:g} seconds", longest=LONGEST))
     if not instrumental and not lyrics:
-        raise JobError("Per una parte cantata servono le parole in «lyrics»")
+        raise JobError(t("A sung part needs the words in “lyrics”"))
 
 
 def _sources(project: Project, mode: str, prompt: str, track_id, track_ids, modes) -> list[Track]:
@@ -121,13 +121,14 @@ def _sources(project: Project, mode: str, prompt: str, track_id, track_ids, mode
     by_id = {t.id: t for t in project.tracks}
     chosen = [*([track_id] if track_id else []), *(i for i in track_ids or [] if i != track_id)]
     if unknown := [i for i in chosen if i not in by_id]:
-        raise JobError(f"La traccia «{unknown[0]}» non esiste. Ci sono: " + ", ".join(f"{t.name} ({t.id})" for t in project.tracks))
+        there = ", ".join(f"{x.name} ({x.id})" for x in project.tracks)
+        raise JobError(t("Track “{id}” does not exist. There are: {tracks}", id=unknown[0], tracks=there))
     if chosen:
         return [by_id[i] for i in chosen]
     soloed = [t for t in project.tracks if t.solo and t.clips]
     heard = soloed or [t for t in project.tracks if t.clips and not t.mute]
     if not heard:
-        raise JobError("Nel progetto non suona niente: serve almeno una traccia attiva o «trackIds»")
+        raise JobError(t("Nothing plays in the project: at least one active track or “trackIds” is needed"))
     if mode == "layer":
         # Uno strumento melodico si costruisce sugli accordi, una batteria su tutto il resto.
         wanted = modes.family(prompt) or "melodic"
@@ -144,14 +145,14 @@ def _plan(modes, project: Project, sources: list[Track], grid, mode: str, prompt
     if mode == "text":
         length = duration or ((end - (start or 0.0)) if end else 30.0)
         if length > modes.LONGEST:
-            raise JobError(f"Al massimo {modes.LONGEST:g} secondi per volta")
+            raise JobError(t("At most {longest:g} seconds at a time", longest=modes.LONGEST))
         at = start or 0.0
         return modes.plan_text(prompt, grid, at + grid.beat_after(at), length)
 
     ids = [t.id for t in sources]
     last = max(c.start + c.duration for t in sources for c in t.clips) if any(t.clips for t in sources) else 0.0
     if last <= 0:
-        raise JobError("Le tracce scelte sono vuote")
+        raise JobError(t("The selected tracks are empty"))
 
     def render(a: float, b: float):
         return mixdown.render(project, a, b, track_ids=ids, apply_master=False)
@@ -162,9 +163,9 @@ def _plan(modes, project: Project, sources: list[Track], grid, mode: str, prompt
     first = start if start is not None else min(c.start for t in sources for c in t.clips)
     stop = min(end if end is not None else first + duration if duration else last, last)
     if stop - first < 1:
-        raise JobError(f"Il tratto è vuoto o troppo corto: le tracce scelte finiscono a {last:.1f} s")
+        raise JobError(t("The stretch is empty or too short: the selected tracks end at {last:.1f} s", last=last))
     if stop - first > modes.LONGEST:
-        raise JobError(f"Al massimo {modes.LONGEST:g} secondi per volta: si sceglie un tratto con «start» e «end»")
+        raise JobError(t("At most {longest:g} seconds at a time: choose a stretch with “start” and “end”", longest=modes.LONGEST))
     if mode == "repaint":
         return modes.plan_repaint(prompt, render, last, first, stop, strength)
     if mode == "layer":
@@ -183,9 +184,15 @@ def _plan(modes, project: Project, sources: list[Track], grid, mode: str, prompt
 # --- scrittura nel progetto ---------------------------------------------------------------------------
 
 def _write(ctx, project, setup, mode, prompt, plan, sources, clips, seeds, reports, mute_original) -> dict[str, Any]:
-    names = f"«{sources[0].name}»" if len(sources) == 1 else "il brano"
-    title, origin = NAMES.get(mode, ("", "generazione neurale"))
-    title = _short(prompt) if mode == "text" or not title else f"{title}: {_short(prompt)}" if prompt else f"{title} a {names.strip('«»')}"
+    single = sources[0].name if len(sources) == 1 else None
+    names = t("“{name}”", name=single) if single is not None else t("the song")
+    title, origin = NAMES.get(mode, ("", mark("neural generation")))
+    if mode == "text" or not title:
+        title = _short(prompt)
+    elif prompt:
+        title = f"{t(title)}: {_short(prompt)}"
+    else:       # only “similar” can come without a prompt
+        title = t("Similar to {name}", name=single if single is not None else names)
     role = ROLES.get(plan.keep) or (sources[0].role if len(sources) == 1 and sources[0].role != "mix" else "other")
     ops, tracks = list(setup), []
     if mode in ("repaint", "extend") or (mute_original and mode in ("similar", "restyle")):
@@ -194,13 +201,13 @@ def _write(ctx, project, setup, mode, prompt, plan, sources, clips, seeds, repor
         begin = max(0.0, plan.start - plan.margin)
         audio = audio[round((begin - (plan.start - plan.margin)) * 48_000):]
         asset = ctx.store.add_asset(project.id, audio)
-        name = title if len(clips) == 1 else f"{title}, versione {i + 1}"
+        name = title if len(clips) == 1 else t("{title}, version {n}", title=title, n=i + 1)
         fade = plan.margin or 0.005
         clip = Clip(name=name, start=begin, duration=asset.duration, asset_id=asset.id, fade_in=fade, fade_out=fade)
-        track = Track(name=name, kind="audio", role=role, mute=i > 0, origin=origin.format(names), clips=[clip])
+        track = Track(name=name, kind="audio", role=role, mute=i > 0, origin=t(origin, name=names), clips=[clip])
         ops.append({"op": "track.add", "track": track.json_dict()})
         tracks.append(track.id)
-    ctx.store.apply(project.id, ops, label=LABELS[mode], author="sistema")
+    ctx.store.apply(project.id, ops, label=t(LABELS[mode]), author="sistema")
     return {
         "projectId": project.id, "trackIds": tracks, "seeds": seeds, "start": round(plan.start, 3), "end": round(plan.end, 3),
         "checks": reports,

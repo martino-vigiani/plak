@@ -30,7 +30,7 @@ def tutto(vuoto, monkeypatch):
 
 
 def test_tabella_coerente():
-    righe = [r for r in TABELLA.strip().splitlines() if not r.startswith("#")]
+    righe = [r for r in TABELLA if not isinstance(r, str)]
     tutti = catalog._tabella()
     assert len(righe) == len(tutti) > 180  # nessun id doppio
     assert {s.info.family for s in tutti.values()} == FAMIGLIE
@@ -67,9 +67,21 @@ def test_senza_librerie_restano_i_sintetici(vuoto):
     ("koto giapponese", "world.koto"), ("handpan", "world.hang"), ("tamburo giapponese", "world.taiko"), ("batteria trap", "drums.trap"), ("basso 808", "bass.808"),
     ("duduk", "world.duduk"), ("coro", "choir.ah"), ("tromba con sordina", "brass.trumpet.muted"), ("Fisarmonica", "accordion.button"), ("thumb piano", "world.kalimba"),
     ("lo-fi drums", "drums.lofi"), ("sassofono", "winds.sax.alto"), ("tabla", "world.tabla"), ("archi", "strings.ensemble"), ("un suono di arpa", "strings.harp"),
+    ("violin", "strings.violin"), ("grand piano", "piano.grand"), ("French horn", "brass.horn"), ("corno francese", "brass.horn"), ("winds", "winds.ensemble"), ("church bell", "perc.churchbell"),
 ])
 def test_ricerca(tutto, testo, atteso):
     assert catalog.search(testo)[0].id == atteso
+
+
+def test_the_language_is_looked_up_at_every_call(tutto, monkeypatch):
+    """The caches hold English: the same search gives the names of whoever is asking."""
+    for language, name, family, label in (("en", "Pipe organ, full", "Organs", "Registration"), ("it", "Organo a canne, pieno", "Organi", "Registrazione"),
+                                          ("en", "Pipe organ, full", "Organs", "Registration")):
+        monkeypatch.setenv("PLAK_LANG", language)
+        found = catalog.search("organo da chiesa")[0]
+        assert found == catalog.get("organ.church.plenum") and found in catalog.list_instruments()
+        assert (found.name, found.family, found.family_name, found.params["registrazione"]["label"]) == (name, "Organi", family, label)
+        assert found.english_name == "Pipe organ, full" and {"organo a canne, pieno", "pipe organ, full"} <= set(found.tags)
 
 
 def test_ricerca_senza_senso(tutto):

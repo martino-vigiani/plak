@@ -43,13 +43,13 @@ class Demone:
                 break
             except httpx.ConnectError:
                 if attempt == 2:
-                    raise ToolError(f"Il demone di Plak non risponde su {self.base}.") from None
+                    raise ToolError(f"The Plak daemon does not answer on {self.base}.") from None
                 self.ensure()
             except httpx.TimeoutException:
-                raise ToolError("Il demone di Plak non ha risposto in tempo. L'operazione può essere "
-                                "ancora in corso: controlla con `get_status`.") from None
+                raise ToolError("The Plak daemon did not answer in time. The operation may still be "
+                                "running: check with `get_status`.") from None
             except httpx.HTTPError as exc:
-                raise ToolError(f"Collegamento col demone interrotto ({type(exc).__name__}). Riprova.") from None
+                raise ToolError(f"The connection to the daemon dropped ({type(exc).__name__}). Try again.") from None
         if response.status_code >= 400:
             raise ToolError(_message(response))
         if not response.content:
@@ -75,8 +75,8 @@ class Demone:
         except (httpx.HTTPError, ValueError):
             ok = False
         if not ok:
-            raise ToolError(f"Sulla porta {port()} risponde qualcosa che non è Plak (o il demone è "
-                            "bloccato). Imposta PLAK_PORT su una porta libera oppure chiudi quel processo.")
+            raise ToolError(f"Something that is not Plak answers on port {port()} (or the daemon is "
+                            "stuck). Set PLAK_PORT to a free port or close that process.")
         return True
 
     def ensure(self) -> None:
@@ -84,7 +84,7 @@ class Demone:
             if self.alive():
                 return
             if os.environ.get("PLAK_AUTOSTART") == "0":
-                raise ToolError(f"Il demone di Plak è spento (porta {port()}).")
+                raise ToolError(f"The Plak daemon is off (port {port()}).")
             self._start()
 
     def _start(self) -> None:
@@ -96,10 +96,10 @@ class Demone:
             return
         owner = cli.running() or {}
         if owner.get("port", port()) != port():
-            raise ToolError(f"Plak è già acceso sulla porta {owner['port']}: serve PLAK_PORT={owner['port']}.")
+            raise ToolError(f"Plak is already running on port {owner['port']}: PLAK_PORT={owner['port']} is needed.")
         log_path = cli.log_path()
         tail = log_path.read_text(errors="replace")[-600:] if log_path.exists() else ""
-        raise ToolError(f"Non riesco ad avviare il demone di Plak. Ultime righe di {log_path}:\n{tail}")
+        raise ToolError(f"I cannot start the Plak daemon. Last lines of {log_path}:\n{tail}")
 
 
 def _message(response) -> str:
@@ -110,4 +110,4 @@ def _message(response) -> str:
             return str(text)
     except ValueError:
         pass
-    return f"Il demone ha risposto con errore {response.status_code}."
+    return f"The daemon answered with error {response.status_code}."

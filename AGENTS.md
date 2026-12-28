@@ -1,15 +1,18 @@
 # Plak
 
-Studio musicale locale. Prima di toccare qualcosa: `docs/CONTRACT.md` (moduli, dati, API, regole) e, per la UI, `DESIGN.md`.
+A local music studio. Before touching anything: `docs/CONTRACT.md` (modules, data, API, rules) and, for the UI, `DESIGN.md`.
 
-- Lingua: italiano nella UI e nei commenti; testi impersonali e brevi, mai nomi tecnici o id davanti all'utente.
-- Dati fuori dal repo, in `~/Library/Application Support/Plak/`. Per le prove: `PLAK_HOME` temporanea, porta propria, `PLAK_MODELS` e `PLAK_INSTRUMENTS` puntati a quelli veri. La 4888 è quella vera, in uso: prima di `plak restart` si guarda `/api/ui` e `/api/jobs`.
-- Lavori pesanti solo con `scripts/heavy.sh` (3 thread, uno alla volta): il Mac resta usabile.
-- Browser di prova sempre muto: `agent-browser --args "--mute-audio"`.
+- Language: the interface is English by default, Italian on request; texts are impersonal and short, never technical names or ids in front of the user. Code comments: the existing ones are in Italian and stay; new ones in English.
+- Every text the user reads (UI, errors, job progress, history labels, names given to tracks, sections and projects, CLI output) goes through `t()`, with its Italian in the catalog (`server/plak/locales/it/`, `web/src/locales/it/`). What Claude reads (tool descriptions, parameters, tool output, guides, prompts) is English only, without `t()`.
+- What people and Claude write (names of sections, tracks, instruments, styles) is recognized in both languages: saved projects have Italian names.
+- Data lives outside the repo, in `~/Library/Application Support/Plak/`. For tests: a temporary `PLAK_HOME`, your own port, `PLAK_MODELS` and `PLAK_INSTRUMENTS` pointed at the real ones. 4888 is the real one, in use: before `plak restart` look at `/api/ui` and `/api/jobs`.
+- Heavy work only with `scripts/heavy.sh` (3 threads, one at a time): the Mac stays usable.
+- The test browser is always muted: `agent-browser --args "--mute-audio"`.
 
-Trappole:
-- Cambiato `engine/src`: `scripts/heavy.sh engine/build.sh`, poi build di `web/`. Altrimenti il browser suona il motore vecchio.
-- Cambiato il suono di uno strumento o di `stretch`: alzare `RENDER_VERSION` in `core/rendering.py`, o la cache restituisce il vecchio.
-- `web/dist` è ciò che serve la 4888: una build arriva alla prima ricarica.
-- I volumi dei beat (`music/patterns_levels.py`) dipendono da `instruments/taratura.json`: se cambia, vanno rimisurati.
-- Prove: `cd server && ../scripts/heavy.sh uv run pytest -q tests/test_<modulo>*.py`; `cd web && npm run check`; `cd engine && ../scripts/heavy.sh cargo test --release`.
+Traps:
+- Changed `engine/src`: `scripts/heavy.sh engine/build.sh`, then build `web/`. Otherwise the browser plays the old engine.
+- Changed the sound of an instrument or of `stretch`: raise `RENDER_VERSION` in `core/rendering.py`, or the cache gives back the old one.
+- `web/dist` is what 4888 serves: a build arrives at the first reload.
+- The beat volumes (`music/patterns_levels.py`) depend on `instruments/taratura.json`: if it changes, they must be measured again. <!-- it -->
+- Tests: `cd server && ../scripts/heavy.sh uv run pytest -q tests/test_<module>*.py`; `cd web && npm run check`; `cd engine && ../scripts/heavy.sh cargo test --release`.
+- Before committing run both language checks: `python3 scripts/check-language.py` and `node web/check-language.mjs`.

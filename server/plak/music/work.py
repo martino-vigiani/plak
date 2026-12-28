@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 from plak.core.errors import PlakError
+from plak.core.lang import t
 from plak.core.models import SAMPLE_RATE, Note, Project, Track
 
 EXCERPT = 20.0  # secondi su cui si confrontano i volumi
@@ -19,18 +20,18 @@ class WorkError(PlakError):
 def _track(project: Project, track_id: str) -> Track:
     found = next((t for t in project.tracks if t.id == track_id), None)
     if found is None:
-        raise WorkError(f"La traccia «{track_id}» non esiste")
+        raise WorkError(t("Track “{id}” does not exist", id=track_id))
     return found
 
 
 def _extent(track: Track, start: float | None, end: float | None) -> tuple[float, float]:
     clips = [c for c in track.clips if not c.muted]
     if not clips:
-        raise WorkError(f"«{track.name}» è vuota")
+        raise WorkError(t("“{name}” is empty##track", name=track.name))
     a = max(min(c.start for c in clips), start or 0.0)
     b = min(max(c.start + c.duration for c in clips), end if end is not None else float("inf"))
     if b - a < 0.2:
-        raise WorkError(f"«{track.name}» non suona in quel tratto")
+        raise WorkError(t("“{name}” doesn’t play in that stretch", name=track.name))
     return a, b
 
 
@@ -82,11 +83,11 @@ def transcribe_track(project: dict[str, Any], track_id: str, start: float | None
     p = Project.model_validate(project)
     track = _track(p, track_id)
     if track.kind == "midi":
-        raise WorkError(f"«{track.name}» è già fatta di note")
+        raise WorkError(t("“{name}” is already made of notes", name=track.name))
     a, b = _extent(track, start, end)
     notes = _heard(p, track, a, b, snap, progress, threads=threads)
     if not notes:
-        raise WorkError(f"In «{track.name}» non ho riconosciuto note")
+        raise WorkError(t("No notes recognized in “{name}”", name=track.name))
     return {"notes": _packed(notes, a), "start": a, "end": b}
 
 
@@ -106,14 +107,14 @@ def convert_track(project: dict[str, Any], track_id: str, instrument: str, octav
     source = dry(p, track, a, b) if track.kind == "audio" else None
     notes = _heard(p, track, a, b, 0.0, say, audio=source, threads=threads)
     if not notes:
-        raise WorkError(f"In «{track.name}» non ho riconosciuto note")
+        raise WorkError(t("No notes recognized in “{name}”", name=track.name))
     grid = Grid.of(p)
     played = convert.adapt(notes, info, source_role=track.role, octave=octave, simplify=simplify, grid=grid, seed=zlib.crc32(track_id.encode()))
     played = [n for n in played if n.start < b]
     if not played:
-        raise WorkError(f"Nessuna nota di «{track.name}» sta nell'estensione di {info.name}")
+        raise WorkError(t("No note of “{name}” fits the range of {instrument}", name=track.name, instrument=info.name))
     if progress:
-        progress(0.88, "Bilanciamento del volume")
+        progress(0.88, t("Balancing the volume"))
     if source is None:
         source = _instrument_excerpt(p, track, notes, a, b)
     gain = _balance(source, a, played, instrument, 0.0) if source is not None else 0.0
@@ -171,20 +172,20 @@ def accompany_project(project: dict[str, Any], instrument: str, style: str = "",
     a = max(0.0, start or 0.0)
     b = min(end, p.duration) if end and p.duration else (end or p.duration or None)
     kicks = melody = None
-    if b and name == "basso":
-        say(0.1, "Analisi della cassa")
+    if b and name == "basso":  # it
+        say(0.1, t("Analyzing the kick"))
         kicks = _kicks(p, a, b, threads)
-    elif b and name != "batteria":
-        say(0.1, "Analisi della voce")
+    elif b and name != "batteria":  # it
+        say(0.1, t("Analyzing the vocals"))
         melody = _tune(p, a, b, threads)
-    say(0.5, "Scrittura della parte")
+    say(0.5, t("Writing the part"))
     notes, chosen = accompany.write(p, info, style, a, b, density, octave, seed=seed, kicks=kicks, melody=melody)
     if not notes:
-        raise WorkError("In questo tratto non c'è niente da accompagnare")
+        raise WorkError(t("There is nothing to accompany in this stretch"))
     b = b or max(n.start + n.duration for n in notes)
-    say(0.7, "Bilanciamento del volume")
+    say(0.7, t("Balancing the volume"))
     gain = -6.0
-    if any(not t.mute and t.clips for t in p.tracks) and p.duration:
+    if any(not x.mute and x.clips for x in p.tracks) and p.duration:
         around = mixdown.render(p, a, min(b, p.duration), apply_master=False)
         if len(around) and float(np.abs(around).max()) > 1e-4:
             gain = _balance(around, a, notes, instrument, chosen.level)

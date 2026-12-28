@@ -1,5 +1,6 @@
 /** Gesti sulla timeline: sposta, taglia ai bordi, dissolvi, seleziona, scorri, ingrandisci. */
 import { player } from "../audio/player.ts";
+import { plural, t } from "../i18n.ts";
 import { peaksNow } from "../audio/peaksCache.ts";
 import { newId, type Op } from "../model/ops.ts";
 import { snapTime } from "../model/grid.ts";
@@ -269,7 +270,7 @@ export function moveClips(list: { track: Track; clip: Clip; to: Track }[], by: n
   const one = now.length === 1, across = lead.to.id !== lead.track.id;
   if (copy) {
     const copies = now.map((f) => ({ trackId: f.to.id, clip: { ...f.clip, id: newId("clip"), start: f.clip.start + by } }));
-    void commit(copies.map((c) => ({ op: "clip.add", ...c })), one ? "Clip duplicata" : "Clip duplicate");
+    void commit(copies.map((c) => ({ op: "clip.add", ...c })), one ? t("Clip duplicated") : t("Clips duplicated"));
     set({ clips: copies.map((c) => c.clip.id), track: lead.to.id });
     return;
   }
@@ -278,10 +279,12 @@ export function moveClips(list: { track: Track; clip: Clip; to: Track }[], by: n
     ? [...now.map((f): Op => ({ op: "clip.remove", trackId: f.track.id, clipId: f.clip.id })), ...now.map((f): Op => ({ op: "clip.add", trackId: f.to.id, clip: { ...f.clip, start: f.clip.start + by } }))]
     : now.map((f) => ({ op: "clip.update", trackId: f.track.id, clipId: f.clip.id, patch: { start: f.clip.start + by } }));
   const start = lead.clip.start, bars = (view.grid.at(start + by) - view.grid.at(start)) / view.grid.perBar, far = num(Math.abs(bars));
-  const when = !by ? "" : `${by > 0 ? "avanti" : "indietro"} di ${Math.abs(bars) >= 0.99 ? `${far} ${far === "1" ? "battuta" : "battute"}` : `${num(Math.abs(by), 2)} s`}`;
-  const what = one ? (lead.clip.name || lead.track.name) : `${now.length} clip`;
-  const text = across ? `${what} su «${lead.to.name}»${when && `, ${when}`}` : `${one ? lead.track.name : what}: ${when}`;
-  void commit(ops, one ? "Clip spostata" : "Clip spostate", { undo: text });
+  const amount = Math.abs(bars) >= 0.99 ? plural(far === "1" ? 1 : 2, "{far} bar", "{far} bars", { far }) : `${num(Math.abs(by), 2)} s`;
+  const when = !by ? "" : by > 0 ? t("{amount} later", { amount }) : t("{amount} earlier", { amount });
+  const what = one ? (lead.clip.name || lead.track.name) : t("{n} clips", { n: now.length });
+  const to = lead.to.name;
+  const text = !across ? `${one ? lead.track.name : what}: ${when}` : when ? t("{what} to “{track}”, {when}", { what, track: to, when }) : t("{what} to “{track}”", { what, track: to });
+  void commit(ops, one ? t("Clip moved") : t("Clips moved"), { undo: text });
   if (across) set({ clips: now.map((f) => f.clip.id), track: lead.to.id });
 }
 
@@ -314,7 +317,7 @@ function edit(e: PointerEvent, canvas: HTMLElement, track: Track, h: Hit): void 
       view.over.clear();
       view.inkLane(track.id);
       if (!moved) return;
-      void commit([{ op: "clip.update", trackId: track.id, clipId: c.id, patch }], h.zone.startsWith("fade") ? "Dissolvenza" : "Clip ridimensionata");
+      void commit([{ op: "clip.update", trackId: track.id, clipId: c.id, patch }], h.zone.startsWith("fade") ? t("Fade") : t("Clip resized"));
     },
     cancel() { view.over.clear(); view.inkLane(track.id); },
   });

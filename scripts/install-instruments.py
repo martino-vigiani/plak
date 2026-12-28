@@ -28,6 +28,7 @@ from pathlib import Path
 QUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(QUI.parent / "server"))
 import certifi  # noqa: E402
+from plak.core.lang import language  # noqa: E402
 from plak.core.paths import cache_dir, instruments_dir  # noqa: E402
 
 FONTI = QUI / "install-instruments-fonti.json"
@@ -35,6 +36,11 @@ SRC = cache_dir() / "instruments-src"
 AGENTE = "plak-installer/1.0"
 TLS = ssl.create_default_context(cafile=certifi.where())
 MAX_ESTRATTO = 6_000_000_000  # difesa dalle bombe di compressione
+
+
+def say(en: str, it: str, /, **values: object) -> str:
+    """The text in the user's language. The two versions sit side by side: this script is outside the catalogs."""
+    return (it if language() == "it" else en).format(**values)
 
 
 def sha256(p: Path) -> str:
@@ -80,7 +86,8 @@ def scarica_http(url: str, dest: Path) -> None:
             break
         fermi = 0 if ora > da else fermi + 1
         if fermi > 15:
-            raise RuntimeError(f"{url}: scaricamento fermo a {ora} byte ({errore})")
+            raise RuntimeError(say("{url}: download stuck at {size} bytes ({error})", "{url}: scaricamento fermo a {size} byte ({error})",
+                                   url=url, size=ora, error=errore))
         time.sleep(0.2 if ora > da else 4)
     parte.rename(dest)
 
@@ -127,10 +134,10 @@ def estrai(archivio: Path, dest: Path) -> None:
         nonlocal tot
         p = dentro(dest, nome)
         if p is None:
-            raise RuntimeError(f"{archivio.name}: percorso sospetto {nome!r}")
+            raise RuntimeError(say("{archive}: suspicious path {path}", "{archive}: percorso sospetto {path}", archive=archivio.name, path=repr(nome)))
         tot += dimensione
         if tot > MAX_ESTRATTO:
-            raise RuntimeError(f"{archivio.name}: contenuto troppo grande")
+            raise RuntimeError(say("{archive}: the content is too large", "{archive}: contenuto troppo grande", archive=archivio.name))
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("wb") as out:
             shutil.copyfileobj(src, out, 1 << 20)
@@ -166,9 +173,11 @@ def scarica(fonti: list[dict], blocca: bool) -> None:
                 shutil.rmtree(SRC / f["id"], ignore_errors=True)
             else:
                 (SRC / f["file"]).unlink(missing_ok=True)  # al prossimo giro si riscarica
-            raise SystemExit(f"{f['id']}: sha256 diverso da quello atteso.\n  atteso {f['sha256']}\n  trovato {h}")
+            raise SystemExit(say("{id}: sha256 does not match.\n  expected {expected}\n  found {found}",
+                                 "{id}: sha256 diverso da quello atteso.\n  atteso {expected}\n  trovato {found}",
+                                 id=f["id"], expected=f["sha256"], found=h))
         if not f["sha256"] and not blocca:
-            raise SystemExit(f"{f['id']}: sha256 mancante nel file delle fonti")
+            raise SystemExit(say("{id}: no sha256 in the sources file", "{id}: sha256 mancante nel file delle fonti", id=f["id"]))
         f["sha256"] = h
         if f["tipo"] == "http" and zip_o_tar(f["file"]):
             estrai(SRC / f["file"], SRC / f["id"])
@@ -190,28 +199,40 @@ def base() -> None:
     (d / "riverberi").mkdir(exist_ok=True)
     x = prepara_chiesa(SRC / "minster1_000_ortf_48k.wav")
     np.save(d / "riverberi" / "chiesa.npy", x)
-    print(f"  banco General MIDI e riverbero di chiesa ({len(x) / 48000:.1f} s)", flush=True)
+    print(say("  General MIDI bank and church reverb ({seconds} s)", "  banco General MIDI e riverbero di chiesa ({seconds} s)",
+              seconds=f"{len(x) / 48000:.1f}"), flush=True)
 
 
 def licenze(fonti: list[dict]) -> None:
-    r = ["# Librerie di strumenti di Plak", "",
-         "Suoni liberi, usabili nella musica anche commerciale. Alcune licenze chiedono di citare l'autore se si ridistribuiscono i campioni.",
-         "La CC Sampling Plus 1.0 (Sonatina Symphonic Orchestra, G-Town Church) permette la musica, anche venduta, ma non l'uso in pubblicità.", "",
-         "| Libreria | Licenza | Autori | Fonte | sha256 |", "| --- | --- | --- | --- | --- |"]
+    r = [say("# Plak instrument libraries", "# Librerie di strumenti di Plak"), "",
+         say("Free sounds, usable in music, commercial music too. Some licenses ask you to credit the author if you redistribute the samples.",
+             "Suoni liberi, usabili nella musica anche commerciale. Alcune licenze chiedono di citare l'autore se si ridistribuiscono i campioni."),
+         say("CC Sampling Plus 1.0 (Sonatina Symphonic Orchestra, G-Town Church) allows music, sold music too, but not use in advertising.",
+             "La CC Sampling Plus 1.0 (Sonatina Symphonic Orchestra, G-Town Church) permette la musica, anche venduta, ma non l'uso in pubblicità."), "",
+         say("| Library | License | Authors | Source | sha256 |", "| Libreria | Licenza | Autori | Fonte | sha256 |"), "| --- | --- | --- | --- | --- |"]
     for f in fonti:
         dove = f["url"].removesuffix(".git") + (f"/tree/{f['commit']}" if f["tipo"] == "git" else "")
         r.append(f"| {f['nome']} | {f['licenza']} | {f['credito']} | {dove} | `{f['sha256'][:16]}…` |")
-    r += ["", "Sintetizzatori, batterie elettroniche (808, 909, lo-fi, trap, house) e modelli a corda pizzicata: scritti per Plak.",
-          "I campioni sono stati tagliati, portati a 16 bit, intonati ad A440 e normalizzati; i set d'organo CC BY-SA mantengono la stessa licenza anche in questa forma.", ""]
+    r += ["", say("Synths, electronic drum kits (808, 909, lo-fi, trap, house) and plucked string models: written for Plak.",
+                  "Sintetizzatori, batterie elettroniche (808, 909, lo-fi, trap, house) e modelli a corda pizzicata: scritti per Plak."),
+          say("The samples were trimmed, converted to 16 bit, tuned to A440 and normalized; the CC BY-SA organ sets keep the same license in this form too.",
+              "I campioni sono stati tagliati, portati a 16 bit, intonati ad A440 e normalizzati; i set d'organo CC BY-SA mantengono la stessa licenza anche in questa forma."), ""]
     (instruments_dir() / "LICENZE.md").write_text("\n".join(r))
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=say("""Installs Plak's instrument libraries; running it again is safe.
+
+  cd server && uv run python ../scripts/install-instruments.py            everything
+  … --solo salamander,sso     only some sources        … --passo scarica|costruisci|tara|licenze|pulisci   one step
+  … --blocca                  rewrites the sha256 values in the sources file (after checking by hand)
+
+The archives are untrusted data: they are read, nothing inside them is run.
+""", __doc__.replace("{", "{{").replace("}", "}}")), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--solo", default="")
     ap.add_argument("--passo", choices=["scarica", "costruisci", "tara", "licenze", "pulisci"])
     ap.add_argument("--blocca", action="store_true")
-    ap.add_argument("--tieni", action="store_true", help="non cancella gli archivi scaricati alla fine")
+    ap.add_argument("--tieni", action="store_true", help=say("keep the downloaded archives at the end", "non cancella gli archivi scaricati alla fine"))
     a = ap.parse_args()
     tutte = json.loads(FONTI.read_text())
     scelte = [f for f in tutte if not a.solo or f["id"] in a.solo.split(",")]

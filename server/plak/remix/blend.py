@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from plak.attrezzi.banco import innesta
+from plak.core import lang
 from plak.core.errors import PlakError
 from plak.core.models import SAMPLE_RATE, Project, Track, new_id
 
@@ -32,7 +33,7 @@ def group(p: Project, ref: str) -> list[Track]:
     from plak.mcp import tracks
     from plak.mcp.timeline import fold
 
-    name = fold(ref.strip().removeprefix("base di ").removeprefix("base ").strip("«»\" "))
+    name = fold(ref.strip().removeprefix("base di ").removeprefix("base ").removeprefix("backing of ").removeprefix("backing ").strip("«»“”\" "))  # it
     own = [n for n in songs(p) if fold(n) == name] or [n for n in songs(p) if name and (name in fold(n) or fold(n) in name)]
     on = {t.id for t in audible(p)}
     if own and fold(own[0]) != name and any(fold(t.name) == name for t in p.tracks):
@@ -44,11 +45,12 @@ def group(p: Project, ref: str) -> list[Track]:
         try:
             ids = [tracks.find(data, r.strip())["id"] for r in ref.split(",") if r.strip()]
         except Exception as exc:
-            raise BlendError(f"Non c'è una base «{ref[:60]}». Brani in questo remix: {', '.join(songs(p))}" if songs(p) else str(exc)) from None
+            raise BlendError(lang.t("There is no backing called “{name}”. Songs in this remix: {songs}", name=ref[:60], songs=", ".join(songs(p))) if songs(p) else str(exc)) from None
         found = [t for t in p.tracks if t.id in ids]
     found = [t for t in found if t.id in on and t.role != "vocals"]
     if not found:
-        raise BlendError(f"«{ref[:60]}» non ha una base che si sente. " + (f"Brani in questo remix: {', '.join(songs(p))}" if songs(p) else "Indica le tracce per nome, separate da virgole"))
+        raise BlendError(lang.t("“{name}” has no backing you can hear. Songs in this remix: {songs}", name=ref[:60], songs=", ".join(songs(p))) if songs(p) else
+                         lang.t("“{name}” has no backing you can hear. Name the tracks, separated by commas", name=ref[:60]))
     return found
 
 
@@ -98,12 +100,16 @@ def cover(p: Project, tracks: list[Track], lo: float, hi: float, entering: bool,
 def reach(p: Project, a: list[Track], b: list[Track], start: float, full: float, back: float | None, end: float | None, length: Callable[[str], float]) -> tuple[Project, list[dict[str, Any]], list[str]]:
     """Le due basi arrivano dove serve alla dissolvenza: B da `start`, A fino a `full`, e al ritorno il contrario."""
     ops, notes = [], []
-    spans = [(b, start, full, True, "entra"), (a, start, full, False, "esce")] + ([(a, back, end, True, "torna"), (b, back, end, False, "se ne va")] if back is not None and end is not None else [])
-    for tracks, lo, hi, entering, what in spans:
+    spans = [(b, start, full, True, lang.mark("the incoming backing was cut in that stretch: extended with its recording")),
+             (a, start, full, False, lang.mark("the outgoing backing was cut in that stretch: extended with its recording"))]
+    if back is not None and end is not None:
+        spans += [(a, back, end, True, lang.mark("the returning backing was cut in that stretch: extended with its recording")),
+                  (b, back, end, False, lang.mark("the leaving backing was cut in that stretch: extended with its recording"))]
+    for tracks, lo, hi, entering, note in spans:
         p, more = cover(p, tracks, lo, hi, entering, length)
         ops += more
         if more:
-            notes.append(f"la base che {what} in quel tratto era tagliata: allungata con la sua registrazione")
+            notes.append(lang.t(note))
     return p, ops, notes
 
 
@@ -166,19 +172,21 @@ def plan(p: Project, a: list[Track], b: list[Track], start: float, full: float, 
     beat, notes = 60 / p.bpm, []
     bar = beat * p.time_signature[0]
     if not 0 <= start < full <= p.duration + 0.05:
-        raise BlendError("La dissolvenza deve finire dopo l'inizio, dentro al brano")
+        raise BlendError(lang.t("The crossfade has to end after it starts, inside the song"))
     if (back is None) != (end is None) or (back is not None and not full <= back < end <= p.duration + 0.05):
-        raise BlendError("Per tornare indietro servono tutti e due i punti, dopo che la seconda base è piena: dove comincia il ritorno e dove finisce")
+        raise BlendError(lang.t("Going back needs both points, after the second backing is full: where the return starts and where it ends"))
     if common := {t.id for t in a} & {t.id for t in b}:
-        raise BlendError(f"«{next(t.name for t in a if t.id in common)}» è in tutte e due le basi")
+        raise BlendError(lang.t("“{name}” is in both backings", name=next(t.name for t in a if t.id in common)))
     last = end if end is not None else full
     where = {"a": runs(a, bar), "b": runs(b, bar)}
     for side, who, lo, hi in (("a", a, start, full), ("b", b, start, last)):
         inside = sum(max(0.0, min(y, hi) - max(x, lo)) for x, y in where[side])
         if inside < 0.5 * (hi - lo):
             spans = ", ".join(f"{x:.1f}-{y:.1f} s" for x, y in where[side][:8])
-            raise BlendError(f"{'La base che esce' if side == 'a' else 'La base che entra'} ({', '.join(t.name for t in who[:4])}) in quel tratto non ha audio, o quasi: suona a {spans}. "
-                             "Prima vanno messe lì le sue clip (`edit_clips` duplica o sposta, o `run_code`)")
+            said = {"tracks": ", ".join(t.name for t in who[:4]), "spans": spans}
+            raise BlendError(lang.t("The outgoing backing ({tracks}) has little or no audio in that stretch: it plays at {spans}. Put its clips there first (`edit_clips` duplicates or moves, or `run_code`)", **said)
+                             if side == "a" else
+                             lang.t("The incoming backing ({tracks}) has little or no audio in that stretch: it plays at {spans}. Put its clips there first (`edit_clips` duplicates or moves, or `run_code`)", **said))
 
     def around(side: str, t: float) -> tuple[float, float]:
         return next(((x, y) for x, y in where[side] if x - bar <= t <= y + bar), (t, t))
@@ -187,11 +195,11 @@ def plan(p: Project, a: list[Track], b: list[Track], start: float, full: float, 
     b_from = min(around("b", start)[0], start)
     b_to = max(around("b", last)[1], last) if back is not None else full
     if keep_b is None and start - b_from > 2 * bar:
-        notes.append(f"la base che entra suonava già da {b_from:.1f} s: ora tace fino a {start:.1f} s")
+        notes.append(lang.t("the incoming backing was already playing from {since} s: now it is silent until {start} s", since=f"{b_from:.1f}", start=f"{start:.1f}"))
     marks = [(start, full, 1)] + ([(back, end, -1)] if back is not None else [])
     ease = (lambda x: x * x * (3 - 2 * x)) if curve == "dolce" else (lambda x: x)
     if together > 0.8 * min(y - x for x, y, _ in marks):
-        raise BlendError(f"Per sentirle insieme {together:.0f} s il tratto fra l'inizio e il pieno deve durare almeno {together / 0.8:.0f} s: allargalo")
+        raise BlendError(lang.t("To hear them together for {seconds} s, the stretch from start to full has to last at least {least} s: widen it", seconds=f"{together:.0f}", least=f"{together / 0.8:.0f}"))
 
     def shape(x: np.ndarray, length: float) -> np.ndarray:
         """Da 0 a 1, con una sosta a metà strada lunga `together`."""
@@ -244,9 +252,10 @@ def plan(p: Project, a: list[Track], b: list[Track], start: float, full: float, 
                 had = [{"time": q.time, "value": q.value} for q in t.automation.get(f"{key}.freq", [])]
                 ops.append({"op": "automation.set", "trackId": t.id, "param": f"{key}.freq", "points": innesta(had, [{"time": float(s), "value": float(v)} for s, v in zip(at, opened)], OPEN)})
     if redone:
-        notes.append("lì c'era già una dissolvenza: questa la sostituisce")
+        notes.append(lang.t("there was already a crossfade there: this one replaces it"))
     if basses:
-        notes.append("i bassi si scambiano a " + " e a ".join(f"{s:.2f} s" for s in points))
+        notes.append(lang.t("the basses swap at {first} s", first=f"{points[0]:.2f}") if len(points) == 1 else
+                     lang.t("the basses swap at {first} s and at {second} s", first=f"{points[0]:.2f}", second=f"{points[1]:.2f}"))
     return ops, notes
 
 

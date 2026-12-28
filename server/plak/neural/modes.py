@@ -12,6 +12,8 @@ from typing import Any
 
 import numpy as np
 
+from plak.core.lang import t
+
 from . import align
 
 RATE = 48_000
@@ -20,12 +22,12 @@ MODES = ("text", "similar", "layer", "repaint", "extend", "restyle")
 
 # Parole che dicono quale strumento si vuole. Vince quella che compare prima nella richiesta.
 FAMILIES = {
-    "drums": r"drums?|drum ?kit|percussions?|beats?|breakbeat|kick|snare|hi-?hats?|congas?|bongos?|shakers?|tambourine|batteria|percussioni",
-    "bass": r"bass(?:line)?|sub-?bass|808|basso",
-    "vocals": r"vocals?|voices?|singers?|singing|choirs?|choral|humming|voce|voci|coro",
+    "drums": r"drums?|drum ?kit|percussions?|beats?|breakbeat|kick|snare|hi-?hats?|congas?|bongos?|shakers?|tambourine|batteria|percussioni",  # it
+    "bass": r"bass(?:line)?|sub-?bass|808|basso",  # it
+    "vocals": r"vocals?|voices?|singers?|singing|choirs?|choral|humming|voce|voci|coro",  # it
     "melodic": r"pipe organ|organ|piano|rhodes|keys|keyboard|guitars?|strings?|violins?|viola|cello|sax(?:ophone)?|trumpets?|trombone|brass|horns?"
                r"|flutes?|clarinet|oboe|woodwinds?|synth(?:esizer)?|pads?|arp(?:eggio)?|lead|harp|bells?|marimba|vibraphone|accordion"
-               r"|bass (?:clarinet|flute)|organo|pianoforte|chitarra|archi|violino|violoncello|tromba|flauto|tastiere",
+               r"|bass (?:clarinet|flute)|organo|pianoforte|chitarra|archi|violino|violoncello|tromba|flauto|tastiere",  # it
 }
 STEMS = {"drums": ("drums",), "bass": ("bass",), "vocals": ("vocals",), "melodic": ("other", "piano", "guitar")}
 ROLE_FAMILY = {
@@ -113,7 +115,7 @@ def surround(render: Render, start: float, end: float, limit: float, bar: float)
     """
     core = render(start, end)
     if db(core) < -60:
-        raise ModeError("In questo tratto non si sente niente: serve un punto in cui le tracce scelte suonano")
+        raise ModeError(t("Nothing can be heard in this stretch: choose a point where the selected tracks play"))
     before, after = min(bar, end - start), min(2 * bar, end - start)
     n0, n1 = round(before * RATE), round(after * RATE)
     left = render(start - before, start)[-n0:] if start - before >= 0 else None
@@ -195,7 +197,7 @@ def plan_layer(prompt: str, render: Render, limit: float, grid: Grid, start: flo
 def plan_repaint(prompt: str, render: Render, limit: float, start: float, end: float, strength: float) -> Plan:
     begin, stop = max(0.0, start - 12), min(limit, end + 12)
     if stop - begin < end - start + 1:
-        raise ModeError("Per rifare un tratto serve musica prima o dopo: per rifare tutto si usa «similar»")
+        raise ModeError(t("Redoing a stretch needs music before or after it: to redo everything use “similar”"))
     source = render(begin, stop)
     known = [(a, b) for a, b in ((begin, start - 0.5), (end + 0.5, stop)) if b - a > 1]
     run = {"task": "repaint", "caption": prompt, "source": source, "start": start - begin, "end": end - begin,
@@ -206,10 +208,10 @@ def plan_repaint(prompt: str, render: Render, limit: float, start: float, end: f
 def plan_extend(prompt: str, render: Render, grid: Grid, start: float, duration: float) -> Plan:
     before = min(start, 24.0)
     if before < 2:
-        raise ModeError("Per continuare un brano servono almeno 2 secondi di musica prima del punto scelto")
+        raise ModeError(t("Extending a song needs at least 2 seconds of music before the chosen point"))
     source = render(start - before, start)[: round(before * RATE)]
     if db(source[-4 * RATE:]) < -60:
-        raise ModeError("Prima di questo punto non si sente niente: non c'è nulla da continuare")
+        raise ModeError(t("Nothing can be heard before this point: there is nothing to continue"))
     # Il modello chiude il brano dove finisce il tempo: si genera un margine e si taglia prima del finale.
     tail = duration + max(8.0, 2 * grid.bar)
     padded = np.concatenate([source, np.zeros((round(tail * RATE), 2), np.float32)])
@@ -223,7 +225,7 @@ def plan_extend(prompt: str, render: Render, grid: Grid, start: float, duration:
 def finish(audio: np.ndarray, plan: Plan, grid: Grid, progress, cancelled) -> tuple[np.ndarray, dict[str, Any]]:
     """Il tratto [start - margin, end + margin] pronto per una traccia, e cosa si è corretto."""
     if not np.isfinite(audio).all() or db(audio) < -50:
-        raise ModeError("Il modello ha restituito silenzio: conviene cambiare descrizione o seme")
+        raise ModeError(t("The model returned silence: try another description or seed"))
     if plan.source is None:
         begins = align.first_beat(audio, grid.bpm)
         audio, info = align.conform(audio[round(begins * RATE):], grid.bpm)
@@ -245,7 +247,7 @@ def finish(audio: np.ndarray, plan: Plan, grid: Grid, progress, cancelled) -> tu
         audio, share = isolate(audio, plan.keep, progress, cancelled)
         info["share"] = round(float(share), 1)
         if share < -22:
-            raise ModeError("Lo strumento richiesto non è emerso: conviene nominarlo per primo nella descrizione o cambiare seme")
+            raise ModeError(t("The requested instrument did not come through: name it first in the description or change the seed"))
     piece = np.zeros((count, 2), np.float32)  # quello che manca ai bordi è silenzio
     part = audio[max(0, first): first + count]
     piece[max(0, -first): max(0, -first) + len(part)] = part

@@ -3,6 +3,7 @@
  * successo mentre si era altrove, e finché non si torna lo dicono anche titolo, icona della scheda e una notifica.
  */
 import { create } from "zustand";
+import { language, t } from "../i18n.ts";
 import { api } from "./api.ts";
 import { get, remember } from "./store.ts";
 
@@ -51,7 +52,7 @@ export const refocused = (): boolean => left;
 export const ours = (f: Finish, projectId: string | null | undefined, room: string | null): boolean => f.projectId === projectId || (!!f.room && f.room === room);
 export async function finished(f: Omit<Finish, "name">): Promise<void> {
   const id = f.projectId, { fresh, away } = now(), here = get().projectId, front = inFront();
-  const mine: Finish = { ...f, name: tidy(named(id) ?? ""), text: f.ok ? gist(f.text) : clip(tidy(f.text).replace(/^Claude si è fermato (?=per )/, "")) };
+  const mine: Finish = { ...f, name: tidy(named(id) ?? ""), text: f.ok ? gist(f.text) : clip(tidy(f.text).replace(/^(?:Claude si è fermato (?=per )|Claude stopped (?=with ))/, "")) }; // it
   // Una risposta finita altrove non toglie il segno da quella che si ha davanti.
   if (!(fresh && ours(fresh, here, get().room) && !ours(mine, here, get().room) && (front || away))) put({ fresh: mine });
   if (front) return tell({ kind: "watched", id });
@@ -99,7 +100,7 @@ function notify(f: Finish): void {
   const show = () => {
     try {
       // Senza suono: si sta ascoltando musica.
-      const n = new Notification(f.name || "Plak", { body: f.ok ? f.text || "Claude ha finito" : `Si è fermato · ${f.text}`, tag: `plak.${f.projectId}`, requireInteraction: true, silent: true });
+      const n = new Notification(f.name || "Plak", { body: f.ok ? f.text || t("Claude is done") : t("Stopped · {text}", { text: f.text }), tag: `plak.${f.projectId}`, requireInteraction: true, silent: true });
       notes.set(f.projectId, n);
       n.onclick = () => { window.focus(); location.hash = `#/p/${f.projectId}`; returned(); tell({ kind: "back" }); };
     } catch { /* certi telefoni le vogliono solo da un service worker */ }
@@ -121,7 +122,7 @@ export function gist(markdown: string): string {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__)(?=\S)(.*?\S)\1/g, "$2").replace(/(?<![\p{L}\p{N}*])([*_])(?=\S)([^*_\n]*?\S)\1(?![\p{L}\p{N}*])/gu, "$2").replace(/`+([^`]+)`+/g, "$1")
     // Un rigo che finisce senza punto è comunque una frase a sé.
     .replace(/([^.!?:;,…])\n/g, "$1.\n"));
-  const parts = "Segmenter" in Intl ? [...new Intl.Segmenter("it", { granularity: "sentence" }).segment(text)].map((x) => x.segment.trim()) : text.split(/(?<=[.!?…])\s+/);
+  const parts = "Segmenter" in Intl ? [...new Intl.Segmenter(language, { granularity: "sentence" }).segment(text)].map((x) => x.segment.trim()) : text.split(/(?<=[.!?…])\s+/);
   const first = parts[0] ?? "";
   return clip(first.length < 16 && parts[1] ? `${first} ${parts[1]}` : first);
 }

@@ -39,13 +39,15 @@ def test_forma(nome):
     modulo = carica(nome)
     riga = modulo.__doc__.strip().splitlines()[0]
     assert 10 < len(riga) <= 90, riga
-    for chiave, voce in modulo.PARAMETRI.items():
+    for chiave, voce in modulo.PARAMETERS.items():
         assert chiave.isidentifier() and isinstance(voce, tuple) and len(voce) == 2, chiave
         assert isinstance(voce[0], (str, int, float, bool)) and isinstance(voce[1], str) and voce[1], chiave
-    assert list(inspect.signature(modulo.esegui).parameters) == ["o", *modulo.PARAMETRI]
+    assert list(inspect.signature(modulo.run).parameters) == ["o", *modulo.PARAMETERS]
+    assert set(getattr(modulo, "ALIASES", {}).values()) <= set(modulo.PARAMETERS)      # i nomi di prima portano a uno che c'è
     testo = (SERIE / f"{nome}.py").read_text()
     importati = {r.split()[1].split(".")[0] for r in testo.splitlines() if r.startswith(("import ", "from "))}
-    assert importati <= {"numpy", "scipy", "difflib", "math", "re", "unicodedata"}, importati
+    assert importati <= {"numpy", "scipy", "difflib", "math", "re", "unicodedata", "plak"}, importati
+    assert [r for r in testo.splitlines() if r.startswith("from plak")] in ([], ["from plak.core import lang"])   # nel recinto c'è solo quello
 
 
 @pytest.mark.parametrize("nome", NOMI)
@@ -66,15 +68,15 @@ def test_brano_finto(nome, banco):
         try:
             testo = recinto.esegui(codice, "esegui", _valori(modulo, banco), Ospite(banco.store, pid))["testo"]
         except recinto.AttrezzoError as e:
-            assert "ValueError" in str(e) or "Nessuna traccia" in str(e), f"{e} {e.detail}"
+            assert "ValueError" in str(e) or "No track" in str(e), f"{e} {e.detail}"
         else:
             assert 10 < len(testo) < 2500, testo
 
 
 def _valori(modulo, banco):
     """I valori iniziali; dove un attrezzo vuole per forza un punto o un testo, uno plausibile."""
-    valori = {k: v for k, (v, _) in modulo.PARAMETRI.items()}
-    for chiave, finto in (("punto", "battuta 3"), ("durata", "10"), ("altro", "Prova")):
+    valori = {k: v for k, (v, _) in modulo.PARAMETERS.items()}
+    for chiave, finto in (("at", "bar 3"), ("duration", "10"), ("other", "Prova")):
         if valori.get(chiave) == "":
             valori[chiave] = finto
     return valori
@@ -83,7 +85,7 @@ def _valori(modulo, banco):
 def _spiega(modulo, banco):
     """Con ciò che c'è deve rispondere, o dire a parole cosa fare: mai rompersi."""
     try:
-        testo = modulo.esegui(banco, **_valori(modulo, banco))
+        testo = modulo.run(banco, **_valori(modulo, banco))
     except Exception as e:
         assert type(e).__name__ in ("ValueError", "ToolError", "PlakError") and len(str(e)) > 15, repr(e)
     else:
@@ -107,15 +109,15 @@ def test_parole_note(banco):
     with finto.progetto(banco.store) as pid:
         b = Banco(Ospite(banco.store, pid), pid)
         voce = b.traccia("voce")["id"]
-        testo = carica("word_echo").esegui(b, "battuta 3", "", "1/4", 3, 0.6, "voce")
-        assert "«fermo»" in testo and "ripetizioni ogni 0.50" in testo, testo
-        testo = carica("isolate_phrase").esegui(b, "adesso sale il coro", "", "", "voce", True)
-        assert "«adesso sale il coro»" in testo, testo
+        testo = carica("word_echo").run(b, "bar 3", "", "1/4", 3, 0.6, "voce")
+        assert "“fermo”" in testo and "repeats every 0.50" in testo, testo
+        testo = carica("isolate_phrase").run(b, "adesso sale il coro", "", "", "voce", True)
+        assert "“adesso sale il coro”" in testo, testo
         nuova = next(t for t in b.tracce() if t["name"].startswith("Frase"))
         inizio, lunga = nuova["clips"][0]["start"], nuova["clips"][0]["duration"]
         assert abs(inizio - 8.0) < 0.15 and abs(lunga - 2.95) < 0.3, (inizio, lunga)
         assert np.abs(b.audio(voce, 8.2, 10.6)).max() < 1e-3 and np.abs(b.audio(nuova["id"], 8.1, 10.6)).max() > 0.1
-        assert "a metà di" in carica("find_cut_points").esegui(b, "battuta 3", 5) or "voce" in carica("find_cut_points").esegui(b, "", 5)
+        assert "in the middle of" in carica("find_cut_points").run(b, "bar 3", 5) or "voice" in carica("find_cut_points").run(b, "", 5)
 
 
 def test_tracce_a_note(banco):
@@ -128,11 +130,11 @@ def test_tracce_a_note(banco):
     with finto.progetto(banco.store) as pid:
         banco.store.renderer.wait(pid, 30)
         b = Banco(Ospite(banco.store, pid), pid)
-        assert "Tastiera" in carica("stutter_repeat").esegui(b, "battuta 5", "1/8", 4, "tutte")
+        assert "Tastiera" in carica("stutter_repeat").run(b, "bar 5", "1/8", 4, "all")
         tastiera = b.traccia("Tastiera")
         assert min(q["value"] for q in tastiera["automation"]["gainDb"]) <= -99
         assert any(t["name"] == "Stutter" and abs(t["clips"][0]["start"] - 7.0) < 0.01 for t in b.tracce())
-        testo = carica("fit_duration").esegui(b, "12", False)
+        testo = carica("fit_duration").run(b, "12", False)
         assert abs(b.progetto["duration"] - 12) < 0.1, (testo, b.progetto["duration"])
         attacchi = [c["start"] + n["start"] for c in b.traccia("Tastiera")["clips"] for n in c["notes"]]
         assert len(attacchi) == 18 and {round(s / 2) for s in attacchi} == set(range(6)), attacchi    # un accordo a battuta

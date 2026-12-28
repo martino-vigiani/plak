@@ -50,7 +50,7 @@ def battiti(taus, prima, ultima, beat_src, beat_val, bar_src, bar_val, metro_tr,
 
 
 class _Regole(C.Structure):
-    _fields_ = [(n, C.c_size_t) for n in ("candidati", "accordi", "durate", "toniche", "massimi")] + [(n, C.c_double) for n in ("cambio", "cambio_basso", "max_beat", "lungo")]
+    _fields_ = [(n, C.c_size_t) for n in ("candidati", "accordi", "durate", "toniche", "massimi")] + [(n, C.c_double) for n in ("cambio", "cambio_basso", "max_beat", "lungo")]  # it
 
 
 def accordi(cp, bp, spc, g_acc, g_resta, u, pos_c, pos_b, dur_c, dur_b, soglie, trans, tonica, estraneo, abito, massimi: int, cambio: float,

@@ -1,7 +1,7 @@
 [project]
 name = "plak"
 version = "0.1.0"
-description = "Studio musicale locale: separa, modifica e crea musica insieme a Claude"
+description = "Local music studio: separate, edit and create music together with Claude"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.168.5",

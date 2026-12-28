@@ -4,34 +4,36 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from plak.core import lang
+
 from .servizio import Contesto, Fermato, servi
 
 # (frammento del messaggio di yt-dlp, testo per l'utente). Vince il primo che compare.
 _ERRORI = (
-    ("private video", "Il video è privato: serve un video pubblico."),
-    ("members-only", "Il video è riservato agli abbonati del canale."),
-    ("join this channel", "Il video è riservato agli abbonati del canale."),
-    ("confirm your age", "Il video ha un limite di età e non si può scaricare senza accesso."),
-    ("not a bot", "YouTube chiede una verifica a questa connessione. Riprovare tra qualche minuto."),
-    ("in your country", "Il video non è disponibile in questo Paese."),
-    ("geo restrict", "Il video non è disponibile in questo Paese."),
-    ("copyright", "Il video è stato rimosso per diritti d'autore."),
-    ("drm", "Il contenuto è protetto (DRM) e non si può scaricare."),
-    ("premieres in", "Il video non è ancora uscito."),
-    ("live event will begin", "La diretta non è ancora cominciata."),
-    ("unavailable", "Il video non esiste più o non è disponibile."),
-    ("has been removed", "Il video è stato rimosso."),
-    ("incomplete youtube id", "Il link è incompleto: copiarlo di nuovo."),
-    ("unsupported url", "In questa pagina non c'è un video che si possa importare."),
-    ("not a valid url", "Il link non è valido."),
-    ("no video formats", "In questa pagina non c'è audio da scaricare."),
-    ("requested format is not available", "In questo video non c'è audio da scaricare."),
-    ("resolve", "Internet non risponde: controllare la connessione."),
-    ("timed out", "Internet non risponde: controllare la connessione."),
-    ("connection", "Internet non risponde: controllare la connessione."),
-    ("http error 404", "La pagina del link non esiste."),
-    ("http error 429", "Troppe richieste in poco tempo. Riprovare tra qualche minuto."),
-    ("http error 403", "Il sito ha rifiutato lo scaricamento. Riprovare; se continua, aggiornare yt-dlp."),
+    ("private video", lang.mark("The video is private: a public video is needed.")),
+    ("members-only", lang.mark("The video is only for members of the channel.")),
+    ("join this channel", lang.mark("The video is only for members of the channel.")),
+    ("confirm your age", lang.mark("The video is age restricted and cannot be downloaded without signing in.")),
+    ("not a bot", lang.mark("YouTube is asking this connection to verify itself. Try again in a few minutes.")),
+    ("in your country", lang.mark("The video is not available in this country.")),
+    ("geo restrict", lang.mark("The video is not available in this country.")),
+    ("copyright", lang.mark("The video was removed for copyright reasons.")),
+    ("drm", lang.mark("The content is protected (DRM) and cannot be downloaded.")),
+    ("premieres in", lang.mark("The video is not out yet.")),
+    ("live event will begin", lang.mark("The live stream has not started yet.")),
+    ("unavailable", lang.mark("The video no longer exists or is not available.")),
+    ("has been removed", lang.mark("The video has been removed.")),
+    ("incomplete youtube id", lang.mark("The link is incomplete: copy it again.")),
+    ("unsupported url", lang.mark("There is no video to import on this page.")),
+    ("not a valid url", lang.mark("The link is not valid.")),
+    ("no video formats", lang.mark("There is no audio to download on this page.")),
+    ("requested format is not available", lang.mark("There is no audio to download in this video.")),
+    ("resolve", lang.mark("The internet is not responding: check the connection.")),
+    ("timed out", lang.mark("The internet is not responding: check the connection.")),
+    ("connection", lang.mark("The internet is not responding: check the connection.")),
+    ("http error 404", lang.mark("The page at this link does not exist.")),
+    ("http error 429", lang.mark("Too many requests in a short time. Try again in a few minutes.")),
+    ("http error 403", lang.mark("The site refused the download. Try again; if it keeps happening, update yt-dlp.")),
 )
 
 
@@ -39,9 +41,9 @@ def spiega(messaggio: str) -> str:
     basso = messaggio.lower()
     for pezzo, testo in _ERRORI:
         if pezzo in basso:
-            return testo
+            return lang.t(testo)
     pulito = re.sub(r"\x1b\[[0-9;]*m|^ERROR:\s*(\[[^\]]+\]\s*([\w-]{6,}:\s*)?)?", "", messaggio).split("; please report")[0].strip()
-    return f"Lo scaricamento non è riuscito: {pulito[:160]}"
+    return lang.t("The download failed: {error}", error=pulito[:160])
 
 
 class _Zitto:
@@ -61,7 +63,7 @@ def scarica(ctx: Contesto, url: str, cartella: str, deno: str, ffmpeg: str, dura
     import yt_dlp
     from yt_dlp.utils import DownloadCancelled, DownloadError, UnsupportedError
 
-    ctx.avanza(0.0, "Ricerca del brano")
+    ctx.avanza(0.0, lang.t("Finding the song"))
 
     def segui(d: dict) -> None:
         if ctx.stop.is_set():
@@ -69,7 +71,7 @@ def scarica(ctx: Contesto, url: str, cartella: str, deno: str, ffmpeg: str, dura
         if d["status"] == "downloading":
             totale = d.get("total_bytes") or d.get("total_bytes_estimate")
             if totale:
-                ctx.avanza(0.05 + 0.95 * min(1.0, d["downloaded_bytes"] / totale), "Download dell'audio")
+                ctx.avanza(0.05 + 0.95 * min(1.0, d["downloaded_bytes"] / totale), lang.t("Downloading the audio"))
 
     opzioni = {
         "format": "bestaudio/best", "outtmpl": {"default": "originale.%(ext)s"}, "paths": {"home": cartella},
@@ -86,13 +88,13 @@ def scarica(ctx: Contesto, url: str, cartella: str, deno: str, ffmpeg: str, dura
             if info.get("_type") in ("playlist", "multi_video"):
                 voci = list(info.get("entries") or [])
                 if len(voci) != 1:
-                    return {"problema": "Il link porta a una raccolta di brani: aprire quello che serve e incollare il suo link."}
+                    return {"problema": lang.t("The link goes to a collection of songs: open the one you need and paste its link.")}
                 info = ydl.extract_info(voci[0]["url"], download=False) if voci[0].get("_type") in ("url", "url_transparent") else voci[0]
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
-                return {"problema": "È una diretta: si può importare solo quando è finita."}
+                return {"problema": lang.t("It is a live stream: it can only be imported once it is over.")}
             if (info.get("duration") or 0) > durata_massima:
-                return {"problema": f"Il brano dura {info['duration'] / 60:.0f} minuti: il massimo è {durata_massima // 60}."}
-            ctx.avanza(0.05, "Download dell'audio")
+                return {"problema": lang.t("The song is {minutes} minutes long: the maximum is {max}.", minutes=f"{info['duration'] / 60:.0f}", max=durata_massima // 60)}
+            ctx.avanza(0.05, lang.t("Downloading the audio"))
             info = ydl.process_ie_result(info, download=True)
             percorso = info["requested_downloads"][0]["filepath"]
     except DownloadCancelled:
@@ -102,7 +104,7 @@ def scarica(ctx: Contesto, url: str, cartella: str, deno: str, ffmpeg: str, dura
         return {"problema": spiega(str(e))}
     return {
         "path": str(Path(percorso)), "url": info.get("webpage_url") or url,
-        "title": (info.get("track") or info.get("title") or "Senza titolo").strip(), "artist": _artista(info),
+        "title": (info.get("track") or info.get("title") or lang.t("Untitled")).strip(), "artist": _artista(info),
         "duration": info.get("duration"), "thumbnail": info.get("thumbnail"),
         "format": f"{info.get('acodec')} {info.get('asr')} Hz {round(info.get('abr') or 0)} kbps",
     }

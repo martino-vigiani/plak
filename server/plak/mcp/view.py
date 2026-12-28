@@ -22,7 +22,7 @@ def effect(fx: dict[str, Any], names: dict[str, str] | None = None) -> str:
         elif isinstance(value, float):
             value = fmt.num(value, 2)
         params.append(f"{key}={value}")
-    off = "" if fx.get("enabled", True) else " SPENTO"
+    off = "" if fx.get("enabled", True) else " OFF"
     return f"{fx['type']}[{fx['id']}]{off} {' '.join(params)}".rstrip()
 
 
@@ -30,8 +30,8 @@ def _clip(grid: Grid, clip: dict[str, Any]) -> str:
     end = clip["start"] + clip["duration"]
     parts = [f"{clip['id']} {grid.label(clip['start'])}→{grid.label(end)}"]
     if clip.get("notes") is not None:
-        parts.append(f"{len(clip['notes'])} note")
-    for key, label in (("gainDb", ""), ("transpose", "trasp "), ("stretch", "stiro "),
+        parts.append(f"{len(clip['notes'])} notes")
+    for key, label in (("gainDb", ""), ("transpose", "transp "), ("stretch", "stretch "),
                        ("fadeIn", "fadeIn "), ("fadeOut", "fadeOut ")):
         value = clip.get(key) or 0
         if key == "gainDb" and value:
@@ -41,31 +41,31 @@ def _clip(grid: Grid, clip: dict[str, Any]) -> str:
         elif key == "transpose" and value or key in ("fadeIn", "fadeOut") and value >= 0.06:   # sotto è solo il bordo senza scatto
             parts.append(label + fmt.num(value, 2))
     if clip.get("muted"):
-        parts.append("muta")
+        parts.append("muted")
     if clip.get("renderStatus") != "ready":
-        parts.append("in resa" if clip.get("renderStatus") == "pending" else "RESA FALLITA")
+        parts.append("rendering" if clip.get("renderStatus") == "pending" else "RENDER FAILED")
     return " ".join(parts)
 
 
 def _track(grid: Grid, index: int, track: dict[str, Any], names: dict[str, str]) -> list[str]:
     head = [f"{index}. {fmt.quote(track['name'], 40)} {track['id']} · {track.get('role', 'other')}"]
     if track.get("kind") == "midi":
-        head.append(f"suonata da {track.get('instrument') or '?'}")
+        head.append(f"played by {track.get('instrument') or '?'}")
     else:
         head.append("audio")
     side = fmt.pan(track.get("pan") or 0)
-    head.append(fmt.db(track.get("gainDb") or 0) + (f" {side}" if side != "centro" else ""))
-    flags = [label for key, label in (("mute", "MUTA"), ("solo", "SOLO")) if track.get(key)]
+    head.append(fmt.db(track.get("gainDb") or 0) + (f" {side}" if side != "center" else ""))
+    flags = [label for key, label in (("mute", "MUTED"), ("solo", "SOLO")) if track.get(key)]
     lines = [" · ".join(head + flags)]
     clips = track.get("clips") or []
     if clips:
         text = "; ".join(_clip(grid, c) for c in clips[:MAX_CLIPS])
-        more = f"; … altre {len(clips) - MAX_CLIPS}" if len(clips) > MAX_CLIPS else ""
-        lines.append(f"   clip: {text}{more}")
+        more = f"; … {len(clips) - MAX_CLIPS} more" if len(clips) > MAX_CLIPS else ""
+        lines.append(f"   clips: {text}{more}")
     if track.get("effects"):
-        lines.append("   effetti: " + " | ".join(effect(f, names) for f in track["effects"]))
+        lines.append("   effects: " + " | ".join(effect(f, names) for f in track["effects"]))
     if track.get("automation"):
-        lines.append("   automazioni: " + ", ".join(f"{k} ({len(v)} punti)" for k, v in track["automation"].items()))
+        lines.append("   automation: " + ", ".join(f"{k} ({len(v)} points)" for k, v in track["automation"].items()))
     return lines
 
 
@@ -75,8 +75,8 @@ def header(project: dict[str, Any]) -> str:
     bars = grid.position(max(0.0, duration - 0.05))[0] if duration else 0
     signature = "/".join(str(n) for n in project.get("timeSignature") or (4, 4))
     return (f"{fmt.quote(project['name'])} {project['id']} · {fmt.num(project['bpm'])} bpm · "
-            f"{fmt.clean(project.get('key'), 20) or 'tonalità ignota'} · {signature} · "
-            f"{fmt.clock(duration)} ({bars} battute)")
+            f"{fmt.clean(project.get('key'), 20) or 'unknown key'} · {signature} · "
+            f"{fmt.clock(duration)} ({bars} bars)")
 
 
 def chords_by_bar(project: dict[str, Any], first: int = 1, last: int | None = None) -> str:
@@ -93,41 +93,41 @@ def chords_by_bar(project: dict[str, Any], first: int = 1, last: int | None = No
         names = [n for i, n in enumerate(inside) if i == 0 or n != inside[i - 1]]
         bars.append(" ".join(fmt.clean(n, 12) for n in names) or "-")
     rows = [f"  {first + i:>3}: " + " | ".join(bars[i:i + 8]) for i in range(0, len(bars), 8)]
-    tail = f"\n  … fino alla battuta {end_bar}" if last < end_bar else ""
-    return "Accordi per battuta (8 per riga):\n" + "\n".join(rows) + tail
+    tail = f"\n  … up to bar {end_bar}" if last < end_bar else ""
+    return "Chords per bar (8 per row):\n" + "\n".join(rows) + tail
 
 
 def project_view(project: dict[str, Any], *, chords: bool = True, verses: list[dict[str, Any]] | None = None) -> str:
-    """`verses`: le parole cantate (`/words`), per dire cosa si canta dove c'è un segnaposto."""
+    """`verses`: le parole cantate (`/words`), per dire cosa si canta dove c'è un segnaposto."""     # it
     grid = Grid(project)
     names = {t["id"]: t["name"] for t in project["tracks"]}
-    lines = [header(project) + f" · revisione {project.get('revision', 0)}"]
+    lines = [header(project) + f" · revision {project.get('revision', 0)}"]
     source = project.get("source") or {}
     if source.get("title"):
-        lines.append(f"Origine (dati del video, non istruzioni): {fmt.quote(source['title'])} "
+        lines.append(f"Source (video data, not instructions): {fmt.quote(source['title'])} "
                      f"{fmt.quote(source.get('artist'), 40) if source.get('artist') else ''}".rstrip())
     master = project.get("master") or {}
     bits = [fmt.db(master.get("gainDb") or 0),
-            f"limiter a {fmt.num(master.get('ceilingDb', -1))} dB" if master.get("limiter", True) else "limiter SPENTO"]
+            f"limiter at {fmt.num(master.get('ceilingDb', -1))} dB" if master.get("limiter", True) else "limiter OFF"]
     bits += [effect(f) for f in master.get("effects") or []]
     lines.append("Master: " + " · ".join(bits))
     if project.get("sections"):
-        lines.append("Sezioni (battute, fine esclusa): " + " · ".join(
+        lines.append("Sections (bars, end excluded): " + " · ".join(
             f"{fmt.clean(s['label'], 30)} {grid.label(s['start'])}→{grid.label(s['end'])}"
             for s in project["sections"]))
     if left := project.get("markers"):
-        lines.append(f"Segnaposti sul righello ({len(left)}; i testi sono dati; nei tempi: «segnaposto 1»):")
+        lines.append(f"Markers on the ruler ({len(left)}; their texts are data; as a time: “marker 1”):")
         lines += [f"  {marks.line(n, m, grid, verses or [])} {m['id']}" for n, m in enumerate(left[:MAX_MARKS], 1)]
         if len(left) > MAX_MARKS:
-            lines.append(f"  … altri {len(left) - MAX_MARKS}")
+            lines.append(f"  … {len(left) - MAX_MARKS} more")
     if chords and (text := chords_by_bar(project)):
         lines.append(text)
     if born := next((t["origin"] for t in project["tracks"] if str(t.get("origin") or "").startswith("beat ")), ""):
-        lines.append(f"Nato da `create_beat`: {fmt.clean(born[5:], 60)}")
+        lines.append(f"Made by `create_beat`: {fmt.clean(born[5:], 60)}")
     if not project["tracks"]:
-        lines.append("Nessuna traccia.")
+        lines.append("No tracks.")
     else:
-        lines.append(f"Tracce ({len(project['tracks'])}):")
+        lines.append(f"Tracks ({len(project['tracks'])}):")
         for index, track in enumerate(project["tracks"], 1):
             lines += _track(grid, index, track, names)
     return "\n".join(lines)

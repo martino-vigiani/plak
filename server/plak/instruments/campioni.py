@@ -118,7 +118,7 @@ def leggi(p: Path) -> tuple[np.ndarray, int, dict]:
         if x.shape[1] > 2:
             x = x[:, :2]
     c, q, u = _cicli(meta)
-    return x, sr_, {"cicli": c, "cue": q, "nota": u}
+    return x, sr_, {"cicli": c, "cue": q, "nota": u}  # it
 
 
 # ───── misure ─────
@@ -278,7 +278,7 @@ class Pacco:
         self.f.close()
         os.replace(self.tmp, self.dir / f"{self.nome}.i16")
         t = self.dir / f".{self.nome}.json.tmp"
-        t.write_text(json.dumps({"versione": 1, "campioni": self.campioni, "strumenti": self.strumenti}, separators=(",", ":")))
+        t.write_text(json.dumps({"versione": 1, "campioni": self.campioni, "strumenti": self.strumenti}, separators=(",", ":")))  # it
         os.replace(t, self.dir / f"{self.nome}.json")
         return self.pos * 2
 

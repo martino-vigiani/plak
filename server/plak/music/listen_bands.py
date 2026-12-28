@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.fft import rfft
 
+from plak.core.lang import language, mark
 from plak.core.models import SAMPLE_RATE
 
 SLOPES = {  # dB per ottava dell'ampiezza media per riga di spettro
@@ -46,6 +47,13 @@ BANDS = (
     Band("sibilanti", 5000, 9000, 8, 13),
     Band("aria", 9000, 16000, 10, 18),
 )
+
+# The band and curve ids above are internal. What Claude reads in the measures is ENGLISH; what the user reads is `t(LABELS[...])`.
+ENGLISH = {"sub": "sub", "bassi": "bass", "medio-bassi": "low-mids", "medi": "mids", "presenza": "presence", "sibilanti": "sibilance",  # it
+           "aria": "air", "generico": "generic", "elettronica": "electronic"}  # it
+LABELS = {"sub": mark("sub##band"), "bassi": mark("bass##band"), "medio-bassi": mark("low mids##band"), "medi": mark("mids##band"),  # it
+          "presenza": mark("presence##band"), "sibilanti": mark("sibilance##band"), "aria": mark("air##band")}  # it
+CURVES = {"generico": mark("generic##curve"), "elettronica": mark("electronic##curve")}  # it
 
 _THIRDS = 1000 * 2.0 ** (np.arange(-15, 13) / 3)     # 31 Hz .. 16 kHz
 

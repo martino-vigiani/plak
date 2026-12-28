@@ -11,11 +11,13 @@ from typing import Any
 
 import numpy as np
 
+from plak.core.lang import mark, plural, t
+
 from . import listen_bands as bands
 from . import listen_harmony as harmony
 from .listen_tracks import FRONT, Track, band_name
 
-ORDER = {"alto": 0, "medio": 1, "basso": 2}
+ORDER = {"alto": 0, "medio": 1, "basso": 2}  # it
 MOST = 8
 
 
@@ -26,37 +28,33 @@ class Clock:
     length: float
     downbeats: list[float] = field(default_factory=list)     # relativi alla zona, tutti quelli del brano
 
-    def bar(self, t: float) -> int | None:
-        if len(self.downbeats) < 2 or t + 0.05 < self.downbeats[0]:
+    def bar(self, sec: float) -> int | None:
+        if len(self.downbeats) < 2 or sec + 0.05 < self.downbeats[0]:
             return None
-        return int(np.searchsorted(self.downbeats, t + 0.05, "right"))
+        return int(np.searchsorted(self.downbeats, sec + 0.05, "right"))
 
-    def at(self, t: float) -> str:
-        total = int(max(0.0, t + self.start))
+    def at(self, sec: float) -> str:
+        total = int(max(0.0, sec + self.start))
         text = f"{total // 60}:{total % 60:02d}"
-        bar = self.bar(t)
-        return f"{text} (battuta {bar})" if bar else text
+        bar = self.bar(sec)
+        return t("{time} (bar {bar})", time=text, bar=bar) if bar else text
 
     def span(self, a: float, b: float) -> str:
         first, last = self.bar(a), self.bar(max(a, b - 0.1))
         plain = Clock(self.start, self.length)
         text = f"{plain.at(a)}–{plain.at(b)}"
-        return f"{text} (battute {first}–{last})" if first else text
+        return t("{span} (bars {first}–{last})", span=text, first=first, last=last) if first else text
 
 
 def _name(track: Track | dict[str, Any]) -> str:
     text = track.name if isinstance(track, Track) else track["name"]
-    return f"«{text[:28]}»"
+    return t("“{name}”", name=text[:28])
 
 
 def _zone(low: float, high: float) -> str:
     middle = (low * high) ** 0.5
-    return next(word for top, word in ((150, "nei bassi"), (500, "nei medio-bassi"), (2000, "nei medi"), (5000, "nei medio-acuti"),
-                                       (1e9, "negli acuti")) if middle < top)
-
-
-def _count(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
+    return t(next(word for top, word in ((150, mark("in the bass")), (500, mark("in the low mids")), (2000, mark("in the mids")),
+                                         (5000, mark("in the high mids")), (1e9, mark("in the highs"))) if middle < top))
 
 
 def _effect(target: str, kind: str, **params: Any) -> dict[str, Any]:
@@ -84,7 +82,7 @@ class Findings:
         """Il rimedio «volume generale ±N dB», assoluto se si sa quanto vale adesso."""
         now = self.master.get("gainDb")
         if now is None:
-            return f"master.update gainDb {change:+.1f} dB rispetto ad ora", []
+            return t("master.update gainDb {change:+.1f} dB from where it is now", change=change), []
         value = round(float(np.clip(now + change, -60, 36)), 1)
         return f"master.update gainDb={value}", [{"op": "master.update", "patch": {"gainDb": value}}]
 
@@ -95,8 +93,8 @@ class Findings:
             return
         text, ops = self.gain(-3.0)
         ops = [*ops, {"op": "master.update", "patch": {"limiter": True}}]
-        self.add("alto", "clipping", f"Da {self.clock.at(first)} il suono gracchia: è troppo forte e si taglia.",
-                 f"{count} campioni a fondo scala: {text} e limiter=true", first, None, ops)
+        self.add("alto", "clipping", t("From {time} the sound crackles: it is too loud and clips.", time=self.clock.at(first)),  # it
+                 t("{count} samples at full scale: {gain} and limiter=true", count=count, gain=text), first, None, ops)
 
     def true_peak(self, peak: float | None, when: float) -> None:
         if peak is None or peak <= -0.9:
@@ -104,8 +102,8 @@ class Findings:
         ceiling = self.master.get("ceilingDb", -1.0)
         target = -1.0 if not self.master or ceiling > -1.0 or not self.master.get("limiter", True) else round(ceiling - 0.5, 1)
         self.add("alto" if peak > -0.1 else "medio", "truePeak",
-                 f"A {self.clock.at(when)} un picco troppo alto: in cuffia senza fili può distorcere.",
-                 f"True peak {peak:.1f} dBTP, sopra -1: master.update limiter=true, ceilingDb={target}", when, None,
+                 t("At {time} a peak is too high: wireless headphones may distort it.", time=self.clock.at(when)),
+                 t("True peak {peak:.1f} dBTP, above -1: master.update limiter=true, ceilingDb={ceiling}", peak=peak, ceiling=target), when, None,
                  [{"op": "master.update", "patch": {"limiter": True, "ceilingDb": target}}])
 
     def loudness(self, lufs: float | None, plr: float | None, section: bool) -> None:
@@ -113,80 +111,92 @@ class Findings:
             return
         if lufs > -9:
             text, ops = self.gain(max(-12.0, -14 - lufs))
-            self.add("medio", "loud", "Il brano è molto forte: la dinamica si appiattisce.",
-                     f"{lufs:.1f} LUFS, lo streaming sta a circa -14: {text}", ops=ops)
+            self.add("medio", "loud", t("The song is very loud: the dynamics flatten out."),
+                     t("{lufs:.1f} LUFS, streaming sits around -14: {gain}", lufs=lufs, gain=text), ops=ops)
         elif lufs < -18 and not section and self.clock.length >= 45:
             text, ops = self.gain(min(12.0, -14 - lufs))
-            self.add("medio" if lufs < -23 else "basso", "quiet",
-                     "Il brano è piano: accanto agli altri sembrerà debole.",
-                     f"{lufs:.1f} LUFS, lo streaming sta a circa -14: {text} (limiter acceso)", ops=ops)
+            self.add("medio" if lufs < -23 else "basso", "quiet",  # it
+                     t("The song is quiet: next to others it will sound weak."),
+                     t("{lufs:.1f} LUFS, streaming sits around -14: {gain} (limiter on)", lufs=lufs, gain=text), ops=ops)
         elif plr is not None and plr < 7 and lufs > -11:
             text, ops = self.gain(-2.0)
-            self.add("basso", "squashed", "Il brano suona schiacciato: i colpi non spiccano più.",
-                     f"Picchi a {plr:.1f} dB dal volume medio: meno compressor (threshold più alto) o {text}", ops=ops)
+            self.add("basso", "squashed", t("The song sounds squashed: the hits no longer stand out."),  # it
+                     t("Peaks {plr:.1f} dB above the average level: less compressor (higher threshold) or {gain}", plr=plr, gain=text), ops=ops)
 
     def dc(self, offset: float) -> None:
         if abs(offset) < 0.01:
             return
-        self.add("medio", "dc", "Sotto la musica c'è un disturbo che non si sente, ma ruba volume e può fare schiocchi.",
-                 f"Componente continua di {offset:+.3f}: effect.add su master: filter mode=hp, freq=20",
+        self.add("medio", "dc", t("Under the music there is an offset you can’t hear, but it wastes headroom and can cause pops."),
+                 t("DC offset of {offset:+.3f}: effect.add on master: filter mode=hp, freq=20", offset=offset),
                  ops=[_effect("master", "filter", mode="hp", freq=20, q=0.707)])
 
     def clicks(self, times: list[float], beats: list[float] | None, culprits: dict[float, Track]) -> None:
         if not times:
             return
         if beats and len(times) >= 8:    # tanti e tutti sui movimenti: è un suono voluto
-            near = sum(min(abs(t - b) for b in beats) < 0.02 for t in times)
+            near = sum(min(abs(x - b) for b in beats) < 0.02 for x in times)
             if near > 0.8 * len(times):
                 return
         first = times[0]
         track = culprits.get(first)
-        ops, fix = [], "clip.update fadeIn/fadeOut 0.01 sulla clip che comincia o finisce lì"
+        ops, fix = [], t("clip.update fadeIn/fadeOut 0.01 on the clip that starts or ends there")
         if track:
-            fix = f"su {_name(track)}: " + fix
+            fix = t("on {name}: {fix}", name=_name(track), fix=fix)
             for clip in track.clips:
                 for key, edge in (("fadeIn", clip["start"]), ("fadeOut", clip["end"])):
                     if abs(edge - first) < 0.03:
                         ops = [{"op": "clip.update", "trackId": track.id, "clipId": clip["id"], "patch": {key: 0.01}}]
-                        fix = f"clip.update su {_name(track)}, clip {clip['id']}: {key}=0.01"
-        where = ", ".join(self.clock.at(t) for t in times[:3]) + (f" e altri {len(times) - 3}" if len(times) > 3 else "")
-        self.add("medio", "click", f"Si sente uno scatto{f' in {_name(track)}' if track else ''} a {where}.", fix[0].upper() + fix[1:], first, first, ops)
+                        fix = t("clip.update on {name}, clip {clip}: {key}=0.01", name=_name(track), clip=clip["id"], key=key)
+        where = ", ".join(self.clock.at(x) for x in times[:3]) + (t(" and {n} more", n=len(times) - 3) if len(times) > 3 else "")
+        heard = t("There is a click in {name} at {where}.", name=_name(track), where=where) if track else t("There is a click at {where}.", where=where)
+        self.add("medio", "click", heard, fix[0].upper() + fix[1:], first, first, ops)
 
     def silences(self, gaps: list[tuple[float, float]]) -> None:
         long = [g for g in gaps if g[1] - g[0] >= 3]
         if not long:
             return
         a, b = max(long, key=lambda g: g[1] - g[0])
-        self.add("basso", "silence", f"Silenzio di {b - a:.0f} secondi, {self.clock.span(a, b)}.",
-                 "Se non è voluto: clip.add o clip.duplicate per riempirlo", a, b)
+        self.add("basso", "silence", t("{seconds:.0f} seconds of silence, {span}.", seconds=b - a, span=self.clock.span(a, b)),  # it
+                 t("If unintended: clip.add or clip.duplicate to fill it"), a, b)
 
     # --- stereo e timbro ----------------------------------------------------
 
     def stereo(self, correlation: float | None, bass_loss: float, bass_share: float, worst: float,
                tracks: list[Track]) -> None:
         if bass_loss < -3 and bass_share > -12:
-            bad = [t for t in tracks if t.bass_loss_db < -3 and t.bass_share_db > -12]
-            track = max(bad, key=lambda t: t.energy.sum(), default=None)
+            bad = [x for x in tracks if x.bass_loss_db < -3 and x.bass_share_db > -12]
+            track = max(bad, key=lambda x: x.energy.sum(), default=None)
             target, where = (track.id, _name(track)) if track else ("master", "master")
-            self.add("medio", "bassPhase", f"Su una cassa sola {f'i bassi di {_name(track)}' if track else 'i bassi'} spariscono, soprattutto a {self.clock.at(worst)}.",
-                     f"{bass_loss:.0f} dB in mono: su {where} togli chorus o width>1, oppure effect.add width width=0.3", worst, None,
+            gone = (t("On a single speaker the bass of {name} disappears, mostly at {time}.", name=_name(track), time=self.clock.at(worst)) if track
+                    else t("On a single speaker the bass disappears, mostly at {time}.", time=self.clock.at(worst)))
+            self.add("medio", "bassPhase", gone,
+                     t("{loss:.0f} dB in mono: on {where} remove chorus or width>1, or effect.add width width=0.3", loss=bass_loss, where=where), worst, None,
                      [_effect(target, "width", width=0.3)])
         elif correlation is not None and correlation < -0.3:
-            self.add("medio", "phase", "Su una cassa sola, come quella del telefono, il brano quasi sparisce.",
-                     f"Canali in controfase (correlazione {correlation:.2f}): togli gli effetti che allargano, o effect.add su master: width width=0.5",
+            self.add("medio", "phase", t("On a single speaker, like a phone’s, the song almost disappears."),
+                     t("Channels out of phase (correlation {value:.2f}): remove widening effects, or effect.add on master: width width=0.5",
+                       value=correlation),
                      ops=[_effect("master", "width", width=0.5)])
 
-    _BAND_WORDS = {
-        "sub": ("Il fondo dei bassi è troppo forte", "Manca il fondo dei bassi"),
-        "bassi": ("I bassi sono gonfi", "I bassi sono scarichi"),
-        "medio-bassi": ("Il suono è impastato, troppo pieno nei medio-bassi", "Il suono è vuoto nei medio-bassi"),
-        "medi": ("I medi sono invadenti", "I medi sono scavati"),
-        "presenza": ("Il suono è aspro nei medio-acuti", "Il suono è ovattato"),
-        "sibilanti": ("Piatti e «s» sono taglienti, in cuffia stancano", "Il suono è chiuso, con pochi acuti"),
-        "aria": ("Il suono è troppo brillante", "Manca brillantezza"),
+    # keys: the internal band ids of `listen_bands`
+    _BAND_WORDS = {   # too much, too little
+        "sub": (mark("The very bottom of the bass is too strong."), mark("The very bottom of the bass is missing.")),
+        "bassi": (mark("The bass is boomy."), mark("The bass is thin.")),  # it
+        "medio-bassi": (mark("The sound is muddy, too full in the low mids."), mark("The sound is hollow in the low mids.")),  # it
+        "medi": (mark("The mids are too forward."), mark("The mids are scooped.")),  # it
+        "presenza": (mark("The sound is harsh in the high mids."), mark("The sound is muffled.")),  # it
+        "sibilanti": (mark("Cymbals and “s” sounds are sharp and tiring on headphones."), mark("The sound is closed, with little top end.")),  # it
+        "aria": (mark("The sound is too bright."), mark("The sound lacks sparkle.")),  # it
     }
-    _BAND_PLAIN = {"sub": "fondo", "bassi": "bassi", "medio-bassi": "medio-bassi", "medi": "medi", "presenza": "medio-acuti",
-                   "sibilanti": "acuti", "aria": "brillantezza"}
+    _BAND_COMPARED = {   # more than the reference, less than the reference
+        "sub": (mark("Compared with the reference, it has more low end."), mark("Compared with the reference, it has less low end.")),
+        "bassi": (mark("Compared with the reference, it has more bass."), mark("Compared with the reference, it has less bass.")),  # it
+        "medio-bassi": (mark("Compared with the reference, it has more low mids."), mark("Compared with the reference, it has less low mids.")),  # it
+        "medi": (mark("Compared with the reference, it has more mids."), mark("Compared with the reference, it has less mids.")),  # it
+        "presenza": (mark("Compared with the reference, it has more high mids."), mark("Compared with the reference, it has less high mids.")),  # it
+        "sibilanti": (mark("Compared with the reference, it has more highs."), mark("Compared with the reference, it has less highs.")),  # it
+        "aria": (mark("Compared with the reference, it has more sparkle."), mark("Compared with the reference, it has less sparkle.")),  # it
+    }
     _BAND_FIX = {  # parametro di guadagno, parametri fissi
         "sub": ("lowGain", {"lowFreq": 60}), "bassi": ("lowGain", {"lowFreq": 150}),
         "medio-bassi": ("midGain", {"midFreq": 300, "midQ": 0.9}), "medi": ("midGain", {"midFreq": 1000, "midQ": 0.8}),
@@ -199,7 +209,7 @@ class Findings:
         gain = float(-np.sign(excess) * np.clip(round(abs(excess) * 0.5), 2, 6))
         params = {**fixed, key: gain}
         text = ", ".join(f"{k}={v:g}" for k, v in params.items())
-        return f"effect.add su {target}: eq {text}", [_effect(target, "eq", **params)]
+        return t("effect.add on {target}: eq {params}", target=target, params=text), [_effect(target, "eq", **params)]
 
     def balance(self, off: dict[str, float], genre: str, bright: bool = True) -> None:
         """`bright`: c'è una fonte di acuti (batteria, voce, un mix intero). Un organo o dei tappeti soli non ne hanno."""
@@ -212,54 +222,58 @@ class Findings:
                 worst.append((abs(value) / limit, band.name, value, limit))
         for ratio, name, value, _ in sorted(worst, reverse=True)[:2]:
             fix, ops = self._eq(name, value)
-            word = self._BAND_WORDS[name][0 if value > 0 else 1]
-            self.add("medio" if ratio > 1.4 else "basso", "balance",
-                     f"{word}.", f"{name} {value:+.0f} dB rispetto alla curva «{bands.genre_of(genre)}»: {fix}", ops=ops)
+            curve = bands.genre_of(genre)
+            self.add("medio" if ratio > 1.4 else "basso", "balance", t(self._BAND_WORDS[name][0 if value > 0 else 1]),  # it
+                     t("{band} {change:+.0f} dB against the “{curve}” curve: {fix}", band=t(bands.LABELS[name]), change=value,
+                       curve=t(bands.CURVES.get(curve, curve)), fix=fix), ops=ops)
 
     def against(self, delta_lufs: float | None, delta: dict[str, float]) -> None:
         if delta_lufs is not None and abs(delta_lufs) > 2:
             text, ops = self.gain(-delta_lufs)
-            self.add("basso", "referenceLoud", f"È {'più forte' if delta_lufs > 0 else 'più piano'} del riferimento: a volumi diversi il confronto inganna.",
+            louder = (t("It is louder than the reference: different levels make the comparison misleading.") if delta_lufs > 0
+                      else t("It is quieter than the reference: different levels make the comparison misleading."))
+            self.add("basso", "referenceLoud", louder,  # it
                      f"{delta_lufs:+.1f} LU: {text}", ops=ops)
         worst = sorted(((abs(v), k, v) for k, v in delta.items() if k != "sub" and abs(v) > (7 if k == "aria" else 5)),
                        reverse=True)
         for _, name, value in worst[:2]:
             fix, ops = self._eq(name, value)
-            self.add("medio", "reference", f"Rispetto al riferimento ha {'più' if value > 0 else 'meno'} {self._BAND_PLAIN[name]}.", f"{name} {value:+.0f} dB: {fix}", ops=ops)
+            self.add("medio", "reference", t(self._BAND_COMPARED[name][0 if value > 0 else 1]), f"{t(bands.LABELS[name])} {value:+.0f} dB: {fix}", ops=ops)
 
     def sibilance(self, tracks: list[Track]) -> None:
-        for t in tracks:
-            if t.sibilance_db is not None and t.sibilance_db > -3:
-                fix, ops = self._eq("sibilanti", 8.0, t.id)
-                self.add("basso", "sibilance", f"Le «s» di {_name(t)} pungono.",
-                         f"Forti quanto le vocali ({t.sibilance_db:+.0f} dB): {fix.replace(t.id, _name(t))}", ops=ops)
+        for track in tracks:
+            if track.sibilance_db is not None and track.sibilance_db > -3:
+                fix, ops = self._eq("sibilanti", 8.0, track.id)  # it
+                self.add("basso", "sibilance", t("The “s” sounds of {name} sting.", name=_name(track)),  # it
+                         t("As loud as the vowels ({level:+.0f} dB): {fix}", level=track.sibilance_db, fix=fix.replace(track.id, _name(track))), ops=ops)
 
     # --- tracce tra loro ----------------------------------------------------
 
     def masking(self, masks: list) -> None:
         for m in masks[:2]:
-            a, b, where = m.target, m.by, band_name(m.low, m.high)
-            fact = f"{_name(b)} copre {_name(a)} {_zone(m.low, m.high)}, {self.clock.span(m.start, m.end)}."
-            head = f"Tra {where}, {m.share:.0%} dei momenti: "
+            a, b, where = m.target, m.by, band_name(m.low, m.high, local=True)
+            fact = t("{by} covers {target} {zone}, {span}.", by=_name(b), target=_name(a), zone=_zone(m.low, m.high),
+                     span=self.clock.span(m.start, m.end))
             if a.role in ("kick", "drums", "bass") and b.role in ("bass", "kick", "drums"):
                 target, source = (b, a) if b.role == "bass" else (a, b)
                 if a.role == "bass":      # la cassa copre il basso: si scava la cassa
                     centre = round(float(np.sqrt(m.low * m.high)))
-                    fix = f"effect.add su {_name(b)}: eq midFreq={centre}, midQ=1, midGain=-4"
+                    fix = t("effect.add on {name}: eq midFreq={centre}, midQ=1, midGain=-4", name=_name(b), centre=centre)
                     ops = [_effect(b.id, "eq", midFreq=centre, midQ=1.0, midGain=-4)]
                 else:
                     amount = int(np.clip(round(m.excess_db) + 3, 4, 12))
-                    fix = f"effect.add su {_name(target)}: duck source={_name(source)}, amountDb={amount}, attackMs=3, releaseMs=150"
+                    fix = t("effect.add on {name}: duck source={source}, amountDb={amount}, attackMs=3, releaseMs=150",
+                            name=_name(target), source=_name(source), amount=amount)
                     ops = [_effect(target.id, "duck", source=source.id, amountDb=amount, attackMs=3, releaseMs=150)]
             elif a.role in ("vocals", "lead"):
-                fix = f"effect.add su {_name(b)}: duck source={_name(a)}, amountDb=4, attackMs=10, releaseMs=200"
+                fix = t("effect.add on {name}: duck source={source}, amountDb=4, attackMs=10, releaseMs=200", name=_name(b), source=_name(a))
                 ops = [_effect(b.id, "duck", source=a.id, amountDb=4, attackMs=10, releaseMs=200)]
             else:
                 centre = round(float(np.sqrt(m.low * m.high)))
-                fix = f"effect.add su {_name(b)}: eq midFreq={centre}, midQ=0.9, midGain=-4"
+                fix = t("effect.add on {name}: eq midFreq={centre}, midQ=0.9, midGain=-4", name=_name(b), centre=centre)
                 ops = [_effect(b.id, "eq", midFreq=centre, midQ=0.9, midGain=-4)]
-            self.add("medio" if a.role in FRONT[:3] or m.share > 0.75 else "basso", "masking",
-                     fact, head + fix, m.start, m.end, ops)
+            self.add("medio" if a.role in FRONT[:3] or m.share > 0.75 else "basso", "masking",  # it
+                     fact, t("In {band}, {share:.0%} of the moments: {fix}", band=where, share=m.share, fix=fix), m.start, m.end, ops)
 
     def timing(self, late: list[tuple[Track, float]]) -> None:
         """`late`: tracce spostate rispetto alla griglia e alle altre, in millisecondi."""
@@ -274,47 +288,52 @@ class Findings:
                     patch = {"offset": round(c.get("offset", 0.0) - shift, 4),
                              "duration": round(c["end"] - c["start"] + shift, 4)}
                 ops.append({"op": "clip.update", "trackId": track.id, "clipId": c["id"], "patch": patch})
-            self.add("medio" if abs(ms) > 45 else "basso", "timing",
-                     f"{_name(track)} suona un po' in {'ritardo' if ms > 0 else 'anticipo'} rispetto alle altre.",
-                     f"{abs(ms):.0f} ms dalla griglia: clip.update sulle sue clip, start {shift:+.3f} s (se partono da zero: offset)", ops=ops)
+            early = (t("{name} plays a bit late compared with the others.", name=_name(track)) if ms > 0
+                     else t("{name} plays a bit early compared with the others.", name=_name(track)))
+            self.add("medio" if abs(ms) > 45 else "basso", "timing", early,  # it
+                     t("{ms:.0f} ms off the grid: clip.update on its clips, start {shift:+.3f} s (if they start at zero: offset)",
+                       ms=abs(ms), shift=shift), ops=ops)
 
     def wrong_key(self, tracks: list[Track], key: str, chords: list[dict[str, Any]], genre: str = "") -> None:
-        for t in tracks:
-            if t.notes:
+        for track in tracks:
+            if track.notes:
                 # il basso camminato del jazz si avvicina per semitoni: è il suo mestiere
-                self._wrong_notes(t, key, chords, 0.3 if genre == "jazz" and t.role == "bass" else 0.08)
-            elif t.chroma is not None:
-                prof = harmony.profile(t.chroma)
+                self._wrong_notes(track, key, chords, 0.3 if genre == "jazz" and track.role == "bass" else 0.08)
+            elif track.chroma is not None:
+                prof = harmony.profile(track.chroma)
                 if prof is None:
                     continue
                 shift, after, now = harmony.best_shift(prof, key)
                 if now < 0.62 and after > 0.85 and after - now > 0.25:
-                    ops = [{"op": "clip.update", "trackId": t.id, "clipId": c["id"],
-                            "patch": {"transpose": c.get("transpose", 0) + shift}} for c in t.clips]
-                    self.add("alto", "trackKey", f"{_name(t)} sembra in un'altra tonalità rispetto al brano.",
-                             f"In {key} solo il {now:.0%} delle sue note è in scala, spostata di {shift:+d} semitoni il "
-                             f"{after:.0%}: clip.update transpose {shift:+d}", ops=ops)
+                    ops = [{"op": "clip.update", "trackId": track.id, "clipId": c["id"],
+                            "patch": {"transpose": c.get("transpose", 0) + shift}} for c in track.clips]
+                    self.add("alto", "trackKey", t("{name} seems to be in a different key from the song.", name=_name(track)),
+                             t("In {key} only {now:.0%} of its notes are in the scale, shifted by {shift:+d} semitones {after:.0%}: "
+                               "clip.update transpose {shift:+d}", key=key, now=now, shift=shift, after=after), ops=ops)
 
-    def _wrong_notes(self, t: Track, key: str, chords: list[dict[str, Any]], limit: float) -> None:
-        wrong = harmony.outside(t.info(), key, chords)
+    def _wrong_notes(self, track: Track, key: str, chords: list[dict[str, Any]], limit: float) -> None:
+        wrong = harmony.outside(track.info(), key, chords)
         if not wrong or wrong.share < limit or len(wrong.notes) < 2:
             return
-        shown = ", ".join(f"{n['name']} a {self.clock.at(n['start'])}" for n in wrong.notes[:3])
+        shown = ", ".join(t("{note} at {time}", note=n["name"], time=self.clock.at(n["start"])) for n in wrong.notes[:3])
         by_clip: dict[str, list[dict[str, Any]]] = {}
         for n in wrong.notes:
             if n.get("clipId") and n.get("id"):
                 by_clip.setdefault(n["clipId"], []).append({"id": n["id"], "pitch": n["to"] - n.get("shift", 0)})
-        ops = [{"op": "notes.edit", "trackId": t.id, "clipId": clip, "update": update} for clip, update in by_clip.items()]
+        ops = [{"op": "notes.edit", "trackId": track.id, "clipId": clip, "update": update} for clip, update in by_clip.items()]
         swaps = ", ".join(dict.fromkeys(f"{n['name']}→{n['toName']}" for n in wrong.notes[:6]))
-        self.add("medio", "outOfKey", f"{_name(t)} ha {_count(len(wrong.notes), 'nota', 'note')} fuori tonalità: {shown}.",
-                 f"Fuori da {key}, {wrong.share:.0%} del tempo. Se non sono volute, notes.edit: {swaps}", wrong.notes[0]["start"], wrong.notes[-1]["end"], ops)
+        count = plural(len(wrong.notes), "{n} note", "{n} notes")
+        self.add("medio", "outOfKey", t("{name} has {notes} out of key: {shown}.", name=_name(track), notes=count, shown=shown),
+                 t("Outside {key}, {share:.0%} of the time. If unintended, notes.edit: {swaps}", key=key, share=wrong.share, swaps=swaps),
+                 wrong.notes[0]["start"], wrong.notes[-1]["end"], ops)
 
     def clashes(self, found: list) -> None:
         for c in found[:2]:
-            t, one, two = c.examples[0]
+            when, one, two = c.examples[0]
             ops, fix = self._untangle(c)
-            self.add("medio", "clash", f"{_name(c.first)} e {_name(c.second)} si urtano a {self.clock.at(t)}: {one} contro {two}.",
-                     f"Un semitono, {c.seconds:.1f} s in tutto: {fix}", t, c.examples[-1][0], ops)
+            self.add("medio", "clash", t("{first} and {second} clash at {time}: {one} against {two}.", first=_name(c.first),
+                                         second=_name(c.second), time=self.clock.at(when), one=one, two=two),
+                     t("A semitone, {seconds:.1f} s in all: {fix}", seconds=c.seconds, fix=fix), when, c.examples[-1][0], ops)
 
     @staticmethod
     def _untangle(c: Any) -> tuple[list[dict[str, Any]], str]:
@@ -323,12 +342,14 @@ class Findings:
             edits: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
             for track, note, to, _ in c.moves:
                 edits.setdefault((track["id"], note["clipId"]), {})[note["id"]] = {"id": note["id"], "pitch": to - note.get("shift", 0)}
-            ops = [{"op": "notes.edit", "trackId": t, "clipId": clip, "update": list(update.values())} for (t, clip), update in edits.items()]
+            ops = [{"op": "notes.edit", "trackId": track_id, "clipId": clip, "update": list(update.values())}
+                   for (track_id, clip), update in edits.items()]
             swaps = ", ".join(dict.fromkeys(f"{_name(track)} {names}" for track, _, _, names in c.moves[:6]))
-            return ops, f"sull'accordo del momento, notes.edit: {swaps}"
+            return ops, t("onto the chord of the moment, notes.edit: {swaps}", swaps=swaps)
         behind = c.first if c.second.get("role") in FRONT else c.second
         if behind.get("gainDb") is None:
-            return [], "notes.edit, sposta una delle due su una nota dell'accordo"
+            return [], t("notes.edit, move one of the two onto a chord note")
         gain = round(behind["gainDb"] - 4, 1)
         return ([{"op": "track.update", "trackId": behind["id"], "patch": {"gainDb": gain}}],
-                f"track.update su {_name(behind)}: gainDb={gain}; meglio ancora notes.edit, sposta una delle due su una nota dell'accordo")
+                t("track.update on {name}: gainDb={gain}; better still notes.edit, move one of the two onto a chord note",
+                  name=_name(behind), gain=gain))

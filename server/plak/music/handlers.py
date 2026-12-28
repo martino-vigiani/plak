@@ -5,6 +5,7 @@ from typing import Any
 
 from plak.core import paths, ram
 from plak.core.jobs import JobCancelled, JobContext, JobError, job
+from plak.core.lang import t
 from plak.core.models import Clip, Note, Track
 from plak.core.workers import WorkerCancelled, workers
 
@@ -31,7 +32,7 @@ def _listen(ctx: JobContext, source: Track) -> float:
     if source.kind == "audio" and not transcribe_env.ready():
         begin = 0.5
         transcribe_env.prepare(lambda value, message=None: ctx.progress(0.01 + 0.49 * value, message), ctx.cancelled)
-    ctx.progress(begin, f"Analisi di «{source.name}»")
+    ctx.progress(begin, t("Analyzing “{name}”", name=source.name))
     return begin
 
 
@@ -40,7 +41,7 @@ def _compute(ctx: JobContext, target: str, begin: float = 0.01, **arguments: Any
     from plak.core.handlers import settle
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
+        raise JobError(t("Missing project"))
     settle(ctx.store, ctx.project_id, ctx.cancelled)
     project = ctx.store.get(ctx.project_id).json_dict()
     ram.only("trascrizione")  # i trascrittori nascono e muoiono col lavoro, ma sono grandi anche loro
@@ -53,11 +54,11 @@ def _compute(ctx: JobContext, target: str, begin: float = 0.01, **arguments: Any
 
 def _source(ctx: JobContext, track_id: str) -> tuple[Track, int]:
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
-    for i, t in enumerate(ctx.store.get(ctx.project_id).tracks):
-        if t.id == track_id:
-            return t, i
-    raise JobError(f"La traccia «{track_id}» non esiste")
+        raise JobError(t("Missing project"))
+    for i, track in enumerate(ctx.store.get(ctx.project_id).tracks):
+        if track.id == track_id:
+            return track, i
+    raise JobError(t("Track “{id}” does not exist", id=track_id))
 
 
 def _instrument(instrument_id: str):
@@ -66,7 +67,7 @@ def _instrument(instrument_id: str):
     try:
         return catalog.get(instrument_id)
     except (KeyError, ValueError) as exc:
-        raise JobError(str(exc.args[0]) if exc.args else f"Lo strumento «{instrument_id}» non esiste") from None
+        raise JobError(str(exc.args[0]) if exc.args else t("Instrument “{id}” does not exist", id=instrument_id)) from None
 
 
 def _midi_track(name: str, role: str, instrument: str, made: dict[str, Any], origin: str, **more: Any) -> Track:
@@ -76,7 +77,7 @@ def _midi_track(name: str, role: str, instrument: str, made: dict[str, Any], ori
 
 def _between(name: str, value: float, low: float, high: float) -> float:
     if not low <= value <= high:
-        raise JobError(f"«{name}» deve stare tra {low:g} e {high:g}, non {value:g}")
+        raise JobError(t("“{name}” must be between {low:g} and {high:g}, not {value:g}", name=name, low=low, high=high, value=value))
     return value
 
 
@@ -86,10 +87,10 @@ def transcribe_job(ctx: JobContext, track_id: str, start: float | None = None, e
     _between("snap", snap, 0, 1)
     made = _compute(ctx, "transcribe_track", _listen(ctx, source), track_id=track_id, start=start, end=end, snap=snap)
     # arriva muta: serve a leggere e modificare, e suonata insieme all'originale raddoppierebbe tutto
-    track = _midi_track(f"{source.name} (note)", source.role if source.role != "mix" else "other", LISTEN_WITH.get(source.role, "piano.grand"),
-                        made, f"trascrizione di {source.name}", mute=True, gain_db=source.gain_db, pan=source.pan)
+    track = _midi_track(t("{name} (notes)", name=source.name), source.role if source.role != "mix" else "other", LISTEN_WITH.get(source.role, "piano.grand"),
+                        made, t("transcription of {name}", name=source.name), mute=True, gain_db=source.gain_db, pan=source.pan)
     ctx.store.apply(ctx.project_id, [{"op": "track.add", "track": track.json_dict(), "index": index + 1}],
-                    label=f"Note di «{source.name}»", author="sistema")
+                    label=t("Notes from “{name}”", name=source.name), author="sistema")
     return {"trackId": track.id, "notes": len(made["notes"])}
 
 
@@ -104,12 +105,12 @@ def convert_job(ctx: JobContext, track_id: str, instrument: str, mute_original: 
     if reason := convert.refusal(source.name, source.role, info):
         raise JobError(reason)
     made = _compute(ctx, "convert_track", _listen(ctx, source), track_id=track_id, instrument=info.id, octave=int(octave), simplify=float(simplify))
-    ctx.progress(0.98, f"Note affidate a {info.name}")
-    track = _midi_track(f"{source.name} → {info.name}", _role(info.id), info.id, made, f"conversione da {source.name}", gain_db=made["gainDb"], pan=source.pan)
+    ctx.progress(0.98, t("Notes handed to {instrument}", instrument=info.name))
+    track = _midi_track(f"{source.name} → {info.name}", _role(info.id), info.id, made, t("conversion from {name}", name=source.name), gain_db=made["gainDb"], pan=source.pan)
     ops: list[dict[str, Any]] = [{"op": "track.add", "track": track.json_dict(), "index": index + 1}]
     if mute_original and not source.mute:
         ops.append({"op": "track.update", "trackId": source.id, "patch": {"mute": True}})
-    ctx.store.apply(ctx.project_id, ops, label=f"«{source.name}» suonata da {info.name}", author="sistema")
+    ctx.store.apply(ctx.project_id, ops, label=t("“{track}” played by {instrument}", track=source.name, instrument=info.name), author="sistema")
     return {"trackId": track.id, "notes": len(made["notes"])}
 
 
@@ -122,11 +123,13 @@ def accompany_job(ctx: JobContext, instrument: str, style: str = "", start: floa
     from . import accompany
 
     accompany.pick_style(style, info)  # uno stile sbagliato si dice subito
-    ctx.progress(0.01, "Lettura degli accordi")
+    ctx.progress(0.01, t("Reading the chords"))
     made = _compute(ctx, "accompany_project", instrument=info.id, style=style, start=start, end=end, density=float(density),
                     octave=int(octave), seed=seed)
-    track = _midi_track(info.name, _role(info.id), info.id, made, f"accompagnamento, {made['style']}", gain_db=made["gainDb"])
-    ctx.store.apply(ctx.project_id, [{"op": "track.add", "track": track.json_dict()}], label=f"Accompagnamento: {info.name}", author="sistema")
+    origin = t("accompaniment, {style}", style=t(accompany.STYLES[made["style"]].label))
+    track = _midi_track(info.name, _role(info.id), info.id, made, origin, gain_db=made["gainDb"])
+    ctx.store.apply(ctx.project_id, [{"op": "track.add", "track": track.json_dict()}], label=t("Accompaniment: {instrument}", instrument=info.name),
+                    author="sistema")
     return {"trackId": track.id, "style": made["style"], "notes": len(made["notes"])}
 
 
@@ -136,19 +139,19 @@ def words_job(ctx: JobContext, track_id: str | None = None, language: str = "", 
     from . import lyrics
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
+        raise JobError(t("Missing project"))
     project = ctx.store.get(ctx.project_id)
     found = lyrics.singers(project, track_id)
     if not found:
-        raise JobError("Non c'è una voce registrata: il brano va prima separato in tracce")
-    wanted = list(dict.fromkeys(c.asset_id for t in found for c in t.clips if c.asset_id))
+        raise JobError(t("There is no recorded voice: separate the song into tracks first"))
+    wanted = list(dict.fromkeys(c.asset_id for track in found for c in track.clips if c.asset_id))
     todo = [a for a in wanted if again or (lyrics.known(a) or {}).get("version") != lyrics.VERSION]
     for i, asset in enumerate(todo):
         begin, size = i / len(todo), 1 / len(todo)
         if not lyrics.ready():
             lyrics.prepare(lambda value, message=None: ctx.progress(0.5 * value, message), ctx.cancelled)
-        ctx.progress(begin + 0.02 * size, "Ascolto le parole")
-        data = lyrics.recognise(ctx.store.read_asset(project.id, asset), language, progress=lambda v: ctx.progress(begin + size * (0.05 + 0.93 * v), "Ascolto le parole"),
+        ctx.progress(begin + 0.02 * size, t("Listening to the words"))
+        data = lyrics.recognise(ctx.store.read_asset(project.id, asset), language, progress=lambda v: ctx.progress(begin + size * (0.05 + 0.93 * v), t("Listening to the words")),
                                 cancelled=ctx.cancelled)
         lyrics.remember(asset, data)
     verses = lyrics.sheet(project, track_id)
@@ -167,21 +170,21 @@ def seam_job(ctx: JobContext, at: float | None = None, around: float = 8.0, read
     from . import lyrics
 
     if not ctx.project_id:
-        raise JobError("Manca il progetto")
+        raise JobError(t("Missing project"))
     _between("around", around, 1, 30)
     settle(ctx.store, ctx.project_id, ctx.cancelled)
     project = ctx.store.get(ctx.project_id)
-    at = next((float(t) for t in (at, seam.meeting(project), cursor) if t is not None), None)
+    at = next((float(x) for x in (at, seam.meeting(project), cursor) if x is not None), None)
     if at is None:
-        raise JobError("Quale punto? In questo progetto non si vede dove si incontrano due brani")
+        raise JobError(t("Which point? This project doesn’t show where two songs meet"))
     if not 0 <= at <= project.duration:
-        raise JobError(f"Il punto è fuori dal brano, che dura {project.duration:.1f} s")
+        raise JobError(t("The point is outside the song, which lasts {duration:.1f} s", duration=project.duration))
     begin = 0.02
     if any(lyrics.known(a) is None for a in seam.assets(project, at, around)):
         begin = 0.6
         words_job(SimpleNamespace(project_id=project.id, store=ctx.store, cancelled=ctx.cancelled, check=ctx.check,
                                   progress=lambda value, message=None: ctx.progress(begin * value, message)))
-    ctx.progress(begin, "Controllo voci, pause e colpi")
+    ctx.progress(begin, t("Checking vocals, pauses and hits"))
     done = 0
 
     def render(*args: Any, **more: Any) -> Any:
@@ -191,7 +194,7 @@ def seam_job(ctx: JobContext, at: float | None = None, around: float = 8.0, read
         return mixdown.render(*args, **more)
 
     def recognise(audio: Any, language: str) -> dict[str, Any]:
-        ctx.progress(begin + (0.95 - begin) * 0.6, "Rileggo il testo")
+        ctx.progress(begin + (0.95 - begin) * 0.6, t("Reading the words again"))
         return lyrics.recognise(audio, language, cancelled=ctx.cancelled)
 
     return seam.inspect(project, at, around, render, recognise if read else None)

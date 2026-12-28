@@ -19,12 +19,13 @@ from typing import Any
 from . import events, paths
 from .errors import NotFound, PlakError, detail_of, readable
 from .files import append_line, json_line, read_json, write_atomic
+from .lang import mark, t
 from .models import Job
 
 log = logging.getLogger("plak.jobs")
 KEEP = 60             # lavori finiti ricordati
 EVENT_GAP = 0.1       # al massimo 10 eventi al secondo per lavoro
-INTERRUPTED = "Interrotto: Plak si è chiuso durante il lavoro"
+INTERRUPTED = mark("Interrupted: Plak closed while this was running")
 
 
 class JobError(PlakError):
@@ -108,15 +109,15 @@ class JobManager:
     def submit(self, kind: str, params: dict[str, Any] | None = None, project_id: str | None = None, chat: str | None = None) -> Job:
         handler = REGISTRY.get(kind)
         if handler is None:
-            raise JobError("Questa funzione non è ancora disponibile",
-                           detail=f"lavoro sconosciuto «{kind}»; disponibili: {', '.join(sorted(REGISTRY)) or 'nessuno'}")
+            raise JobError(t("This feature is not available yet"),
+                           detail=f"unknown job “{kind}”; available: {', '.join(sorted(REGISTRY)) or 'none'}")
         params = dict(params or {})
         if project_id is None and isinstance(params.get("projectId"), str):
             project_id = params["projectId"]
         arguments = _bind(kind, handler.fn, params)
         if project_id is not None:
             self.store.get_json(project_id)  # 404 subito se non esiste
-        item = Job(type=kind, project_id=project_id, chat=chat, params=params, message="In coda")
+        item = Job(type=kind, project_id=project_id, chat=chat, params=params, message=t("Queued"))
         ctx = JobContext(item, self.store, self)
         with self._lock:
             self._jobs[item.id] = item
@@ -133,21 +134,21 @@ class JobManager:
     def get(self, job_id: str) -> Job:
         with self._lock:
             if job_id not in self._jobs:
-                raise NotFound(f"Il lavoro «{job_id}» non esiste")
+                raise NotFound(t("Job “{id}” does not exist", id=job_id))
             return self._jobs[job_id].model_copy()
 
     def cancel(self, job_id: str) -> Job:
         with self._lock:
             item = self._jobs.get(job_id)
             if item is None:
-                raise NotFound(f"Il lavoro «{job_id}» non esiste")
+                raise NotFound(t("Job “{id}” does not exist", id=job_id))
             ctx = self._contexts.get(job_id)
             if ctx and item.status in ("queued", "running"):
                 ctx._stop.set()
                 if item.status == "queued":
-                    self._finish(item, "cancelled", message="Annullato")
+                    self._finish(item, "cancelled", message=t("Cancelled##job"))
                 else:
-                    item.message = "Annullo…"
+                    item.message = t("Canceling…")
                     self._changed(item, force=True)
             return item.model_copy()
 
@@ -189,20 +190,20 @@ class JobManager:
         with self._lock:
             if item.status != "queued":
                 return
-            item.status, item.message = "running", "In partenza"
+            item.status, item.message = "running", t("Starting")
         self._changed(item, force=True)  # su disco vale come «in coda»: dopo una chiusura brusca è comunque interrotto
         try:
             result = handler.fn(ctx, **arguments)
             # un annullamento arrivato a lavoro finito non butta via il risultato
-            self._finish(item, "done", result=result or {}, progress=1.0, message="Fatto")
+            self._finish(item, "done", result=result or {}, progress=1.0, message=t("Done##job"))
         except JobCancelled:
-            self._finish(item, "cancelled", message="Annullato")
+            self._finish(item, "cancelled", message=t("Cancelled##job"))
         except Exception as exc:
             if ctx.cancelled():
-                self._finish(item, "cancelled", message="Annullato")
+                self._finish(item, "cancelled", message=t("Cancelled##job"))
                 return
-            log.exception("lavoro %s (%s) non riuscito", item.type, item.id)
-            self._finish(item, "error", error=readable(exc), detail=detail_of(exc), message="Non riuscito")
+            log.exception("job %s (%s) failed", item.type, item.id)
+            self._finish(item, "error", error=readable(exc), detail=detail_of(exc), message=t("Failed##job"))
 
     def _finish(self, item: Job, status: str, **fields: Any) -> None:
         with self._lock:
@@ -238,7 +239,7 @@ class JobManager:
                     if self._lines > 5 * KEEP:
                         self._rewrite()
                 except OSError as exc:  # disco pieno: il lavoro va avanti (o finisce in errore), non resta appeso
-                    log.warning("elenco dei lavori non salvato: %s", exc)
+                    log.warning("job list not saved: %s", exc)
 
     def _flush(self, item: Job) -> None:
         with self._lock:
@@ -263,7 +264,7 @@ class JobManager:
             except ValueError:
                 continue
             if item.status in ("queued", "running"):
-                item.status, item.error, item.message = "error", INTERRUPTED, "Non riuscito"
+                item.status, item.error, item.message = "error", t(INTERRUPTED), t("Failed##job")
             self._jobs[item.id] = item
         self._forget()
         if not lines:
@@ -272,7 +273,7 @@ class JobManager:
             self._rewrite()
             old.unlink(missing_ok=True)
         except OSError as exc:
-            log.warning("elenco dei lavori non riscritto: %s", exc)
+            log.warning("job list not rewritten: %s", exc)
 
     def _rewrite(self) -> None:
         write_atomic(self._file, b"".join(json_line(j.json_dict()) for j in self._jobs.values()))
@@ -294,10 +295,10 @@ def _bind(kind: str, fn: Callable[..., Any], params: dict[str, Any]) -> dict[str
         elif free:
             out[key] = value
         elif key != "projectId":  # sta già in ctx.project_id
-            raise JobError(f"{kind}: parametro sconosciuto «{key}». Ammessi: {', '.join(map(_camel, names)) or 'nessuno'}")
+            raise JobError(t("{kind}: unknown parameter “{name}”. Allowed: {names}", kind=kind, name=key, names=", ".join(map(_camel, names)) or t("none##parameters")))
     missing = [_camel(n) for n, p in names.items() if p.default is p.empty and n not in out]
     if missing:
-        raise JobError(f"{kind}: mancano {', '.join(missing)}")
+        raise JobError(t("{kind}: missing {names}", kind=kind, names=", ".join(missing)))
     return out
 
 

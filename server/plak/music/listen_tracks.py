@@ -10,6 +10,7 @@ import numpy as np
 import soxr
 from scipy.fft import rfft
 
+from plak.core.lang import language
 from plak.core.models import SAMPLE_RATE
 
 from . import listen_harmony as harmony
@@ -114,16 +115,22 @@ def analyse_all(sources: Iterable[dict[str, Any]], pool: Executor, workers: int,
     return done + [f.result() for f in pending]
 
 
-def band_name(low: float, high: float) -> str:
+def band_name(low: float, high: float, *, local: bool = False) -> str:
+    """`local`: with the user's decimal mark, for what the user reads."""
+    comma = local and language() == "it"
+
     def hz(f: float) -> str:
-        return f"{f / 1000:g} kHz".replace(".", ",") if f >= 1000 else f"{f:g} Hz"
+        if f < 1000:
+            return f"{f:g} Hz"
+        text = f"{f / 1000:g} kHz"
+        return text.replace(".", ",") if comma else text
     return f"{hz(low)}–{hz(high)}"
 
 
 def dominant(track: Track) -> str:
     total = track.energy.sum(axis=0)
     if total.sum() <= 1e-12:
-        return "muta"
+        return "silent"
     # tre terzi di seguito, come una campana di equalizzatore
     wide = np.convolve(total, np.ones(3), "valid")
     i = int(np.argmax(wide))

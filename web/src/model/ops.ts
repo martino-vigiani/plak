@@ -131,7 +131,8 @@ export function applyOp(p: Project, o: Op): Project {
       const t = p.tracks[i];
       if (!t) return p;
       const copy: Track = {
-        ...t, id: newId("trk"), name: `${t.name} copia`,
+        // The real name comes from the server (`predictable` leaves this op out): only the mock server gets here.
+        ...t, id: newId("trk"), name: `${t.name} copy`,
         clips: t.clips.map((c) => ({ ...c, id: newId("clip") })),
         effects: t.effects.map((e) => ({ ...e, id: newId("fx") })),
       };

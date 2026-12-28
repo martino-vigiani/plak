@@ -5,6 +5,7 @@ from typing import Any
 
 from . import files, paths
 from .jobs import JobCancelled, JobContext, JobError, job
+from .lang import t
 from .mixdown import FORMATS
 from .workers import WorkerCancelled, workers
 
@@ -16,7 +17,7 @@ def settle(store: Any, project_id: str, cancelled=None, timeout: float = 900) ->
     if not store.renderer.wait(project_id, timeout, cancelled):
         if cancelled and cancelled():
             raise JobCancelled
-        raise JobError("Le tracce non sono ancora pronte: la resa sta impiegando troppo")
+        raise JobError(t("The tracks are not ready yet: rendering is taking too long"))
 
 
 @job("export")
@@ -25,12 +26,12 @@ def export_job(
     stems: bool = False, target_lufs: float | None = None,
 ) -> dict[str, Any]:
     if format not in FORMATS:
-        raise JobError(f"Formato «{format}» sconosciuto: {', '.join(FORMATS)}")
+        raise JobError(t("Unknown format “{format}”: {formats}", format=format, formats=", ".join(FORMATS)))
     if target_lufs is not None and not -40 <= target_lufs <= -5:
-        raise JobError("«targetLufs» deve stare tra -40 e -5 (per lo streaming si usa -14)")
+        raise JobError(t("“targetLufs” must be between -40 and -5 (use -14 for streaming)"))
     if not ctx.project_id:
-        raise JobError("Manca il progetto da esportare")
-    ctx.progress(0.01, "Preparazione delle tracce")
+        raise JobError(t("There is no project to export"))
+    ctx.progress(0.01, t("Preparing tracks"))
     ctx.store.get_json(ctx.project_id)
     settle(ctx.store, ctx.project_id, ctx.cancelled)
     project = ctx.store.get(ctx.project_id)
@@ -38,11 +39,11 @@ def export_job(
     for track in project.tracks:
         for clip in track.clips:
             if clip.id in broken and not track.mute and not clip.muted:
-                raise JobError(f"«{track.name}» non è pronta: {broken[clip.id]}")
+                raise JobError(t("“{name}” is not ready: {reason}", name=track.name, reason=broken[clip.id]))
     if project.duration <= 0:
-        raise JobError("Il progetto è vuoto: non c'è niente da esportare")
+        raise JobError(t("The project is empty: there is nothing to export"))
     if (start or 0) < 0 or (start or 0) >= min(end or project.duration, project.duration):
-        raise JobError(f"Intervallo non valido: il progetto va da 0 a {project.duration:.1f} s")
+        raise JobError(t("Invalid range: the project runs from 0 to {end} s", end=f"{project.duration:.1f}"))
     work = paths.cache_dir() / f"export-{ctx.job.id}"
     try:
         return workers.call(

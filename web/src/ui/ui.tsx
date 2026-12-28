@@ -1,13 +1,18 @@
 /** Mattoni dell'interfaccia: cursore, pulsante a icona, menu, suggerimenti, avvisi. */
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type KeyboardEvent } from "react";
 import { create } from "zustand";
+import { t } from "../i18n.ts";
 import { draft, dropToast, useDraft, useStore, type Toast } from "../state/store.ts";
 import { useStay } from "./hooks.ts";
 import { byKey, useGlide } from "./motion.ts";
 
 export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(" ");
+
+/** A translated sentence with elements inside: each `{name}` becomes its part, wherever the language puts it. */
+export const rich = (text: string, parts: Record<string, ReactNode>): ReactNode[] =>
+  text.split(/\{(\w+)\}/).map((s, i) => (i % 2 ? <Fragment key={i}>{parts[s]}</Fragment> : s));
 
 export function Icon(p: { icon: LucideIcon; size?: number }) {
   const I = p.icon;
@@ -288,14 +293,14 @@ export function Toasts() {
     </div>
   );
 }
-function ToastView({ t, gone, paused, forget }: { t: Toast; gone?: "out" | "under"; paused: boolean; forget: (id: number) => void }) {
+function ToastView({ t: toast, gone, paused, forget }: { t: Toast; gone?: "out" | "under"; paused: boolean; forget: (id: number) => void }) {
   const ref = useRef<HTMLDivElement>(null), done = useRef(forget);
   done.current = forget;
   useEffect(() => {
     if (!gone && paused) return;
-    const k = setTimeout(() => (gone ? done.current(t.id) : dropToast(t.id)), gone ? LEAVE : t.ms);
+    const k = setTimeout(() => (gone ? done.current(toast.id) : dropToast(toast.id)), gone ? LEAVE : toast.ms);
     return () => clearTimeout(k);
-  }, [t, gone, paused]);
+  }, [toast, gone, paused]);
   // Si spinge via verso il bordo da cui è entrato: segue il dito, e un colpetto basta.
   const grab = (e: React.PointerEvent) => {
     const el = ref.current;
@@ -318,16 +323,16 @@ function ToastView({ t, gone, paused, forget }: { t: Toast; gone?: "out" | "unde
       if (u.timeStamp - last.t > 80) speed = 0;     // fermo prima di lasciare: non è un colpetto
       el.classList.remove("pulled");
       el.style.opacity = "";
-      if (u.type === "pointerup" && (by > el.offsetHeight * 0.45 || (by > 4 && speed > 0.11))) dropToast(t.id); else el.style.removeProperty("--pull");
+      if (u.type === "pointerup" && (by > el.offsetHeight * 0.45 || (by > 4 && speed > 0.11))) dropToast(toast.id); else el.style.removeProperty("--pull");
     };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   };
   return (
     <div className="toast" ref={ref} data-gone={gone} inert={!!gone} onPointerDown={grab}>
-      <span className="t">{t.text}</span>
-      {t.action
-        ? <button type="button" className="btn" onClick={() => { t.action?.run(); dropToast(t.id); }}>{t.action.label}</button>
-        : <IconButton icon={X} label="Chiudi" small onClick={() => dropToast(t.id)} />}
+      <span className="t">{toast.text}</span>
+      {toast.action
+        ? <button type="button" className="btn" onClick={() => { toast.action?.run(); dropToast(toast.id); }}>{toast.action.label}</button>
+        : <IconButton icon={X} label={t("Close")} small onClick={() => dropToast(toast.id)} />}
     </div>
   );
 }

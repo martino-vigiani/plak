@@ -1,5 +1,6 @@
 /** Pezzi caricati a parte, e cosa succede quando uno non arriva: mai una pagina vuota. */
 import { Component, lazy, useState, type ComponentType, type JSX, type ReactNode } from "react";
+import { t } from "../i18n.ts";
 
 type Module<P> = { default: ComponentType<P> };
 
@@ -52,11 +53,11 @@ export class Guard extends Component<{ children: ReactNode; whole?: boolean; onC
     const close = this.props.onClose;
     return (
       <div className={this.props.whole ? "lost" : "broken"} role="alert">
-        {this.props.whole ? <h1>Qualcosa si è inceppato</h1> : <b>Questa parte non si è aperta</b>}
-        <p className="dim">Il lavoro è salvato: basta ricaricare la pagina.</p>
+        {this.props.whole ? <h1>{t("Something went wrong")}</h1> : <b>{t("This part didn’t open")}</b>}
+        <p className="dim">{t("Your work is saved: just reload the page.")}</p>
         <span className="acts">
-          <button type="button" className="btn main" onClick={() => location.reload()}>Ricarica</button>
-          {close && <button type="button" className="btn" onClick={() => { this.setState({ broken: null }); close(); }}>Chiudi</button>}
+          <button type="button" className="btn main" onClick={() => location.reload()}>{t("Reload")}</button>
+          {close && <button type="button" className="btn" onClick={() => { this.setState({ broken: null }); close(); }}>{t("Close")}</button>}
         </span>
       </div>
     );

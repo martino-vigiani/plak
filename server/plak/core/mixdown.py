@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from . import assets, paths
+from . import assets, lang, paths
 from .cover import fetch_cover
 from .errors import PlakError
 from .models import SAMPLE_RATE, Project
@@ -46,7 +46,7 @@ def render(
 
     end = project.duration if end is None else end
     if end <= start:
-        raise ExportError("Non c'è audio in questo punto: la fine viene prima dell'inizio" if end else "Il progetto è vuoto")
+        raise ExportError(lang.t("There is no audio here: the end comes before the start") if end else lang.t("The project is empty"))
     return engine_native.render(project, read_pcm, start, end, track_ids=track_ids, apply_master=apply_master, tail=tail, progress=progress)
 
 
@@ -94,13 +94,13 @@ def trim_tail(audio: np.ndarray, minimum: int) -> np.ndarray:
 
 # --- file --------------------------------------------------------------------------
 
-def clean_name(text: str, fallback: str = "Senza titolo") -> str:
+def clean_name(text: str, fallback: str | None = None) -> str:
     """Un nome di file leggibile e sicuro."""
     text = re.sub(r"[\x00-\x1f\x7f/\\:*?\"<>|]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" .")
     while len(text.encode()) > 160:
         text = text[:-1]
-    return text.strip(" .") or fallback
+    return text.strip(" .") or fallback or lang.t("Untitled")
 
 
 def free_path(folder: Path, stem: str, suffix: str) -> Path:
@@ -134,7 +134,7 @@ def write_file(path: Path, audio: np.ndarray, fmt: str, tags: dict[str, str], co
         return
     ffmpeg = shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if Path(p).exists()), None)
     if ffmpeg is None:
-        raise ExportError("Per questo formato serve ffmpeg (brew install ffmpeg)")
+        raise ExportError(lang.t("This format needs ffmpeg (brew install ffmpeg)"))
     # Al FLAC arrivano 24 bit già con dither; ai formati compressi i float originali. Per un tubo: niente file di passaggio.
     command = [ffmpeg, "-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "s24le" if fmt == "flac" else "f32le", "-ar", str(SAMPLE_RATE), "-ac", "2", "-i", "pipe:0"]
     if cover:
@@ -173,9 +173,9 @@ def write_file(path: Path, audio: np.ndarray, fmt: str, tags: dict[str, str], co
         errors = said.read().strip()
     if child.returncode:
         if cover:  # una copertina strana non deve costare l'esportazione
-            log.warning("copertina scartata: %s", errors[-300:])
+            log.warning("cover discarded: %s", errors[-300:])
             return write_file(path, audio, fmt, tags)
-        raise ExportError(f"ffmpeg non è riuscito: {errors.splitlines()[-1] if errors else child.returncode}")
+        raise ExportError(lang.t("ffmpeg failed: {error}", error=errors.splitlines()[-1] if errors else child.returncode))
 
 
 def _aac(ffmpeg: str) -> str:
@@ -201,7 +201,7 @@ def export_files(
     cover = fetch_cover(p.source.thumbnail, paths.projects_dir() / p.id, folder)
     suffix = "." + FORMATS[format]
 
-    progress(0.05, "Mix delle tracce")
+    progress(0.05, lang.t("Mixing tracks"))
     passes = iter((0.05, 0.25, 0.35, 0.42))  # con targetLufs si mescola più volte
     steps = iter((0.45 if target_lufs is None else 0.2, 0.1, 0.07, 0.05))
 
@@ -213,7 +213,7 @@ def export_files(
         audio = make(p)
     else:
         p, audio = reach_loudness(p, target_lufs, make)
-    progress(0.5, "Scrittura del file")
+    progress(0.5, lang.t("Writing the file"))
     temp = folder / ("mix" + suffix)
     write_file(temp, audio, format, tags, cover)
     result: dict[str, Any] = {
@@ -225,7 +225,7 @@ def export_files(
         solo_off = p.model_copy(update={"tracks": [t.model_copy(update={"solo": False}) for t in p.tracks]})
         tracks = [t for t in p.tracks if t.clips and not t.mute]
         for i, track in enumerate(tracks):
-            progress(0.55 + 0.4 * i / len(tracks), f"Esportazione di {track.name}")
+            progress(0.55 + 0.4 * i / len(tracks), lang.t("Exporting {name}", name=track.name))
             stem = render(solo_off, first, last, track_ids=[track.id], apply_master=False, tail=tail)[:len(audio)]
             name = f"{i + 1:02d} {clean_name(track.name)}{suffix}"
             write_file(folder / name, stem, format, {**tags, "title": f"{tags['title']} ({track.name})"})
@@ -235,7 +235,7 @@ def export_files(
     shutil.move(temp, final)
     result |= {"file": final.name, "path": str(final), "size": final.stat().st_size}
     if made:
-        stems_dir = free_path(out, f"{final.stem} (tracce)", "")
+        stems_dir = free_path(out, lang.t("{name} (stems)", name=final.stem), "")
         stems_dir.mkdir()
         for path, name in made:
             shutil.move(path, stems_dir / name)

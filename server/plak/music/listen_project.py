@@ -22,7 +22,7 @@ def _is_percussion(track: Track) -> bool:
     try:
         from plak.instruments import catalog
 
-        return catalog.get(track.instrument).family in ("Batterie", "Percussioni")
+        return catalog.get(track.instrument).family in ("Batterie", "Percussioni")  # it
     except Exception:     # strumento sconosciuto: lo si tratta come intonato
         return False
 
@@ -47,8 +47,8 @@ def _notes(track: Track, start: float, end: float) -> list[dict[str, Any]] | Non
 
 
 def _genre(project: Project) -> str | None:
-    """Il genere, se il brano nasce da `create_beat` («beat Trap, seme 7»)."""
-    names = [m[1] for t in project.tracks if (m := re.match(r"beat (.+), seme \d+", t.origin or ""))]
+    """Il genere, se il brano nasce da `create_beat` («beat Trap, seme 7», "beat Trap, seed 7")."""
+    names = [m[1] for t in project.tracks if (m := re.match(r"beat (.+), (?:seme|seed) \d+", t.origin or ""))]  # it
     return max(set(names), key=names.count) if names and len(names) * 2 > len(project.tracks) else None
 
 

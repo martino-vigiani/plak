@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useRef } from "react";
+import { t } from "../i18n.ts";
 import { get, set, toast, useStore, type Shot } from "../state/store.ts";
 import { useLast, useModal } from "../ui/hooks.ts";
 import { useFlow } from "../ui/motion.ts";
@@ -33,12 +34,12 @@ async function pack(file: File): Promise<Shot> {
 /** Mette le immagini nella riga di Claude, pronte per il prossimo messaggio. */
 export async function attach(files: File[]): Promise<void> {
   const room = MOST - get().shots.length;
-  if (files.length > room) toast(`Al massimo ${MOST} immagini per messaggio`);
+  if (files.length > room) toast(t("Up to {n} images per message", { n: MOST }));
   for (const f of files.slice(0, Math.max(0, room))) {
-    try { const shot = await pack(f); set((s) => ({ shots: [...s.shots, shot] })); } catch { toast(`«${f.name}» non si apre come immagine`, { tone: "error" }); }
+    try { const shot = await pack(f); set((s) => ({ shots: [...s.shots, shot] })); } catch { toast(t("“{name}” won’t open as an image", { name: f.name }), { tone: "error" }); }
   }
   if (get().chatBusy) set({ chatOpen: true });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>("#chiedi")?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>("#chiedi")?.focus()); // it
 }
 export function chooseImages(): void {
   const i = document.createElement("input");
@@ -59,8 +60,9 @@ export function Shots() {
     <div className={cx("unfold", shots.length > 0 && "open")} inert={!shots.length}><div><div className="shots" ref={row}>
       {shown.map((s, i) => (
         <div key={s.id} data-flow={s.id} className="shot">
-          <button type="button" className="see" aria-label={`Ingrandisci l'immagine ${i + 1}`} onClick={() => look(s.url)}><img src={s.url} alt="" /></button>
-          <button type="button" className="off" aria-label={`Togli l'immagine ${i + 1}`} onClick={() => { dropShots([s.id]); document.querySelector<HTMLElement>("#chiedi")?.focus(); }}><Icon icon={X} size={12} /></button>
+          <button type="button" className="see" aria-label={t("Enlarge image {n}", { n: i + 1 })} onClick={() => look(s.url)}><img src={s.url} alt="" /></button>
+          <button type="button" className="off" aria-label={t("Remove image {n}", { n: i + 1 })} onClick={() => { dropShots([s.id]); document.querySelector<HTMLElement>("#chiedi")?.focus(); // it
+          }}><Icon icon={X} size={12} /></button>
         </div>
       ))}
     </div></div></div>
@@ -71,9 +73,9 @@ export const look = (url: string): void => set({ dialog: "look", look: url });
 export function Look() {
   const { ref, onClose } = useModal("look"), url = useStore((s) => s.look);
   return (
-    <dialog ref={ref} className="look" aria-label="Immagine" {...{ closedby: "any" }} onClose={onClose}>
-      {url && <img src={url} alt="Immagine allegata" onClick={() => ref.current?.close()} />}
-      <IconButton icon={X} label="Chiudi" onClick={() => ref.current?.close()} />
+    <dialog ref={ref} className="look" aria-label={t("Image")} {...{ closedby: "any" }} onClose={onClose}>
+      {url && <img src={url} alt={t("Attached image")} onClick={() => ref.current?.close()} />}
+      <IconButton icon={X} label={t("Close")} onClick={() => ref.current?.close()} />
     </dialog>
   );
 }

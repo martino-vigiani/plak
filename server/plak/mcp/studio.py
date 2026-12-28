@@ -100,13 +100,13 @@ class Studio:
         if len(projects) == 1:
             return projects[0]["id"]
         if not projects:
-            raise ToolError("Non c'è nessun progetto. Creane uno con `create_beat`, `import_song` o "
-                            "`manage_projects` (azione «crea»).")
-        raise ToolError(f"Quale progetto? Indicalo in `progetto`: {describe(projects[:8])}.")
+            raise ToolError("There is no project. Make one with `create_beat`, `import_song` or "
+                            "`manage_projects` (action “create”).")
+        raise ToolError(f"Which project? Give it in `project`: {describe(projects[:8])}.")
 
     def _lookup(self, ref: str) -> str:
         projects = self.summaries()
-        text = fold(ref.strip("«» "))
+        text = fold(ref.strip("«»“” "))
         for test in (lambda p: p["id"] == ref,
                      lambda p: fold(p["name"]) == text,
                      lambda p: text in fold(p["name"])):
@@ -114,8 +114,8 @@ class Studio:
             if len(found) == 1:
                 return found[0]["id"]
             if found:
-                raise ToolError(f"Più progetti corrispondono a {fmt.quote(ref)}: {describe(found)}. Indica l'id.")
-        raise ToolError(f"Nessun progetto {fmt.quote(ref)}. Ci sono: {describe(projects[:12]) or 'nessuno'}.")
+                raise ToolError(f"Several projects match {fmt.quote(ref)}: {describe(found)}. Give the id.")
+        raise ToolError(f"No project {fmt.quote(ref)}. There are: {describe(projects[:12]) or 'none'}.")
 
     def project(self, ref: str = "") -> dict[str, Any]:
         pid = self.project_id(ref)
@@ -138,7 +138,7 @@ class Studio:
 
     def apply(self, project_id: str, ops: list[dict[str, Any]], label: str) -> dict[str, Any]:
         if not ops:
-            raise ToolError("Non c'è niente da cambiare.")
+            raise ToolError("There is nothing to change.")
         self.worked(project_id)
         return self.demone.post(f"/api/projects/{project_id}/ops",
                                 {"ops": ops, "label": labels.tidy(label), "author": "claude"})
@@ -162,12 +162,12 @@ class Studio:
             time.sleep(0.5)
         note = ""
         if "pending" in states:
-            note = f"Attenzione: {states.count('pending')} clip non sono ancora pronte, si sente la versione prima."
+            note = f"Warning: {states.count('pending')} clips are not ready yet, you hear the previous version."
         if "error" in states:
             silent = [f"{fmt.quote(t['name'], 40)} ({t.get('instrument') or 'audio'})" for t in project["tracks"]
                       if any(c.get("renderStatus") == "error" for c in t["clips"])]
-            note += (f" NON SUONANO, quindi mancano da quello che senti: {', '.join(silent)}. Di solito lo strumento "
-                     "non è installato (scripts/install-instruments.py): in attesa usane un altro.")
+            note += (f" NOT PLAYING, so they are missing from what you hear: {', '.join(silent)}. Usually the instrument "
+                     "is not installed (scripts/install-instruments.py): use another one meanwhile.")
         return project, note.strip()
 
     def start_job(self, kind: str, params: dict[str, Any], project_id: str | None = None) -> dict[str, Any]:
@@ -205,17 +205,17 @@ class Studio:
 def pending(job: dict[str, Any]) -> str:
     """Il job non è finito entro l'attesa: come proseguire."""
     percent = round(float(job.get("progress") or 0) * 100)
-    what = fmt.clean(job.get("message") or "in corso", 80)
-    state = "in coda" if job["status"] == "queued" else f"{percent}%"
-    return (f"Ancora in corso ({state}, {what}). Chiama `wait_for_job` con job=\"{job['id']}\" "
-            "per seguirlo: va avanti anche da solo.")
+    what = fmt.clean(job.get("message") or "running", 80)
+    state = "queued" if job["status"] == "queued" else f"{percent}%"
+    return (f"Still running ({state}, {what}). Call `wait_for_job` with job=\"{job['id']}\" "
+            "to follow it: it goes on by itself too.")
 
 
 def check(job: dict[str, Any]) -> None:
     if job["status"] == "error":
-        raise ToolError(f"Il lavoro non è riuscito: {fmt.clean(job.get('error') or job.get('message'), 300, quotes=True)}")
+        raise ToolError(f"The job failed: {fmt.clean(job.get('error') or job.get('message'), 300, quotes=True)}")
     if job["status"] == "cancelled":
-        raise ToolError("Il lavoro è stato annullato.")
+        raise ToolError("The job was cancelled.")
 
 
 def describe(projects: list[dict[str, Any]]) -> str:

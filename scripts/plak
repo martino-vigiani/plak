@@ -12,7 +12,16 @@ python="$server/.venv/bin/python"
 if [ ! -x "$python" ]; then
   uv="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin" command -v uv || true)"
   if [ -z "$uv" ]; then
-    echo "Manca «uv», che serve per preparare Plak la prima volta. Si installa con: brew install uv" >&2
+    # Python non c'è ancora: la lingua scelta si legge a mano, come fa plak/core/lang.py.
+    lang="$PLAK_LANG"
+    if [ "$lang" != en ] && [ "$lang" != it ]; then
+      grep -Eqs '"language"[[:space:]]*:[[:space:]]*"it"' "${PLAK_HOME:-$HOME/Library/Application Support/Plak}/settings.json" && lang=it
+    fi
+    if [ "$lang" = it ]; then
+      echo "Manca «uv», che serve per preparare Plak la prima volta. Si installa con: brew install uv" >&2
+    else
+      echo "Plak needs “uv” to set itself up the first time. Install it with: brew install uv" >&2
+    fi
     exit 1
   fi
   "$uv" sync --project "$server" --quiet

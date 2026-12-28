@@ -18,6 +18,8 @@ import threading
 import types
 
 FILE = "attrezzo.py"
+# azione → il nome della funzione: quello italiano di prima vale ancora, e se c'è è il suo
+FUNZIONI = {"esegui": ("esegui", "run"), "prova": ("prova", "test")}  # it
 
 
 class ErrorePlak(Exception):
@@ -30,7 +32,9 @@ def _semplice(v):
         return v.tolist()
     if isinstance(v, (set, tuple)):
         return list(v)
-    raise TypeError(f"{type(v).__name__} non si può mandare a Plak: servono numeri, testi, liste e dizionari")
+    from plak.core.lang import t
+
+    raise TypeError(t("{type} can’t be sent to Plak: use numbers, text, lists and dictionaries", type=type(v).__name__))
 
 
 def _limiti(secondi: int) -> None:
@@ -58,21 +62,39 @@ def _guasto(exc: BaseException) -> dict:
     return {"tipo": tipo, "messaggio": str(exc)[:1500], "righe": righe[-4:]}
 
 
+def _lingua(file: str) -> None:
+    """`plak.core.lang` è l'unico pezzo di Plak che c'è anche qui: serve alle scritte che restano (storico, nomi di tracce, errori).
+    La lingua arriva nell'ambiente (`PLAK_LANG`), quindi le impostazioni non si leggono."""
+    for nome in ("plak", "plak.core", "plak.core.paths"):
+        sys.modules[nome] = modulo = types.ModuleType(nome)
+        modulo.__path__ = []
+    core = sys.modules["plak.core"]
+    sys.modules["plak"].core, core.paths = core, sys.modules["plak.core.paths"]
+    spec = importlib.util.spec_from_file_location("plak.core.lang", file)
+    core.lang = sys.modules["plak.core.lang"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(core.lang)
+
+
 def _pronti(file: str) -> None:
-    """`suoni` c'è sempre, ma si carica (con scipy) solo quando qualcuno lo usa."""
-    spec = importlib.util.spec_from_file_location("suoni", file, loader=importlib.util.LazyLoader(importlib.machinery.SourceFileLoader("suoni", file)))
-    sys.modules["suoni"] = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sys.modules["suoni"])
+    """`sounds` (o `suoni`) c'è sempre, ma si carica (con scipy) solo quando qualcuno lo usa."""
+    spec = importlib.util.spec_from_file_location("suoni", file, loader=importlib.util.LazyLoader(importlib.machinery.SourceFileLoader("suoni", file)))  # it
+    sys.modules["sounds"] = sys.modules["suoni"] = importlib.util.module_from_spec(spec)  # it
+    spec.loader.exec_module(sys.modules["suoni"])  # it
 
 
 def _al_volo(codice: str, o, np):
-    """Uno script senza `esegui`: ha già `o`, `np`, `SR` e `suoni`, e vale ciò che vale la sua ultima riga."""
-    albero, casa = ast.parse(codice, FILE), {"o": o, "np": np, "SR": 48_000, "suoni": sys.modules["suoni"], "__name__": "codice"}
+    """Uno script senza `run`: ha già `o`, `np`, `SR` e `sounds`, e vale ciò che vale la sua ultima riga."""
+    suoni = sys.modules["suoni"]  # it
+    albero, casa = ast.parse(codice, FILE), {"o": o, "np": np, "SR": 48_000, "sounds": suoni, "suoni": suoni, "__name__": "codice"}  # it
     ultima = albero.body.pop() if albero.body and isinstance(albero.body[-1], ast.Expr) else None
     exec(compile(albero, FILE, "exec"), casa)
     if ultima:
         return eval(compile(ast.Expression(ultima.value), FILE, "eval"), casa)
-    return casa["esegui"](o) if callable(casa.get("esegui")) else None
+    if callable(casa.get("esegui")):
+        return casa["esegui"](o)
+    # `run` è un nome comune: è il programma solo se prende `o`
+    run = casa.get("run")
+    return run(o) if getattr(getattr(run, "__code__", None), "co_varnames", ())[:1] == ("o",) else None
 
 
 def main() -> None:
@@ -87,13 +109,14 @@ def main() -> None:
     import numpy as np
 
     if not _chiuso():
-        sys.exit("il recinto non è attivo")
+        sys.exit("the sandbox is not active")
     _limiti(secondi)
+    _lingua(os.path.join(os.path.dirname(qui), "core", "lang.py"))
     spec = importlib.util.spec_from_file_location("banco", os.path.join(qui, "banco.py"))
     banco = importlib.util.module_from_spec(spec)
     sys.modules["banco"] = banco
     spec.loader.exec_module(banco)
-    _pronti(os.path.join(qui, "suoni.py"))
+    _pronti(os.path.join(qui, "suoni.py"))  # it
     uno, conto = threading.Lock(), iter(range(1, 1 << 40))
 
     def scrivi(cosa: dict) -> None:
@@ -105,8 +128,8 @@ def main() -> None:
         if not riga:
             os._exit(3)     # il demone non c'è più
         cosa = json.loads(riga)
-        if "suono" in cosa:
-            cosa["vale"] = np.empty(cosa["suono"], np.float32)
+        if "suono" in cosa:  # it
+            cosa["vale"] = np.empty(cosa["suono"], np.float32)  # it
             if cosa["vale"].size and dentro.readinto(cosa["vale"]) != cosa["vale"].nbytes:
                 os._exit(3)
         return cosa
@@ -119,20 +142,22 @@ def main() -> None:
                 dati["audio"] = {"npy": file}
             scrivi({"chiama": nome, "dati": dati})
             risposta = leggi()
-        if "errore" in risposta:
-            raise ErrorePlak(risposta["errore"])
+        if "errore" in risposta:  # it
+            raise ErrorePlak(risposta["errore"])  # it
         return risposta["vale"]
 
     ordine = leggi()
     try:
-        o = banco.Banco(chiama, ordine["progetto"])
+        o = banco.Banco(chiama, ordine["progetto"])  # it
         if ordine["azione"] == "codice":
             detto = _al_volo(ordine["codice"], o, np)
         else:
             attrezzo = types.ModuleType("attrezzo")
             sys.modules["attrezzo"] = attrezzo
             exec(compile(ordine["codice"], FILE, "exec"), attrezzo.__dict__)
-            detto = getattr(attrezzo, ordine["azione"])(o, **ordine["parametri"])
+            nomi = FUNZIONI[ordine["azione"]]
+            funzione = next((f for n in nomi if callable(f := attrezzo.__dict__.get(n))), None) or getattr(attrezzo, nomi[-1])
+            detto = funzione(o, **ordine["parametri"])
         if detto is not None and not isinstance(detto, str):
             detto = json.dumps(detto, ensure_ascii=False, default=lambda v: v.tolist() if hasattr(v, "tolist") and getattr(v, "size", 0) <= 2000 else str(v))
         esito = {"fine": (detto or "")[:20_000]}

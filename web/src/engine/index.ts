@@ -1,4 +1,5 @@
 /** Motore audio della dashboard: worklet wasm + worker, dietro l'interfaccia di types.ts. */
+import { mark, t } from "../i18n.ts";
 import type { Project } from "../types.ts";
 import { AudibleClock, Playhead } from "./clock.ts";
 import type { FromWorker, ToWorker } from "./messages.ts";
@@ -18,6 +19,9 @@ type EventName = "state" | "ended" | "error";
 interface Override { track: string | null; fx: string | null; param: string; value: number | string | boolean; at: number }
 
 /** Guasto che impedisce di sentire qualunque cosa. */
+// The worker can’t see the page, so it doesn’t know the language: it sends English and it is translated here.
+mark("The audio engine didn’t load."); mark("Can’t read a track");
+
 export class EngineFailure extends Error { override name = "EngineFailure"; }
 
 class Engine implements AudioEngine {
@@ -66,8 +70,8 @@ class Engine implements AudioEngine {
   private previewId = 0;
 
   constructor() {
-    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => (data.fatal ? this.fail(data.message) : this.emit("error", data.message));
-    this.worker.onerror = () => this.fail("Il motore audio si è fermato.");
+    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => (data.fatal ? this.fail(t(data.message)) : this.emit("error", t(data.message)));
+    this.worker.onerror = () => this.fail(t("The audio engine stopped."));
     navigator.mediaDevices?.addEventListener?.("devicechange", () => this.deviceChanged());
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && this._playing) void this.check();
@@ -103,7 +107,7 @@ class Engine implements AudioEngine {
     node.onprocessorerror = () => void this.heal();
     node.port.onmessage = ({ data }: MessageEvent<Float64Array | { failed: string }>) => {
       if (data instanceof Float64Array) this.status(data);
-      else { console.error(data.failed); this.fail("Il motore audio non parte."); }
+      else { console.error(data.failed); this.fail(t("The audio engine won’t start.")); }
     };
     node.connect(ctx.destination);
     const { port1, port2 } = new MessageChannel();
@@ -140,7 +144,7 @@ class Engine implements AudioEngine {
   }
   private async heal(): Promise<void> {
     if (this.healing || this.dead) return;
-    if (++this.vain > 3) return this.fail("L'uscita audio non risponde.");
+    if (++this.vain > 3) return this.fail(t("The audio output isn’t responding."));
     this.healing = true;
     try {
       const at = this.position;
@@ -168,7 +172,7 @@ class Engine implements AudioEngine {
       }
     } catch {
       this._playing = false;
-      this.emit("error", "L'uscita audio non risponde. Premere play per riprovare.");
+      this.emit("error", t("The audio output isn’t responding. Press play to try again."));
       this.emit("state");
     } finally {
       this.healing = false;
@@ -269,7 +273,7 @@ class Engine implements AudioEngine {
     this.lastStatus = performance.now();
     this.resume().catch((e: unknown) => {
       this._playing = false;
-      this.emit("error", e instanceof Error && e.name === "NotAllowedError" ? "Per far partire l'audio serve un clic nella pagina" : "L'audio non parte");
+      this.emit("error", e instanceof Error && e.name === "NotAllowedError" ? t("Click the page to start the audio") : t("The audio won’t start"));
       this.emit("state");
     });
     this.watch();
@@ -437,7 +441,7 @@ class Engine implements AudioEngine {
     this.stopAudition();
     const id = ++this.previewId;
     const [r] = await Promise.all([fetch(url), this.resume()]);
-    if (!r.ok) throw new Error("L'anteprima non si riesce a caricare");
+    if (!r.ok) throw new Error(t("Can’t load the preview"));
     const ctx = this.ctx!;
     const audio = await ctx.decodeAudioData(await r.arrayBuffer());
     if (id !== this.previewId || ctx !== this.ctx) return;

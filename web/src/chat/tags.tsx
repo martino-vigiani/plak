@@ -1,5 +1,6 @@
 import { AudioLines, Bookmark, Globe, MapPin, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
 import { clock, keyName, num } from "../model/format.ts";
 import { api, type Tool } from "../state/api.ts";
@@ -9,12 +10,12 @@ import { Icon } from "../ui/ui.tsx";
 
 /** Una cosa che si può indicare con «@»: `hint` si legge accanto, `words` serve solo a trovarla. */
 interface Entry extends Tag { group: string; hint: string; words?: string; color?: string }
-const ICONS: Partial<Record<Tag["kind"], LucideIcon>> = { punto: MapPin, progetto: AudioLines, salvato: Bookmark, attrezzo: Wrench };
+const ICONS: Partial<Record<Tag["kind"], LucideIcon>> = { punto: MapPin, progetto: AudioLines, salvato: Bookmark, attrezzo: Wrench }; // it
 /** La rete: sta fra gli attrezzi, ma è di Claude. */
 export const NET = "search_web";
 /** Tutti i salvati insieme. Vale anche scritto per intero, senza sceglierlo dall'elenco. */
 const ALL: Tag = { kind: "salvato", id: "tutti", name: "bookmarks" };
-const FEW: Record<Tag["kind"], number> = { traccia: 12, punto: 8, progetto: 8, salvato: 6, attrezzo: 8 };       // quante se ne vedono senza aver scritto niente
+const FEW: Record<Tag["kind"], number> = { traccia: 12, punto: 8, progetto: 8, salvato: 6, attrezzo: 8 };       // quante se ne vedono senza aver scritto niente // it
 const plain = (s: string): string => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/_/g, " ");
 const short = (s: string): string => s.replace(/[\n@]+/g, " ").trim().slice(0, 60);
 
@@ -28,17 +29,19 @@ function useEntries(on: boolean): Entry[] {
     const parts = project.sections.map((s): Entry => {
       const n = (seen.get(s.label) ?? 0) + 1, more = project.sections.filter((x) => x.label === s.label).length > 1;
       seen.set(s.label, n);
-      return { kind: "punto", id: `${s.start}-${s.end}`, name: more ? `${s.label} ${n}` : s.label, group: "Punti del brano", hint: at(s.start, s.end) };
+      const id = `${s.start}-${s.end}`, name = more ? `${s.label} ${n}` : s.label;
+      return { kind: "punto", id, name, group: t("Places in the song"), hint: at(s.start, s.end) }; // it
     });
     return [
-      ...project.tracks.map((t): Entry => ({ kind: "traccia", id: t.id, name: t.name, group: "Tracce", hint: t.mute ? "muta" : "", words: t.role, color: tone(t.color, dark).css })),
-      ...(project.markers ?? []).map((m, i): Entry => ({ kind: "punto", id: m.id, name: m.text || `Punto ${i + 1}`, group: "Punti del brano", hint: at(m.start, m.end), words: "segnaposto" })),
+      ...project.tracks.map((x): Entry => ({ kind: "traccia", id: x.id, name: x.name, group: t("Tracks"), hint: x.mute ? t("muted##track") : "", words: x.role, color: tone(x.color, dark).css })), // it
+      ...(project.markers ?? []).map((m, i): Entry => ({ kind: "punto", id: m.id, name: m.text || t("Marker {n}", { n: i + 1 }), group: t("Places in the song"), hint: at(m.start, m.end), words: "marker segnaposto" })), // it
       ...parts,
-      ...(projects ?? []).filter((p) => p.id !== project.id).map((p): Entry => ({ kind: "progetto", id: p.id, name: p.name, group: "Progetti", hint: [p.bpm && `${num(p.bpm, 0)} bpm`, keyName(p.key)].filter(Boolean).join(" · "), words: p.source.artist })),
-      { ...ALL, group: "Salvati", hint: !saved?.length ? "Ancora vuoto: si salva una traccia col segnalibro accanto al nome" : saved.length > 1 ? `Tutti i salvati, ${saved.length}` : "Il salvato che c'è", words: "segnalibri preferiti salvati" } as Entry,
-      ...(saved ?? []).map((s): Entry => ({ kind: "salvato", id: s.id, name: s.name, group: "Salvati", hint: s.pieces ? `Insieme di ${s.pieces.length}, da ${s.projectName}` : s.projectName, words: [s.note, ...(s.pieces ?? []).map((p) => p.name)].join(" ") })),
-      ...(web ? [{ kind: "attrezzo", id: NET, name: NET, group: "Attrezzi", hint: "Cerca online e legge le pagine", words: "rete internet web" } as Entry] : []),
-      ...[...kit].sort((a, b) => Number(a.serie) - Number(b.serie)).map((t): Entry => ({ kind: "attrezzo", id: t.nome, name: t.nome, group: "Attrezzi", hint: t.descrizione })),
+      ...(projects ?? []).filter((p) => p.id !== project.id).map((p): Entry => ({ kind: "progetto", id: p.id, name: p.name, group: t("Projects"), hint: [p.bpm && `${num(p.bpm, 0)} bpm`, keyName(p.key)].filter(Boolean).join(" · "), words: p.source.artist })), // it
+      { ...ALL, group: t("Saved"), hint: !saved?.length ? t("Nothing yet: save a track with the bookmark next to its name") : saved.length > 1 ? t("Everything saved, {n}", { n: saved.length }) : t("The one saved item"),
+        words: "bookmarks favorites saved segnalibri preferiti salvati" } as Entry, // it
+      ...(saved ?? []).map((s): Entry => ({ kind: "salvato", id: s.id, name: s.name, group: t("Saved"), hint: s.pieces ? t("Set of {n}, from {name}", { n: s.pieces.length, name: s.projectName }) : s.projectName, words: [s.note, ...(s.pieces ?? []).map((p) => p.name)].join(" ") })), // it
+      ...(web ? [{ kind: "attrezzo", id: NET, name: NET, group: t("Tools##claude"), hint: t("Searches online and reads pages"), words: "internet web online rete" } as Entry] : []), // it
+      ...[...kit].sort((a, b) => Number(a.serie) - Number(b.serie)).map((x): Entry => ({ kind: "attrezzo", id: x.nome, name: x.nome, group: t("Tools##claude"), hint: x.descrizione })), // it
     ].map((e) => ({ ...e, name: short(e.name) })).filter((e) => e.name);
   }, [on, project, projects, saved, kit, dark, web]);
 }
@@ -59,11 +62,11 @@ function search(all: Entry[], q: string): Entry[] {
 /** Quelle ancora scritte nel testo, la più lunga prima: «@Voce 2» non è «@Voce». */
 export const still = (text: string, tags: Tag[]): Tag[] => {
   let left = text;
-  return [...tags].sort((a, b) => b.name.length - a.name.length).filter((t) => { const has = left.includes(`@${t.name}`); left = left.replaceAll(`@${t.name}`, " "); return has; });
+  return [...tags].sort((a, b) => b.name.length - a.name.length).filter((x) => { const has = left.includes(`@${x.name}`); left = left.replaceAll(`@${x.name}`, " "); return has; });
 };
 /** Il testo a pezzi: dispari le cose indicate. */
 export const cut = (text: string, tags: Tag[]): string[] => {
-  const names = still(text, tags).map((t) => `@${t.name}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const names = still(text, tags).map((x) => `@${x.name}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return names.length ? text.split(new RegExp(`(${names.join("|")})`)) : [text];
 };
 
@@ -72,7 +75,7 @@ export function useTags(box: RefObject<HTMLTextAreaElement | null>, text: string
   const [caret, setCaret] = useState(0), [i, setI] = useState(0), [shut, setShut] = useState(-1), [focus, setFocus] = useState(false);
   const chosen = useRef<Tag[]>(writing.tags), next = useRef<number | null>(null);
   const hit = /(?:^|[\s(«"'’])@([^\n@]{0,40})$/.exec(text.slice(0, caret)), q = hit?.[1] ?? "", from = hit ? caret - q.length - 1 : -1;
-  const taken = chosen.current.some((t) => q === t.name || q.startsWith(`${t.name} `));
+  const taken = chosen.current.some((x) => q === x.name || q.startsWith(`${x.name} `));
   const want = focus && !!hit && !taken && from !== shut, all = useEntries(want);
   const list = useMemo(() => (want ? search(all, q) : []), [want, all, q]), open = list.length > 0, here = Math.min(i, list.length - 1);
   useLayoutEffect(() => { if (next.current !== null) { box.current?.setSelectionRange(next.current, next.current); setCaret(next.current); next.current = null; } }, [text, box]);
@@ -81,17 +84,17 @@ export function useTags(box: RefObject<HTMLTextAreaElement | null>, text: string
   const pick = (e: Entry | undefined) => {
     if (!e) return;
     const { kind, id, name } = e, tail = text.slice(caret);
-    chosen.current = [...chosen.current.filter((t) => t.name !== name), { kind, id, name }];
+    chosen.current = [...chosen.current.filter((x) => x.name !== name), { kind, id, name }];
     next.current = from + name.length + 2;
     setText(`${text.slice(0, from)}@${name}${tail.startsWith(" ") ? "" : " "}${tail}`);
     box.current?.focus();
   };
-  const now = () => still(text, /@bookmarks(?![\p{L}\p{N}_])/u.test(text) && !chosen.current.some((t) => t.name === ALL.name) ? [...chosen.current, ALL] : chosen.current);
+  const now = () => still(text, /@bookmarks(?![\p{L}\p{N}_])/u.test(text) && !chosen.current.some((x) => x.name === ALL.name) ? [...chosen.current, ALL] : chosen.current);
   const track = () => { const el = box.current; if (el) setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : -1); };
   return {
     open, track, list, here, pick, setI,
     tags: now(),
-    take: () => { const t = now(); chosen.current = []; return t; },
+    take: () => { const taking = now(); chosen.current = []; return taking; },
     /** Riprendendo un messaggio, ciò che indicava resta indicato. */
     give: (l: Tag[]) => { chosen.current = [...chosen.current, ...l]; },
     onFocus: () => setFocus(true), onBlur: () => setFocus(false),
@@ -114,7 +117,7 @@ export function TagList({ list, here, pick, setI }: { list: Entry[]; here: numbe
   useEffect(() => { ref.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [here, list]);
   let group = "";
   return (
-    <div className="tags" id="tags" role="listbox" aria-label="Indica qualcosa" ref={ref} onPointerDown={(e) => e.preventDefault()}>
+    <div className="tags" id="tags" role="listbox" aria-label={t("Mention something")} ref={ref} onPointerDown={(e) => e.preventDefault()}>
       {list.map((e, k) => {
         const title = e.group !== group ? (group = e.group) : null, icon = e.id === NET ? Globe : ICONS[e.kind];
         return (

@@ -43,7 +43,7 @@ def main() -> None:
         except (BrokenPipeError, ConnectionError):
             return
         except Exception as exc:
-            logging.getLogger("plak.worker").exception("%s non riuscita", target)
+            logging.getLogger("plak.worker").exception("%s failed", target)
             answer = ("error", {"message": readable(exc), "detail": detail_of(exc)})
         answer[1]["rss"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # byte su macOS
         try:

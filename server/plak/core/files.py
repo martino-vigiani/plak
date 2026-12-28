@@ -23,7 +23,7 @@ def remove(path: Path, root: Path) -> bool:
     base = home.resolve() / root.relative_to(home)
     real = path.parent.resolve() / path.name
     if path.name in ("", ".", "..") or real == base or not real.is_relative_to(base):
-        log.warning("cancellazione rifiutata, fuori da %s: %s", root, path)
+        log.warning("delete refused, outside %s: %s", root, path)
         return False
     if real.is_dir() and not real.is_symlink():
         shutil.rmtree(real, ignore_errors=True)  # non segue i collegamenti che trova dentro
@@ -31,7 +31,7 @@ def remove(path: Path, root: Path) -> bool:
         try:
             real.unlink(missing_ok=True)
         except OSError as exc:      # protetto o su un disco in sola lettura: chi pulisce va avanti con gli altri
-            log.warning("%s non si può togliere: %s", path, exc)
+            log.warning("cannot remove %s: %s", path, exc)
     return not os.path.lexists(real)
 
 

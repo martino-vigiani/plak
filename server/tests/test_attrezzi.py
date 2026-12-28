@@ -117,7 +117,7 @@ def test_dentro_si_rifiuta_di_girare_aperto():
     numpy = Path(np.__file__).parent.parent
     r = subprocess.run([os.path.realpath(os.sys.executable), "-I", "-S", "-B", str(recinto.QUI / "dentro.py"), str(numpy), "/", "5"],
                        input=b'{"codice":"","azione":"esegui"}\n', capture_output=True, timeout=60)
-    assert r.returncode and b"recinto" in r.stderr and not r.stdout
+    assert r.returncode and b"sandbox" in r.stderr and not r.stdout
 
 
 def _morto(comando="dentro.py"):
@@ -310,6 +310,42 @@ def test_a_meta_restano_le_modifiche_degli_altri(store):
     assert ora.tracks[0].gain_db == p.tracks[0].gain_db and ora.tracks[1].pan == 0.5 and len(ora.tracks) == len(p.tracks)
 
 
+VECCHIO = '''"""Un attrezzo scritto coi nomi italiani."""
+import suoni
+PARAMETRI = {"quale": ("voce", "quale traccia"), "di_quanto": (3.0, "dB")}
+def esegui(o, quale, di_quanto):
+    t = o.traccia(quale)
+    suono = o.audio(t["id"], da=0, a=2, asciutta=True)
+    o.avanza(0.5, "a metà")
+    curva = o.curva(t["id"], punti=[(4, -30), (6, -30)])
+    o.applica([curva, {"op": "track.update", "trackId": t["id"], "patch": {"gainDb": -di_quanto}}], etichetta="Più piano")
+    parte = suoni.accordi(o, da="battuta 1", a="battuta 3")
+    linea = suoni.note("A4:2", da=1, forza=0.5)
+    x = suoni.suona(o, "archi", linea, da="battuta 2", dinamica=[(0, 0.5)], sala=0, quanti=2, registro="pieno")
+    suoni.metti(o, nome="Archi", audio=x, da="battuta 2", sotto=8, ruolo="fx", voce_libera=0)
+    b, inizio = suoni.botto(o, "battuta 5", nota="A1")
+    o.nuova_traccia("Botto", suoni.filtra(suoni.stanza(b, secondi=0.4, quanto=0.2), "low", 900, ordine=2), inizio=inizio, ruolo="fx", etichetta="Botto")
+    assert o.nuovo_audio(suono).startswith("ast_") and o.livello(traccia=t["id"], da=0, a=2, asciutta=True) > -60
+    assert len(o.movimenti()) and o.progetto["bpm"] == 120 and o.parole(traccia=None) and len(o.tracce(accese=False)) >= 4
+    assert not suoni.stonate(o, parte=linea, da="battuta 2") and suoni.forte(x) < 0 and suoni.altezza("A4") == 69
+    return f"{len(suono) / 48000:g} s, {len(parte)} accordi, battuta {o.battuta(o.secondi(quando='battuta 2'))}"
+def prova(o):
+    assert esegui(o, "voce", 3.0) == "2 s, 2 accordi, battuta 2"
+'''
+
+
+def test_un_attrezzo_coi_nomi_di_prima_va_ancora(store, lavori):
+    a = scaffale.salva("vecchio", VECCHIO)
+    assert list(a["parametri"]) == ["quale", "di_quanto"] and not scaffale.da_vuoto("def prova(o): pass")
+    j = lavori("attrezzo.prova", nome="vecchio")
+    assert j.status == "done" and j.result["ok"], j.result or j.detail
+    with finto.progetto(store) as pid:
+        j = lavori("attrezzo", pid, nome="vecchio", parametri={"di_quanto": "4"})
+        assert j.status == "done", (j.error, j.detail)
+        assert j.result["testo"] == "2 s, 2 accordi, battuta 2" and j.result["passi"] == 3
+        assert {"Archi", "Botto"} <= {x.name for x in store.get(pid).tracks}
+
+
 def test_prova_che_non_riesce(store, lavori):
     scaffale.salva("rotto", BUONO.replace('startswith("1', 'startswith("7'))
     j = lavori("attrezzo.prova", nome="rotto")
@@ -431,33 +467,40 @@ def test_api_e_strumento(home, fake, monkeypatch, tmp_path):
         monkeypatch.setattr(studio.demone, "ensure", lambda: None)
         chiedi = lambda *a, **k: asyncio.run(t_attrezzi.attrezzi(None, *a, **k))
         pid = web.post("/api/projects", json={"name": "Mio"}).json()["id"]
-        assert "la prova riesce" in chiedi("crea", "conta", '"""Conta le tracce."""\ndef esegui(o): return f"{len(o.tracce())} tracce"\ndef prova(o): assert esegui(o) == "4 tracce"\n')
-        assert chiedi("usa", "conta", progetto=pid) == "0 tracce\nIl progetto non è cambiato."
-        male = chiedi("crea", "conta", '"""Conta le tracce."""\ndef esegui(o): return 1 / 0\ndef prova(o): esegui(o)\n')
-        assert "NON riesce" in male and "riga 2 «def esegui" in male and "ZeroDivisionError" in male and "senza codice" in male
+        assert "its test passes" in chiedi("create", "conta", '"""Conta le tracce."""\ndef run(o): return f"{len(o.tracks())} tracce"\ndef test(o): assert run(o) == "4 tracce"\n')
+        assert chiedi("run", "conta", project=pid) == "0 tracce\nThe project has not changed."
+        male = chiedi("create", "conta", '"""Conta le tracce."""\ndef esegui(o): return 1 / 0\ndef prova(o): esegui(o)\n')
+        assert "does NOT pass" in male and "riga 2 «def esegui" in male and "ZeroDivisionError" in male and "without code" in male
         with pytest.raises(ToolError, match="non supera la sua prova"):
-            chiedi("usa", "conta", progetto=pid)
-        assert "la prova riesce" in chiedi("crea", "conta")
-        assert "conta: Conta le tracce." in chiedi("elenco") and "def esegui" in chiedi("leggi", "conta") and "Il Banco" in chiedi("leggi")
+            chiedi("run", "conta", project=pid)
+        assert "its test passes" in chiedi("create", "conta")
+        assert "conta: Conta le tracce." in chiedi("list") and "def run" in chiedi("read", "conta") and "The bench" in chiedi("read")
+        # di serie: in Plak la descrizione è nella lingua di chi usa, a Claude arriva quella inglese
+        fermo = web.get("/api/attrezzi/tape_stop").json()
+        assert fermo["descrizione"] != fermo["description_en"] == scaffale.analizza(fermo["codice"])["descrizione"]
+        assert "description_en" not in web.get("/api/attrezzi/conta").json()
         # in chat si elimina solo se l'ha chiesto l'utente
         monkeypatch.setenv("PLAK_CHAT", "1")
         monkeypatch.setenv("PLAK_CHAT_TESTO", str(tmp_path / "testo.json"))
         for detto, si in (("fammi un riverbero", False), ("elimina il basso", False), ("non eliminare conta", False), ("elimina conta e poi il basso", False), ("elimina l'attrezzo «conta», grazie", True)):
             (tmp_path / "testo.json").write_text(json.dumps({"messages": [detto]}))
             if si:
-                assert "Eliminato" in chiedi("elimina", "conta")
+                assert "Deleted" in chiedi("delete", "conta")
             else:
-                with pytest.raises(ToolError, match="solo se l'utente"):
-                    chiedi("elimina", "conta")
+                with pytest.raises(ToolError, match="only if the user"):
+                    chiedi("delete", "conta")
         assert web.post("/api/attrezzi/conta/restore").json()["nome"] == "conta"
-        assert "salvata" in chiedi("proponi", "Conta tutto da sé", parametri={"mancava": "x", "come": "y"})
-        assert "Conta tutto da sé" in chiedi("proposte")
-        assert labels.label("custom_tools", {"azione": "proponi", "nome": "Conta tutto da sé"}) == "Propongo uno strumento nuovo: Conta tutto da sé"
+        assert "saved" in chiedi("suggest", "Conta tutto da sé", params={"missing": "x", "how": "y"})
+        assert "already there" in chiedi("suggest", "Conta tutto da sé", params={"mancava": "x", "come": "y"})      # anche coi nomi di prima
+        assert "Conta tutto da sé" in chiedi("suggestions")
+        for azione, nome in (("suggest", "action"), ("proponi", "azione")):
+            assert labels.label("custom_tools", {nome: azione, "name": "Conta tutto da sé"}) == "Propongo uno strumento nuovo: Conta tutto da sé"
         idea = web.get("/api/proposte").json()[0]["id"]
         assert web.patch(f"/api/proposte/{idea}", json={"stato": "fatta"}).json()["stato"] == "fatta"
         assert web.delete(f"/api/proposte/{idea}").status_code == 200 and web.delete(f"/api/proposte/{idea}").status_code == 404
         assert web.get("/api/attrezzi/..%2Fprojects").status_code in (400, 404)
-    assert label("custom_tools", {"azione": "usa", "nome": "taglia-silenzi"}) == "Uso taglia-silenzi"
+    for args in ({"action": "run", "name": "taglia-silenzi"}, {"azione": "usa", "nome": "taglia-silenzi"}):
+        assert label("custom_tools", args) == "Uso taglia-silenzi"
 
 
 def test_un_altro_progetto_e_il_brano_non_il_remix(home):

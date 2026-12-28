@@ -2,6 +2,7 @@
 import { Check, Play } from "lucide-react";
 import { useState } from "react";
 import { player } from "../audio/player.ts";
+import { language, t } from "../i18n.ts";
 import { clock, keyName, noteName } from "../model/format.ts";
 import type { Op } from "../model/ops.ts";
 import type { Finding } from "../state/api.ts";
@@ -15,28 +16,28 @@ import { chainIndex, makeEffect } from "./effects.ts";
 
 /** codice: [titolo, cosa fa il pulsante] */
 const WORDS: Record<string, [string, string]> = {
-  empty: ["Non si sente niente", ""], clipping: ["Il suono gracchia", "Togli la distorsione"], truePeak: ["In cuffia può distorcere", "Proteggi dai picchi"],
-  loud: ["Molto forte", "Abbassa il volume"], quiet: ["Piuttosto piano", "Alza il volume"], squashed: ["Suona schiacciato", "Abbassa un po'"],
-  dc: ["C'è un disturbo continuo", "Toglilo"], click: ["Si sente uno scatto", "Ammorbidisci lo stacco"], silence: ["Un buco di silenzio", ""],
-  bassPhase: ["I bassi spariscono su una cassa sola", "Portali al centro"], phase: ["Su una cassa sola sparisce", "Stringi verso il centro"],
-  balance: ["Il tono è sbilanciato", "Correggi il tono"], reference: ["Tono diverso dal riferimento", "Avvicina il tono"], referenceLoud: ["Volume diverso dal riferimento", "Pareggia il volume"],
-  sibilance: ["Le «s» pungono", "Ammorbidiscile"], masking: ["Una traccia ne copre un'altra", "Fai spazio"], timing: ["Una traccia è fuori tempo", "Rimettila a tempo"],
-  trackKey: ["Una traccia è fuori tonalità", "Rimettila in tonalità"], outOfKey: ["Note fuori tonalità", "Correggile"], clash: ["Due note si urtano", ""],
+  empty: [t("No sound at all"), ""], clipping: [t("The sound crackles"), t("Remove the distortion")], truePeak: [t("May distort in headphones"), t("Protect from peaks")],
+  loud: [t("Very loud"), t("Lower the volume")], quiet: [t("Rather quiet"), t("Raise the volume")], squashed: [t("Sounds squashed"), t("Ease off a bit")],
+  dc: [t("There’s a constant noise"), t("Remove it")], click: [t("There’s a click"), t("Smooth the cut")], silence: [t("A gap of silence"), ""],
+  bassPhase: [t("Bass vanishes on a single speaker"), t("Move it to the center")], phase: [t("Vanishes on a single speaker"), t("Narrow toward the center")],
+  balance: [t("The tone is unbalanced"), t("Fix the tone")], reference: [t("Tone differs from the reference"), t("Match the tone")], referenceLoud: [t("Volume differs from the reference"), t("Match the volume")],
+  sibilance: [t("The “s” sounds sting"), t("Soften them")], masking: [t("One track covers another"), t("Make room")], timing: [t("A track is out of time"), t("Fix the timing")],
+  trackKey: [t("A track is out of key"), t("Put it back in key")], outOfKey: [t("Out-of-key notes"), t("Correct them")], clash: [t("Two notes clash"), ""],
 };
 /** Dove il messaggio è troppo tecnico, una frase da persona: tempi e traccia restano nel pulsante e nel titolo. */
 const SAYS: Record<string, string> = {
-  clipping: "Il volume supera il massimo e le punte vengono tagliate.", truePeak: "Le punte arrivano al limite: con cuffie Bluetooth si può sentire distorto.",
-  squashed: "Piano e forte sono quasi uguali: manca respiro.", dc: "Non si sente, ma toglie spazio al volume e può far schioccare gli stacchi.",
-  bassPhase: "Da telefono o da una cassa sola i bassi si annullano fra loro.", phase: "Destra e sinistra si annullano fra loro quando suonano insieme.",
+  clipping: t("The volume goes past the maximum and the peaks get cut off."), truePeak: t("The peaks reach the limit: it may sound distorted on Bluetooth headphones."),
+  squashed: t("Quiet and loud are almost the same: there’s no room to breathe."), dc: t("You can’t hear it, but it eats headroom and can make cuts pop."),
+  bassPhase: t("On a phone or a single speaker the bass cancels itself out."), phase: t("Left and right cancel each other out when played together."),
 };
 const NOTE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
-/** Il messaggio è scritto anche per Claude: qui restano i fatti, senza il rimedio tecnico e con i nomi italiani. */
+/** Il messaggio è scritto anche per Claude: qui restano i fatti, senza il rimedio tecnico e con i nomi nella lingua dello schermo. */
 function plain(message: string): string {
-  return message.replace(/\s*(Rimedio:|Controlla mute|Se non è voluto:|Se non sono volute,)[\s\S]*$/, "")
+  return message.replace(/\s*(Rimedio:|Controlla mute|Se non è voluto:|Se non sono volute,)[\s\S]*$/, "") // it
     .replace(/\b([A-G](?:#|b)?) (major|minor)\b/g, (k) => keyName(k))
     .replace(/\b([A-G])(#|b)?(\d)\b/g, (_, n: string, a: string | undefined, o: string) => noteName((NOTE[n] as number) + (a === "#" ? 1 : a ? -1 : 0) + (Number(o) + 1) * 12))
-    .replace(/(\d)\.(\d)/g, "$1,$2").replace(/(^|[\s(])-(\d)/g, "$1−$2");
+    .replace(/(\d)\.(\d)/g, language === "it" ? "$1,$2" : "$1.$2").replace(/(^|[\s(])-(\d)/g, "$1−$2");
 }
 
 /** Il tono di una traccia è uno solo: se la banda è libera si usa quello che c'è, invece di metterne un secondo. */
@@ -62,7 +63,7 @@ export function useFixes(measured: number, revision: number) {
     apply: async (f: Finding) => {
       const p = get().project;
       if (!p) return;
-      const label = WORDS[f.code]?.[1] || "Rimedio applicato";
+      const label = WORDS[f.code]?.[1] || t("Fix applied");
       setDone((l) => [...l, f]);
       await commit(fitted(f.ops, p), label, { undo: label });
       setRev(get().project?.revision ?? revision);
@@ -72,22 +73,22 @@ export function useFixes(measured: number, revision: number) {
 type Fixes = ReturnType<typeof useFixes>;
 
 export function Fix({ f, fixes }: { f: Finding; fixes: Fixes }) {
-  if (fixes.done.includes(f)) return <span className="fixed"><Icon icon={Check} size={16} />Fatto</span>;
-  if (f.ops.length) return <button type="button" className="btn line" disabled={fixes.stale || fixes.spent(f)} onClick={() => void fixes.apply(f)}>{WORDS[f.code]?.[1] || "Sistema"}</button>;
-  return <button type="button" className="btn line" onClick={() => focusChat(`${plain(f.message)} Puoi sistemarlo?`)}>Chiedi a Claude</button>;
+  if (fixes.done.includes(f)) return <span className="fixed"><Icon icon={Check} size={16} />{t("Done")}</span>;
+  if (f.ops.length) return <button type="button" className="btn line" disabled={fixes.stale || fixes.spent(f)} onClick={() => void fixes.apply(f)}>{WORDS[f.code]?.[1] || t("Fix")}</button>;
+  return <button type="button" className="btn line" onClick={() => focusChat(t("{problem} Can you fix it?", { problem: plain(f.message) }))}>{t("Ask Claude")}</button>;
 }
 
 export function Findings({ list, fixes }: { list: Finding[]; fixes: Fixes }) {
   if (!list.length) return null;
   return (
-    <ul className="finds" aria-label="Cosa si può migliorare">
+    <ul className="finds" aria-label={t("What could be better")}>
       {list.map((f) => (
         <li key={`${f.code}${f.message}`}>
-          <b>{WORDS[f.code]?.[0] ?? "Da controllare"}</b>
+          <b>{WORDS[f.code]?.[0] ?? t("To check")}</b>
           <p>{SAYS[f.code] ?? plain(f.message)}</p>
           <div className="row2">
             <Fix f={f} fixes={fixes} />
-            {f.start !== null && <button type="button" className="btn num" aria-label={`Ascolta da ${clock(f.start)}`} onClick={() => { const t = Math.max(0, (f.start as number) - 1); view.reveal(t); void player.play(t).catch(() => {}); }}><Icon icon={Play} size={13} />{clock(f.start)}</button>}
+            {f.start !== null && <button type="button" className="btn num" aria-label={t("Play from {time}", { time: clock(f.start) })} onClick={() => { const t = Math.max(0, (f.start as number) - 1); view.reveal(t); void player.play(t).catch(() => {}); }}><Icon icon={Play} size={13} />{clock(f.start)}</button>}
           </div>
         </li>
       ))}

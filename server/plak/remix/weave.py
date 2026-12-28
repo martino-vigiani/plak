@@ -11,9 +11,11 @@ from typing import Any
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.models import SAMPLE_RATE, new_id
+from plak.core.names import fold
 
-from .align import RemixError, short, slide, window
+from .align import RemixError, is_chorus, short, slide, window
 from .phrases import GROUPS, PHRASE, SLOTS, Map, alike, group, sits, twins
 
 BEAT = 0.25
@@ -39,33 +41,38 @@ class Scene:
 
 EFFECTS = ("", "apre", "respiro", "salita", "chiude")
 VOICES = (None, 0, 1, "alterna", "insieme")
+# come si scrivono in inglese: la scaletta li accetta nelle due lingue
+EFFECT_NAMES = {"apre": lang.mark("open##effect"), "respiro": lang.mark("breath##effect"), "salita": lang.mark("rise##effect"), "chiude": lang.mark("close##effect")}
+ENGLISH_EFFECTS = {"open": "apre", "breath": "respiro", "breathe": "respiro", "rise": "salita", "build": "salita", "close": "chiude"}
+ENGLISH_VOICES = {"alternate": "alterna", "together": "insieme", "both": "insieme"}
 
 
 def read(rows: list[dict[str, Any]], maps: list[Map], bar_of) -> list[Scene]:
     """La scaletta scritta da fuori: {name, bars, base, drums, voice, hook, effect, turn, baseAt, voiceAt: {"1": secondi, "2": …}}. I brani sono 1 e 2."""
     out = []
     if not 1 <= len(rows) <= 24:
-        raise RemixError("Una scaletta ha da 1 a 24 scene")
+        raise RemixError(lang.t("A running order has 1 to 24 scenes"))
     for i, r in enumerate(rows):
         def song(key: str, x: Any) -> int | None:
             if x in (None, "", 0, "0"):
                 return None
             if x in (1, 2, "1", "2"):
                 return int(x) - 1
-            raise RemixError(f"Scena {i + 1}: «{key}» è 1, 2 o niente, non «{x}»")
-        voice = r.get("voice")
-        s = Scene(str(r.get("name") or f"Scena {i + 1}")[:40], int(r.get("bars") or 8), song("base", r.get("base")), song("drums", r.get("drums")),
-                  voice if voice in ("alterna", "insieme") else song("voice", voice), bool(r.get("hook")), str(r.get("effect") or ""), int(r.get("turn") or 4))
+            raise RemixError(lang.t("Scene {n}: “{key}” is 1, 2 or nothing, not “{value}”", n=i + 1, key=key, value=x))
+        voice, effect = r.get("voice"), str(r.get("effect") or "")
+        voice = ENGLISH_VOICES.get(voice, voice) if isinstance(voice, str) else voice
+        s = Scene(str(r.get("name") or lang.t("Scene {n}", n=i + 1))[:40], int(r.get("bars") or 8), song("base", r.get("base")), song("drums", r.get("drums")),
+                  voice if voice in ("alterna", "insieme") else song("voice", voice), bool(r.get("hook")), ENGLISH_EFFECTS.get(effect, effect), int(r.get("turn") or 4))
         if not 1 <= s.bars <= 64 or s.effect not in EFFECTS:
-            raise RemixError(f"Scena {i + 1}: da 1 a 64 battute, effetto fra {', '.join(e for e in EFFECTS if e)}")
+            raise RemixError(lang.t("Scene {n}: 1 to 64 bars, effect one of {effects}", n=i + 1, effects=", ".join(lang.t(EFFECT_NAMES[e]) for e in EFFECTS if e)))
         if s.base is not None and r.get("baseAt") is not None:
             s.base_at = bar_of(s.base, float(r["baseAt"]))
         s.voice_at = {int(k) - 1: bar_of(int(k) - 1, float(t)) for k, t in (r.get("voiceAt") or {}).items() if str(k) in ("1", "2") and t is not None}
         if s.base is None and s.drums is None and s.voice is None:
-            raise RemixError(f"Scena {i + 1}: non suona nessuno")
+            raise RemixError(lang.t("Scene {n}: nobody is playing", n=i + 1))
         out.append(s)
     if sum(s.bars for s in out) > 400:
-        raise RemixError("Il remix verrebbe troppo lungo")
+        raise RemixError(lang.t("The remix would be too long"))
     return out
 
 
@@ -75,15 +82,15 @@ def plan(maps: list[Map]) -> list[Scene]:
     v = lambda want: want if (all(sung) if isinstance(want, str) else sung[want]) else (0 if sung[0] else 1 if sung[1] else None)  # noqa: E731
     return [
         Scene("Intro", 8, base=1, drums=None, effect="apre"),
-        Scene("Strofa", 16, base=0, drums=0, voice=v(0), hook=True),
-        Scene("Botta e risposta", 16, base=1, drums=0, voice=v("alterna")),
-        Scene("Salita", 4, base=1, drums=0, effect="salita"),
-        Scene("Ritornello", 16, base=0, drums=0, voice=v(1), hook=True),
-        Scene("Respiro", 8, base=0, drums=None, voice=v(0), effect="respiro"),
-        Scene("Salita", 4, base=0, drums=1, effect="salita"),
-        Scene("Finale", 16, base=1, drums=1, voice=v("alterna"), hook=True, turn=2),
-        Scene("Tutti insieme", 8, base=0, drums=1, voice=v("insieme"), hook=True),
-        Scene("Coda", 8, base=1, drums=None, hook=True, effect="chiude"),
+        Scene(lang.t("Verse##section"), 16, base=0, drums=0, voice=v(0), hook=True),
+        Scene(lang.t("Call and response"), 16, base=1, drums=0, voice=v("alterna")),
+        Scene(lang.t("Build##section"), 4, base=1, drums=0, effect="salita"),
+        Scene(lang.t("Chorus##section"), 16, base=0, drums=0, voice=v(1), hook=True),
+        Scene(lang.t("Breather"), 8, base=0, drums=None, voice=v(0), effect="respiro"),
+        Scene(lang.t("Build##section"), 4, base=0, drums=1, effect="salita"),
+        Scene(lang.t("Finale##section"), 16, base=1, drums=1, voice=v("alterna"), hook=True, turn=2),
+        Scene(lang.t("All together"), 8, base=0, drums=1, voice=v("insieme"), hook=True),
+        Scene(lang.t("Outro##scene"), 8, base=1, drums=None, hook=True, effect="chiude"),
     ]
 
 
@@ -203,7 +210,7 @@ class Weaver:
 
     def voices(self, s: Scene) -> list[tuple[int, int, int, int]]:
         """Chi canta, da dove, a che battuta della scena e per quanto. Le strofe di ciascuno vanno avanti, non ricominciano."""
-        n, chorus = s.bars, s.name.lower().startswith(("ritornello", "finale", "tutti", "drop"))
+        n, chorus = s.bars, is_chorus(s.name) or fold(s.name).startswith(("finale", "tutti", "all together"))  # it
         if s.voice is None:
             return []
         if s.voice in (0, 1):
@@ -531,7 +538,7 @@ def _hit(rng: np.random.Generator) -> np.ndarray:
 def check(maps: list[Map]) -> None:
     for m in maps:
         if not ({"music", "bass"} & set(m.lufs)):
-            raise RemixError(f"«{short(m.song.name)}» va prima separato in tracce")
+            raise RemixError(lang.t("“{name}” has to be separated into tracks first", name=short(m.song.name)))
 
 
 def ideas(maps: list[Map], limit: int = 8) -> dict[str, Any]:

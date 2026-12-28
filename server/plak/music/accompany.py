@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import random
 import re
-import unicodedata
 import zlib
 from dataclasses import dataclass
 from typing import Any
 
 from plak.core.errors import PlakError
+from plak.core.lang import mark, t
 from plak.core.models import InstrumentInfo, Note, Project
+from plak.core.names import SECTION_WORDS, fold, section_kind
 
 from . import accompany_parts as parts
 from .accompany_parts import Ev, Scene, Span
@@ -27,53 +28,68 @@ class AccompanyError(PlakError):
 @dataclass(frozen=True)
 class Style:
     name: str
+    label: str          # the English name; `name` is the internal id (it also feeds the seed)
     description: str
     aliases: str = ""
     level: float = -9.0   # LU rispetto al brano: quanto sta sotto
 
 
 STYLES: dict[str, Style] = {s.name: s for s in (
-    Style("sostenuto", "accordi tenuti e legati, con pedale grave se lo strumento lo ha: l'organo da chiesa sotto la voce", "organo|tenuto|legato|organo sostenuto|chiesa", -9),
-    Style("corale", "quattro voci che si muovono ogni due movimenti, con note di passaggio, come un inno", "inno|hymn|bach|chorale|liturgico", -9),
-    Style("pad", "tappeto morbido e largo, quasi senza attacchi", "tappeto|atmosfera|morbido|soffice", -12),
-    Style("archi", "voci gravi tenute e una linea alta che canta", "strings|orchestrale|cinematografico|cinematic", -9),
-    Style("arpeggio", "accordi spezzati, in ottavi o sedicesimi secondo la densità", "arpeggi|arpeggiato|spezzato", -10),
-    Style("pizzicato", "arpeggio di note brevi e staccate", "staccato|pizzicati", -10),
-    Style("ballad", "basso nella sinistra e accordi in quarti nella destra", "ballata|pianoforte pop|lento", -9),
-    Style("pennate", "chitarra ritmica, giù e su", "strumming|strum|ritmica|pennata|plettro", -9),
-    Style("basso", "linea di basso che sta sulla cassa e porta verso l'accordo che viene", "bass|bassline|linea di basso", -6),
-    Style("contrappunto", "una melodia seconda, in moto contrario alla voce, che risponde nelle pause", "controcanto|contromelodia|counterpoint|melodia", -9),
-    Style("batteria", "ritmo di batteria con fill e variazioni per sezione; anche un genere: house, trap, jazz…", "drums|ritmo|beat|percussioni", -4),
+    Style("sostenuto", mark("sustained##style"), "held, legato chords, with a low pedal if the instrument has one: the church organ under the vocals",
+          "organ|church|held|organo|tenuto|legato|organo sostenuto|chiesa", -9),  # it
+    Style("corale", mark("chorale##style"), "four voices moving every two beats, with passing notes, like a hymn",
+          "hymn|bach|liturgical|inno|liturgico", -9),  # it
+    Style("pad", mark("pad##style"), "soft, wide bed of sound, with almost no attacks",
+          "atmosphere|soft|tappeto|atmosfera|morbido|soffice", -12),  # it
+    Style("archi", mark("strings##style"), "held low voices and a high line that sings",  # it
+          "orchestral|cinematic|orchestrale|cinematografico", -9),  # it
+    Style("arpeggio", mark("arpeggio##style"), "broken chords, in eighths or sixteenths depending on density",
+          "arpeggios|arpeggiated|broken chords|arpeggi|arpeggiato|spezzato", -10),  # it
+    Style("pizzicato", mark("pizzicato##style"), "arpeggio of short, detached notes", "staccato|pizzicati", -10),
+    Style("ballad", mark("ballad##style"), "bass in the left hand and quarter-note chords in the right",
+          "pop piano|slow|ballata|pianoforte pop|lento", -9),  # it
+    Style("pennate", mark("strum##style"), "rhythm guitar, down and up strokes",
+          "strumming|strum|rhythmic|rhythm guitar|ritmica|ritmico|pennata|plettro", -9),  # it
+    Style("basso", mark("bass##style"), "bass line that sits on the kick and leads to the next chord",  # it
+          "bass|bassline|linea di basso", -6),  # it
+    Style("contrappunto", mark("counterpoint##style"), "a second melody, moving against the vocals, that answers in the gaps",
+          "counterpoint|countermelody|melody|controcanto|contromelodia|melodia", -9),  # it
+    Style("batteria", mark("drums##style"), "drum beat with fills and variations per section; also a genre: house, trap, jazz…",  # it
+          "drums|beat|percussion|ritmo|percussioni", -4),  # it
 )}
-ENERGY = {"intro": 0.65, "strofa": 0.85, "pre": 0.95, "ritornello": 1.2, "ponte": 0.85, "strumentale": 1.0, "finale": 0.7,
-          "silenzio": 0.3, "break": 0.6, "a": 0.9, "b": 1.1, "drop": 1.2}
+ENERGY = {"intro": 0.65, "verse": 0.85, "pre": 0.95, "prechorus": 0.95, "chorus": 1.2, "bridge": 0.85, "instrumental": 1.0, "outro": 0.7,
+          "silence": 0.3, "break": 0.6, "a": 0.9, "b": 1.1, "drop": 1.2}
 
 
-def _plain(text: str) -> str:
-    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"\s+", " ", text).strip()
+def _section(label: str) -> str:
+    """The kind of part a section name says, also when other words follow it ("Chorus 2", "Verse - soft")."""
+    first = fold(label).split(" ")[0].split("-")[0]
+    for kind in (section_kind(label), section_kind(first)):
+        if kind in SECTION_WORDS:
+            return kind
+    return first
 
 
 def styles() -> list[dict[str, str]]:
-    return [{"id": s.name, "description": s.description} for s in STYLES.values()]
+    return [{"id": s.label.partition("##")[0], "description": s.description} for s in STYLES.values()]
 
 
 def is_kit(info: InstrumentInfo) -> bool:
-    return info.family == "Batterie" or info.id == "drums.percussion"
+    return info.family == "Batterie" or info.id == "drums.percussion"  # it
 
 
 def default_style(info: InstrumentInfo) -> str:
     head, i = info.id.split(".")[0], info.id
     if is_kit(info):
-        return "batteria"
+        return "batteria"  # it
     if head == "bass" or i in ("strings.basses", "strings.contrabass", "organ.church.pedal", "brass.tuba", "winds.contrabassoon"):
-        return "basso"
+        return "basso"  # it
     if not info.polyphonic:
         return "contrappunto"
     if any(w in i for w in ("pizzicato", "staccato", "collegno")):
         return "pizzicato"
     if head in ("strings",) and "harp" not in i:
-        return "archi"
+        return "archi"  # it
     if head in ("pad", "choir", "synth") and i not in ("synth.arp", "synth.stab"):
         return "pad"
     if head in ("organ", "accordion", "brass", "winds"):
@@ -89,30 +105,33 @@ def pick_style(style: str, info: InstrumentInfo) -> tuple[str, str | None]:
     """(stile, genere) da quello che è stato chiesto. Il genere conta per la batteria."""
     from . import patterns
 
-    wanted = _plain(style)
+    wanted = fold(style)
     kit = is_kit(info)
-    if not wanted or wanted in ("auto", "automatico"):
+    if not wanted or wanted in ("auto", "automatic", "automatico"):  # it
         return default_style(info), None
     genre = None
     for s in STYLES.values():
-        if wanted == s.name or wanted in s.aliases.split("|"):
+        if wanted in (s.name, s.label.partition("##")[0], *s.aliases.split("|")):
             name = s.name
             break
     else:
         try:
             genre = patterns.genre_id(wanted)
         except ValueError:
-            found = [s.name for s in STYLES.values() if any(re.search(rf"\b{re.escape(a)}\b", wanted) for a in (s.name, *s.aliases.split("|")) if a)]
+            found = [s.name for s in STYLES.values()
+                     if any(re.search(rf"\b{re.escape(a)}\b", wanted) for a in (s.name, s.label.partition("##")[0], *s.aliases.split("|")) if a)]
             if not found:
-                raise AccompanyError(f"Stile «{style}» sconosciuto. Stili: {', '.join(STYLES)}. Per la batteria anche i generi: {', '.join(patterns.genres())}") from None
+                raise AccompanyError(t("Style “{style}” unknown. Styles: {styles}. Drums also take genres: {genres}", style=style,
+                                       styles=", ".join(t(s.label) for s in STYLES.values()), genres=", ".join(patterns.genres()))) from None
             name = found[0]
         else:
             name = default_style(info)
-    if kit != (name == "batteria"):
+    if kit != (name == "batteria"):  # it
         if kit:
-            raise AccompanyError(f"{info.name} è una batteria: può fare solo «batteria» o un genere ({', '.join(patterns.genres())})")
-        raise AccompanyError("Lo stile «batteria» vuole un kit di batteria, per esempio drums.standard")
-    if not info.polyphonic and name not in ("basso", "contrappunto", "pizzicato", "arpeggio"):
+            raise AccompanyError(t("{name} is a drum kit: it can only play “drums” or a genre ({genres})", name=info.name,
+                                   genres=", ".join(patterns.genres())))
+        raise AccompanyError(t("The “drums” style needs a drum kit, for example drums.standard"))
+    if not info.polyphonic and name not in ("basso", "contrappunto", "pizzicato", "arpeggio"):  # it
         name = "contrappunto"  # chi suona una nota per volta non può tenere accordi
     return name, genre
 
@@ -150,14 +169,13 @@ def timeline(project: Project, grid: Grid, start: float, end: float) -> list[Spa
         if b - a < 0.4:
             continue
         section = next((x.label for x in project.sections if x.start - 0.05 <= grid.time(a + 0.1) < x.end), "")
-        label = _plain(section).split(" ")[0].split("-")[0]
-        out.append(Span(a, b - a, chord, ENERGY.get(label, 1.0), not out or round(a) in opening))
+        out.append(Span(a, b - a, chord, ENERGY.get(_section(section), 1.0), not out or round(a) in opening))
     return out
 
 
 def register(info: InstrumentInfo, style: str, voice: float | None, octave: int) -> tuple[int, int]:
     """Dove suonare: sotto la voce se c'è, dentro l'estensione comoda dello strumento."""
-    low, high = {"sostenuto": (52, 74), "corale": (53, 76), "pad": (53, 77), "archi": (50, 72), "contrappunto": (60, 79),
+    low, high = {"sostenuto": (52, 74), "corale": (53, 76), "pad": (53, 77), "archi": (50, 72), "contrappunto": (60, 79),  # it
                  "arpeggio": (55, 76), "pizzicato": (55, 77)}.get(style, (54, 74))
     if voice is not None:
         if style == "contrappunto":  # la linea sta dall'altra parte della voce
@@ -187,20 +205,20 @@ def write(project: Project, info: InstrumentInfo, style: str = "", start: float 
     start = max(0.0, start or 0.0)
     end = min(end, project.duration) if end and project.duration else end or project.duration or grid.time(4 * grid.beats_per_bar * 4)
     if end - start < 0.5:
-        raise AccompanyError("Il tratto da accompagnare è troppo corto")
+        raise AccompanyError(t("The stretch to accompany is too short"))
     seed = zlib.crc32(f"{project.id}{info.id}{name}{genre}".encode()) if seed is None else int(seed)
-    if name == "batteria":
+    if name == "batteria":  # it
         return _drums(project, grid, genre, start, end, density, seed), STYLES[name]
     spans = timeline(project, grid, start, end)
     if not spans:
-        raise AccompanyError("In questo tratto non ci sono accordi da seguire: avvia l'analisi del brano, oppure scrivi gli accordi del progetto")
+        raise AccompanyError(t("There are no chords to follow in this stretch: analyze the song, or write the project’s chords"))
     tune = sorted((grid.beat(n.start), grid.beat(n.start + n.duration), n.pitch) for n in melody or [])
     pitches = sorted(n.pitch for n in melody or [])
     voice = float(pitches[len(pitches) // 2]) if len(pitches) >= 8 else None
     low, high = register(info, name, voice, octave)
     shift = max(0, octave) * 12
     scene = Scene(spans, grid, project.key, low, high, min(1.0, max(0.0, density)), random.Random(seed),
-                  deep=info.low <= 40, floor=min(info.low + shift, 40) if name != "basso" else _bass_floor(info, octave),
+                  deep=info.low <= 40, floor=min(info.low + shift, 40) if name != "basso" else _bass_floor(info, octave),  # it
                   kicks=[grid.beat(k) for k in kicks or []], melody=tune)
     events = _compose(name, scene, info)
     return _notes(events, grid, start, end, info), STYLES[name]
@@ -221,7 +239,7 @@ def _compose(name: str, s: Scene, info: InstrumentInfo) -> list[Ev]:
         return parts.chorale(s, 0.68)
     if name == "pad":
         return parts.sustained(s, 3 + (s.density > 0.3) + (s.density > 0.7), 0.52, pedal=s.deep and s.density > 0.3, breath=-0.15)
-    if name == "archi":
+    if name == "archi":  # it
         top = Scene(s.spans, s.grid, s.key, min(s.high - 3, 67), min(info.high, s.high + 10), s.density, s.rng, False, s.floor, s.kicks, s.melody)
         lower = Scene(s.spans, s.grid, s.key, max(info.low, s.low - 3), max(s.low + 12, s.high - 7), s.density, s.rng, s.deep, s.floor)
         return parts.sustained(lower, 3, 0.56, pedal=s.deep) + (parts.counterpoint(top, 0.66) if s.density > 0.25 else [])
@@ -233,7 +251,7 @@ def _compose(name: str, s: Scene, info: InstrumentInfo) -> list[Ev]:
         return parts.ballad(s, 0.62)
     if name == "pennate":
         return parts.strum(s, 0.64)
-    if name == "basso":
+    if name == "basso":  # it
         return parts.bass(s, 0.78)
     return parts.counterpoint(s, 0.68)
 
@@ -262,8 +280,9 @@ def _notes(events: list[Ev], grid: Grid, start: float, end: float, info: Instrum
     return out
 
 
-_FORM = {"intro": "intro", "strofa": "A", "pre": "A", "ritornello": "B", "ponte": "break", "strumentale": "B", "finale": "finale",
-         "silenzio": "break", "a": "A", "b": "B"}
+# The part of the drum beat ("finale" is the internal id of the outro) for each kind of section.
+_FORM = {"intro": "intro", "verse": "A", "pre": "A", "prechorus": "A", "chorus": "B", "bridge": "break", "instrumental": "B", "outro": "finale",
+         "silence": "break", "a": "A", "b": "B"}
 
 
 def _drums(project: Project, grid: Grid, genre: str | None, start: float, end: float, density: float, seed: int) -> list[Note]:
@@ -271,12 +290,13 @@ def _drums(project: Project, grid: Grid, genre: str | None, start: float, end: f
     from . import patterns
 
     if grid.beats_per_bar != 4:
-        raise AccompanyError(f"I ritmi di batteria sono in 4/4, il brano è in {grid.beats_per_bar}/{grid.time_signature[1]}: scrivi la griglia con la notazione")
+        raise AccompanyError(t("Drum beats are in 4/4, the song is in {beats}/{unit}: write the grid in notation",
+                               beats=grid.beats_per_bar, unit=grid.time_signature[1]))
     bars = grid.bar_beats(grid.beat(start) + 0.05, grid.beat(end) - 0.05)
     form: list[tuple[str, int]] = []
     for a, _ in bars:
         label = next((x.label for x in project.sections if x.start - 0.1 <= grid.time(a + 0.2) < x.end), "")
-        part = _FORM.get(_plain(label).split(" ")[0].split("-")[0], "A")
+        part = _FORM.get(_section(label), "A")
         if form and form[-1][0] == part:
             form[-1] = (part, form[-1][1] + 1)
         else:

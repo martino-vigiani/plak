@@ -6,6 +6,7 @@ from bisect import bisect_right
 
 import numpy as np
 
+from plak.core.lang import t
 from plak.core.models import InstrumentInfo, Note
 
 from .accompany import is_kit
@@ -24,9 +25,9 @@ def refusal(name: str, role: str, info: InstrumentInfo) -> str | None:
     """Perché questo passaggio non ha senso, o None."""
     drums = role in DRUM_ROLES
     if drums and not is_kit(info):
-        return f"«{name}» è una batteria: si può passare solo a un'altra batteria, non a {info.name}"
+        return t("“{name}” is a drum kit: it can only move to another drum kit, not to {instrument}", name=name, instrument=info.name)
     if is_kit(info) and not drums:
-        return f"«{name}» ha delle altezze, {info.name} no: scegli uno strumento melodico"
+        return t("“{name}” has pitches, {instrument} does not: choose a melodic instrument", name=name, instrument=info.name)
     return None
 
 
@@ -34,9 +35,9 @@ def nature(info: InstrumentInfo) -> str:
     """batteria · basso · solista (una nota per volta) · tenuto · organo · breve · percosso (decade da solo)."""
     head, i = info.id.split(".")[0], info.id
     if is_kit(info):
-        return "batteria"
+        return "batteria"  # it
     if head == "bass":
-        return "basso"
+        return "basso"  # it
     if not info.polyphonic:
         return "solista"
     if any(w in i for w in ("pizzicato", "staccato", "collegno", "orchestrahit", "stab")):
@@ -60,14 +61,14 @@ def adapt(notes: list[Note], info: InstrumentInfo, *, source_role: str = "other"
     if not rows:
         return []
     rows.sort(key=lambda r: (r[0], r[2]))
-    if kind == "batteria":
+    if kind == "batteria":  # it
         return _notes(rows, info)
     simplify = min(1.0, max(0.0, simplify))
     grid = grid or Grid(120)
     if simplify > 0:
         rows = _simpler(rows, simplify, grid)
-    if kind in ("solista", "basso"):
-        rows = _one_line(rows, lowest=kind == "basso" or source_role == "bass")
+    if kind in ("solista", "basso"):  # it
+        rows = _one_line(rows, lowest=kind == "basso" or source_role == "bass")  # it
     rows = _place(rows, info, kind, octave)
     if kind == "solista":
         rows = _breathing(rows, legato=True)

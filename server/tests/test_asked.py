@@ -24,6 +24,29 @@ def test_attese_scritte_male():
             asked.valid(bad)
 
 
+def test_attese_scritte_in_inglese(monkeypatch):
+    english = [{"type": "follows", "after": "tutti che", "then": "escort", "within": 1}, {"type": "not_heard", "text": "x", "start": 4, "end": 9},
+               {"type": "level", "what": "Uno", "from": 8, "to": 16, "how": "falls", "at_least": 3}, {"type": "together", "one": "Uno", "other": "Due", "start": 9, "end": 14},
+               {"type": "same", "tracks": "Voce"}, {"type": "unchanged"}, {"type": "code", "text": "x", "code": "True"}]
+    italian = [{"tipo": "segue", "prima": "tutti che", "poi": "escort", "entro": 1}, {"tipo": "non_si_sente", "testo": "x", "da": 4, "a": 9},
+               {"tipo": "livello", "cosa": "Uno", "da": 8, "a": 16, "come": "cala", "almeno": 3}, {"tipo": "insieme", "uno": "Uno", "altro": "Due", "da": 9, "a": 14},
+               {"tipo": "uguale", "tracce": "Voce"}, {"tipo": "uguale"}, {"tipo": "codice", "testo": "x", "codice": "True"}]
+    assert asked.valid(english) == italian and asked.valid([{"type": "follows", "first": "a", "then": "b"}]) == [{"tipo": "segue", "prima": "a", "poi": "b"}]
+    monkeypatch.setenv("PLAK_LANG", "en")
+    for bad, why in (([], "Between 1 and"), ([{"type": "boh"}], "one of follows, heard, not_heard, level, together, same, code"), ([{"type": "follows", "after": "x"}], "missing then"),
+                     ([{"type": "heard", "text": "x", "db": 3}], "unknown db"), ([{"type": "level", "what": "x", "start": 0, "end": 1, "how": "loud"}], "rises, falls, silent")):
+        with pytest.raises(asked.AskedError, match=why):
+            asked.valid(bad)
+    assert asked.tell(italian[2]) == "Uno falls from 8 to 16" and asked.tell(italian[5]) == "stays as it was: everything"
+
+
+def test_richiesta_con_le_azioni_in_inglese(store, two):  # noqa: F811
+    seen = go(moves.check_job, store, two.p.id, action="set", request="keep it", expects=[{"type": "same", "start": 0, "end": 4, "tracks": "everything"}])
+    assert seen["action"] == "fissa" and seen["ok"]
+    seen = go(moves.check_job, store, two.p.id, action="check")
+    assert seen["action"] == "controlla" and seen["ok"], seen["rows"]
+
+
 def test_dissolvenza_dalla_richiesta_al_controllo(store, two):  # noqa: F811
     pid = two.p.id
     wants = [{"tipo": "livello", "cosa": "Uno", "da": 8, "a": 16, "come": "cala"}, {"tipo": "livello", "cosa": "Due", "da": 8, "a": 16, "come": "cresce"},
@@ -51,7 +74,7 @@ def test_la_variante_eredita_la_richiesta(store, two):  # noqa: F811
     fork = store.fork(two.p.id)
     assert asked.load(store, fork.id)["request"] == "x" and go(moves.check_job, store, fork.id)["ok"]
     from plak.agent import context
-    assert "«x»" in context.asked(fork.id) and "rispettate tutte (1)" in context.asked(fork.id) and context.asked(None) == ""
+    assert "“x”" in context.asked(fork.id) and "all expectations were met (1)" in context.asked(fork.id) and context.asked(None) == ""
     with pytest.raises(JobError, match="fissa"):
         go(moves.check_job, store, store.create("Vuoto").id)
 

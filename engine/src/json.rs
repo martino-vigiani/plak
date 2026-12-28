@@ -16,7 +16,7 @@ impl Json {
         let v = p.value()?;
         p.ws();
         if p.i != src.len() {
-            return Err(format!("JSON: testo in più alla posizione {}", p.i));
+            return Err(format!("JSON: extra text at position {}", p.i));
         }
         Ok(v)
     }
@@ -67,7 +67,7 @@ struct P<'a> {
 
 impl P<'_> {
     fn err<T>(&self) -> Result<T, String> {
-        Err(format!("JSON non valido alla posizione {}", self.i))
+        Err(format!("Invalid JSON at position {}", self.i))
     }
     fn ws(&mut self) {
         while matches!(self.s.get(self.i), Some(b' ' | b'\n' | b'\r' | b'\t')) {

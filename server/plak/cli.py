@@ -4,6 +4,7 @@
     plak start      accende senza aprire nulla
     plak serve      esegue il demone in primo piano
     plak stop | restart | status | logs [-f]
+    plak language [en|it]   the language of what you read; works with the daemon off too
 """
 from __future__ import annotations
 
@@ -23,7 +24,8 @@ import urllib.request
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from .core import paths
+from .core import lang, paths
+from .core.lang import t
 
 START_TIMEOUT = 40.0
 LOG_LIMIT = 5 << 20
@@ -36,7 +38,7 @@ MALLOC = {"MallocLargeCache": "0"}
 def port() -> int:
     wanted = os.environ.get("PLAK_PORT") or "4888"
     if not (wanted.isdigit() and 0 < int(wanted) < 65536):
-        raise SystemExit(f"PLAK_PORT deve essere un numero tra 1 e 65535, non «{wanted}»")
+        raise SystemExit(t("PLAK_PORT must be a number from 1 to 65535, not “{value}”", value=wanted))
     return int(wanted)
 
 
@@ -91,7 +93,7 @@ def running() -> dict | None:
 
 def serve() -> int:
     if any(os.environ.get(k) != v for k, v in MALLOC.items()):  # libmalloc la legge solo all'avvio del processo
-        os.execve(sys.executable, [sys.executable, "-m", "plak.cli", "serve"], environment())
+        os.execve(sys.executable, [sys.executable, "-m", "plak.cli", "serve"], environment())   # nome del comando: # it
     os.environ["PATH"] = environment()["PATH"]
     lock = open(lock_path(), "a+")
     for attempt in range(10):
@@ -101,14 +103,14 @@ def serve() -> int:
         except BlockingIOError:
             time.sleep(0.05)  # può essere solo uno `status` che guarda
     else:
-        print(f"Plak è già acceso (pid {(running() or {}).get('pid', '?')})", file=sys.stderr)
+        print(t("Plak is already running (pid {pid})", pid=(running() or {}).get("pid", "?")), file=sys.stderr)
         return 3
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listener.bind(("127.0.0.1", port()))
     except OSError as exc:
-        print(f"La porta {port()} non è libera ({exc.strerror}). Si può sceglierne un'altra con PLAK_PORT", file=sys.stderr)
+        print(t("Port {port} is not free ({error}). Pick another one with PLAK_PORT", port=port(), error=exc.strerror), file=sys.stderr)
         return 4
     lock.truncate(0)
     lock.write(json.dumps({"pid": os.getpid(), "port": port(), "started": time.time()}))
@@ -183,18 +185,18 @@ def start() -> bool:
     if _is_ours(state):  # il lock si rilegge: con due avvii insieme può essersi acceso proprio adesso
         return True
     if state:
-        print(f"Sulla porta {port()} c'è un altro Plak, con altri dati (pid {state.get('pid')}). "
-              "Si può sceglierne un'altra con PLAK_PORT", file=sys.stderr)
+        print(t("Port {port} has another Plak on it, with other data (pid {pid}). Pick another one with PLAK_PORT",
+                port=port(), pid=state.get("pid")), file=sys.stderr)
         return False
     if owner is None:
         _rotate(log_path())
         with open(log_path(), "ab") as log:
             process = subprocess.Popen(
-                [sys.executable, "-m", "plak.cli", "serve"], cwd=Path(__file__).resolve().parents[1],
+                [sys.executable, "-m", "plak.cli", "serve"], cwd=Path(__file__).resolve().parents[1],    # nome del comando: # it
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=environment(),
             )
     elif owner.get("port", port()) != port():
-        print(f"Plak è già acceso sulla porta {owner['port']}: usare PLAK_PORT={owner['port']}", file=sys.stderr)
+        print(t("Plak is already running on port {port}: use PLAK_PORT={port}", port=owner["port"]), file=sys.stderr)
         return False
     end = time.monotonic() + START_TIMEOUT
     while time.monotonic() < end:
@@ -203,7 +205,7 @@ def start() -> bool:
         if owner is None and process.poll() not in (None, 3):
             break
         time.sleep(0.1)
-    print(f"Plak non si è acceso. Ultime righe di {log_path()}:", file=sys.stderr)
+    print(t("Plak did not start. Last lines of {path}:", path=log_path()), file=sys.stderr)
     print("\n".join(log_path().read_text(errors="replace").splitlines()[-15:]), file=sys.stderr)
     return False
 
@@ -216,49 +218,50 @@ def _rotate(path: Path, limit: int = LOG_LIMIT) -> None:
 def stop() -> int:
     owner = running()
     if owner is None:
-        print("Plak è spento")
+        print(t("Plak is off"))
         return 0
     pid = owner.get("pid")
     if not isinstance(pid, int) or not _ours(pid):
-        print("Il demone è acceso ma non riconosco il suo processo: non lo chiudo", file=sys.stderr)
+        print(t("Plak is running but its process is not recognized: not stopping it"), file=sys.stderr)
         return 1
     os.kill(pid, signal.SIGTERM)
     for attempt in range(120):
         if running() is None:
-            print("Plak si è spento")
+            print(t("Plak stopped"))
             return 0
         if attempt == 100 and _ours(pid):
             os.kill(pid, signal.SIGKILL)
         time.sleep(0.1)
-    print(f"Plak non si chiude (pid {pid})", file=sys.stderr)
+    print(t("Plak will not stop (pid {pid})", pid=pid), file=sys.stderr)
     return 1
 
 
 def _ours(pid: int) -> bool:
     """Il processo è davvero il demone di Plak, non uno che ne ha ereditato il numero."""
     out = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return "plak.cli" in out and "serve" in out
+    return "plak.cli" in out and "serve" in out     # nome del comando: # it
 
 
 def status() -> int:
     owner, state = running(), health()
     if owner is None:
-        print("Plak è spento")
+        print(t("Plak is off"))
         return 1
-    print(f"Plak è acceso: {base()} (pid {owner.get('pid', '?')})" if state else f"Plak si sta accendendo o è bloccato (pid {owner.get('pid', '?')})")
+    pid = owner.get("pid", "?")
+    print(t("Plak is running: {url} (pid {pid})", url=base(), pid=pid) if state else t("Plak is starting or stuck (pid {pid})", pid=pid))
     if state:
         rss = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(state["pid"])], capture_output=True, text=True).stdout.strip()
-        print(f"Memoria: {int(rss or 0) // 1024} MB")
+        print(t("Memory: {mb} MB", mb=int(rss or 0) // 1024))
         for name, reason in state.get("missing", {}).items():
             print(f"{reason} ({name}: {state.get('detail', {}).get(name)})")
-    print(f"Dati: {paths.home()}")
+    print(t("Data: {path}", path=paths.home()))
     return 0
 
 
 def logs(follow: bool) -> int:
     path = log_path()
     if not path.exists():
-        print("Nessun log")
+        print(t("No log"))
         return 0
     command = ["/usr/bin/tail", "-n", "100", *(["-F"] if follow else []), str(path)]
     try:
@@ -267,13 +270,28 @@ def logs(follow: bool) -> int:
         return 0
 
 
+def language(wanted: str | None) -> int:
+    """Without `wanted` prints the language in use; with it, saves it. No daemon needed: a running one reads the file again."""
+    if wanted is None:
+        print(lang.language())
+    else:
+        lang.choose(wanted)
+        print(t("Language: {name}", name=lang.LANGUAGES[wanted]))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="plak", description="Studio musicale locale")
-    parser.add_argument("command", nargs="?", default="open", choices=["open", "start", "serve", "stop", "restart", "status", "logs"])
-    parser.add_argument("-f", "--follow", action="store_true", help="con logs: resta in ascolto")
+    parser = argparse.ArgumentParser(prog="plak", description=t("Local music studio"))
+    parser.add_argument("command", nargs="?", default="open", choices=["open", "start", "serve", "stop", "restart", "status", "logs", "language"])    # nomi dei comandi: # it
+    parser.add_argument("value", nargs="?", choices=list(lang.LANGUAGES), help=t("with language: the one to use"))
+    parser.add_argument("-f", "--follow", action="store_true", help=t("with logs: keep following"))
     args = parser.parse_args(argv)
+    if args.value and args.command != "language":
+        parser.error(t("Only “language” takes a value"))
     match args.command:
-        case "serve":
+        case "language":
+            return language(args.value)
+        case "serve":     # nome del comando: # it
             return serve()
         case "stop":
             return stop()
@@ -288,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "open":
         subprocess.run(["/usr/bin/open", base()], check=False)
     else:
-        print(f"Plak è acceso: {base()}")
+        print(t("Plak is running: {url}", url=base()))
     return 0
 
 

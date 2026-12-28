@@ -16,27 +16,50 @@ from urllib.parse import parse_qs, urlsplit
 _YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 # Una richiesta di eliminare vale solo se TUTTO il messaggio è riconosciuto: cortesia, verbo, cosa, ed eventualmente il motivo.
 # Una parola in più (una negazione, un'ipotesi, un ripensamento, un'altra richiesta) e Claude deve chiedere.
-_BEFORE = re.compile(r"(?:(?:ok|okay|va bene|s[iì]|dai|allora|ehi|ciao|claude|per favore|perfavore|please|senti|ora|adesso|poi|e|puoi|potresti|riesci a|vorrei|voglio|can you|could you)\b[\s,.!]*)*", re.I)
-_DO = re.compile(r"(?:(?P<fallo>(?:elimin|cancell|butt)a(?:mi)?|rimuovi(?:mi)?|togli(?:mi)?|delete|remove)|(?:elimin|cancell|butt)are|rimuovere|togliere)\b\s*", re.I)
-_AFTER = r"[\s,.!?»\"”')]*(?:(?:per favore|perfavore|grazie|please|subito|adesso|ora|pure|dai{why})\b[\s,.!?)]*)*"
+# Ogni schema vale in italiano e in inglese: l'utente scrive in una delle due.
+_BEFORE = re.compile(r"(?:(?:ok|okay|va bene|s[iì]|dai|allora|ehi|ciao|claude|per favore|perfavore|senti|ora|adesso|poi|e|puoi|potresti|riesci a|vorrei|voglio|"  # it
+                     r"please|pls|yes|yeah|yep|sure|alright|all right|so|then|and|now|hey|hi|hello|just|go ahead and|can you|could you|would you|will you|"
+                     r"i want to|i['’]?d like to|i would like to|i want you to|i['’]?d like you to)\b[\s,.!]*)*", re.I)
+_DO = re.compile(r"(?:(?P<fallo>(?:elimin|cancell|butt)a(?:mi)?|rimuovi(?:mi)?|togli(?:mi)?|delete|remove|erase|trash|discard|get rid of|throw (?:away|out))|"  # it
+                 r"(?:elimin|cancell|butt)are|rimuovere|togliere)\b\s*", re.I)  # it
+_AFTER = (r"[\s,.!?»\"”')]*(?:(?:per favore|perfavore|grazie|subito|adesso|ora|pure|dai|"  # it
+          r"please|pls|plz|thank you|thanks|thx|right now|right away|immediately|now|then|for me|too{why})\b[\s,.!?)]*)*")
 _DONE = re.compile(_AFTER.format(why=""), re.I)
-_DONE_WHY = re.compile(_AFTER.format(why=r"|(?:che |perché )?(?:non (?:(?:mi|ci) )?(?:piace|serve|convince)(?: più)?|(?:mi )?fa (?:schifo|cagare|pena)|è brutt[oa])"), re.I)
+_DONE_WHY = re.compile(_AFTER.format(
+    why=r"|(?:che |perché )?(?:non (?:(?:mi|ci) )?(?:piace|serve|convince)(?: più)?|(?:mi )?fa (?:schifo|cagare|pena)|è brutt[oa])"  # it
+        r"|(?:(?:because|cuz|as|since)\s+)?(?:i (?:don['’]?t|do not|no longer) (?:like|need|want) (?:it|that one)(?: any ?more)?"
+        r"|i hate it|it (?:sucks|stinks)|it(?:['’]?s| is) (?:ugly|awful|terrible|bad|useless|rubbish|crap))"), re.I)
 # Un sì e basta: «sì, metti più riverbero» è un'altra richiesta, non una conferma.
-_YES = re.compile(r"[\s.,!]*((s[iìí]+|ok(ay)?|vai|certo|esatto|fallo|procedi|yes|grazie|pure|eliminalo|cancellalo|buttalo|toglilo|buttala|eliminala|cancellala|via)[\s.,!]*)+", re.I)
+_YES = re.compile(r"[\s.,!]*((s[iìí]+|ok(ay)?|vai|certo|esatto|fallo|procedi|grazie|pure|eliminalo|cancellalo|buttalo|toglilo|buttala|eliminala|cancellala|via|"  # it
+                  r"yes|yeah|yep|yup|sure|go ahead|go for it|do it|please|thank you|thanks|exactly|correct|confirmed|confirm|proceed|"
+                  r"delete it|remove it|erase it|trash it|get rid of it)[\s.,!]*)+", re.I)
 # Una negazione, un'ipotesi o un ripensamento in qualunque punto del messaggio: non è una richiesta chiara.
 # Tra il verbo e ciò che si elimina: «butta via quel progetto», «elimina pure il remix».
-_LEAD = re.compile(r"(?:(?:via|pure|anche|subito|the|il|lo|la|quel|quello|quella|questo|questa|this|that)\b\s*|l['’]\s*|[«\"“'])+", re.I)
-_THING = re.compile(r"(?:(?P<progetto>progetto|project)|(?P<remix>remix)|(?P<variante>variante|fork)|(?P<copia>copia)|(?:brano|canzone|song))\b\s*", re.I)
-_OF = re.compile(r"(?:di|del|della|chiamat[oa]|named)\b\s*", re.I)
+_LEAD = re.compile(r"(?:(?:via|pure|anche|subito|il|lo|la|quel|quello|quella|questo|questa|the|this|that|my|also|just)\b\s*|l['’]\s*|[«\"“'])+", re.I)  # it
+_THING = re.compile(r"(?:(?P<progetto>progetto|project)|(?P<remix>remix)|(?P<variante>variante|variant|fork)|(?P<copia>copia|copy)|(?:brano|canzone|song))\b\s*", re.I)  # it
+# In inglese il genere può venire dopo il nome: «delete the Marta project».
+_KIND_AFTER = re.compile(r"(?:[\"”'»]+\s*|\s+)(?:(?P<progetto>project)|(?P<remix>remix)|(?P<variante>variant|fork)|(?P<copia>copy)|song)\b", re.I)  # it
+# «the last project», «the other song»: indicano quale, non sono pezzi di un nome.
+_WHICH = {"last", "latest", "first", "second", "third", "other", "next", "previous", "current", "recent", "original", "same", "empty", "whole",
+          "entire", "only", "oldest", "newest"}
+_OF = re.compile(r"(?:di|del|della|chiamat[oa]|named|called|titled|of)\b\s*", re.I)  # it
 # Parole che stanno nei nomi dei progetti ma di solito parlano di una traccia: da sole non indicano un progetto.
-_VAGUE = {"voce", "voci", "piano", "basso", "batteria", "chitarra", "synth", "organo", "archi", "tracce", "traccia", "brano", "canzone", "remix", "live",
-          "feat", "prod", "official", "video", "audio", "senza", "titolo", "nuovo", "variante", "copia", "progetto"}
+_VAGUE = {"voce", "voci", "piano", "basso", "batteria", "chitarra", "synth", "organo", "archi", "tracce", "traccia", "brano", "canzone", "remix", "live",  # it
+          "feat", "prod", "official", "video", "audio", "senza", "titolo", "nuovo", "variante", "copia", "progetto",  # it
+          "voice", "vocal", "vocals", "bass", "drum", "drums", "guitar", "organ", "strings", "keys", "track", "tracks", "song", "new", "without",
+          "untitled", "title", "variant", "copy", "project"}
 # Un salvato si toglie con un comando in testa al messaggio, che ne nomina uno solo e non dice altro.
-_UNSAVE = re.compile(r"(?:(?:elimin|cancell|butt|lev)a(?:lo|la|mi)?|rimuovi(?:lo|la)?|togli(?:lo|la|mi)?|togliere|levare|eliminare|rimuovere|unsave|delete|remove)\b", re.I)
-_SAVED = re.compile(r"(?:segnalibro|salvat[oa]|preferit[oa]|traccia|bookmark)\b\s*(?:(?:di|del|della|a|al|alla)\b\s*)?[«\"“']?", re.I)
-_FROM = re.compile(r"[\s,»\"”']*(?:da(?:i|l|gli)?|from)\s+(?:(?:miei|my|the)\s+)?(?:salvati|segnalibri|preferiti|saved|bookmarks)\b" + _AFTER.format(why=""), re.I)
-_TOOL = re.compile(r"(?:attrezzo|tool)\b\s*(?:chiamato\b\s*)?[«\"“']?", re.I)
-_NO = re.compile(r"\b(?:no|non|mai|senza|evit\w+|tien\w+|not|never|don)\b", re.I)
+_UNSAVE = re.compile(r"(?:(?:elimin|cancell|butt|lev)a(?:lo|la|mi)?|rimuovi(?:lo|la)?|togli(?:lo|la|mi)?|togliere|levare|eliminare|rimuovere|"  # it
+                     r"unsave|unbookmark|delete|remove|erase|trash|discard|get rid of)\b", re.I)
+_SAVED = re.compile(r"(?:segnalibro|salvat[oa]|preferit[oa]|traccia|bookmark|saved(?: item| sound)?|favorite|track)\b\s*"  # it
+                    r"(?:(?:di|del|della|a|al|alla|of|for|to|from)\b\s*)?[«\"“']?", re.I)  # it
+_SAVED_AFTER = re.compile(r"(?:[\"”'»]+\s*|\s+)(?:bookmark|saved item|saved sound)\b", re.I)
+_FROM = re.compile(r"[\s,»\"”']*(?:da(?:i|l|gli)?|from|out of)\s+(?:(?:miei|my|the)\s+)?"  # it
+                   r"(?:salvati|segnalibri|preferiti|saved(?: items| ones| sounds| list)?|bookmarks|favorites)\b" + _AFTER.format(why=""), re.I)  # it
+_TOOL = re.compile(r"(?:custom )?(?:attrezzo|tool)\b\s*(?:(?:chiamato|called|named)\b\s*)?[«\"“']?", re.I)  # it
+_TOOL_AFTER = re.compile(r"(?:[\"”'»]+\s*|\s+)(?:custom )?tool\b", re.I)
+_NO = re.compile(r"\b(?:no|non|mai|senza|evit\w+|tien\w+|not|never|don|dont|cannot|can['’]t|cant|doesn|doesnt|didn|didnt|won['’]t|wont|shouldn|shouldnt|"  # it
+                 r"isn|isnt|without|avoid\w*|keep\w*|unless)\b", re.I)
 
 
 def _said() -> dict[str, Any] | None:
@@ -56,20 +79,36 @@ def _messages() -> list[str] | None:
     return None if said is None else said["messages"]
 
 
-def _named(rest: str, names: dict[str, str], done: re.Pattern[str], *, sure: bool) -> str | None:
+def _named(rest: str, names: dict[str, str], done: re.Pattern[str], *, sure: bool, partial: bool = True) -> str | None:
     """Il solo progetto che `rest` nomina, per intero o con parole del nome («Tesla»), e niente altro dopo.
     `sure`: prima c'era già «il progetto», quindi anche «Piano» è un nome e non una traccia."""
     whole = [k for k, n in names.items() if n and (sure or n not in _VAGUE) and rest.startswith(n) and done.fullmatch(rest[len(n):])]
     if whole:
         return whole[0] if len(whole) == 1 else None
     part = []
-    for key, name in names.items():
+    for key, name in names.items() if partial else ():
         own, at, clear = set(re.findall(r"\w+", name)), 0, False
         while (word := re.compile(r"\s*(\w+)").match(rest, at)) and word[1] in own:
             at, clear = word.end(), clear or (len(word[1]) > 3 and word[1] not in _VAGUE)
         if clear and done.fullmatch(rest[at:]):
             part.append(key)
     return part[0] if len(part) == 1 else None
+
+
+def _fits(kind: str | None, names: dict[str, str], projects: dict[str, Any]) -> dict[str, str]:
+    """I progetti che possono essere «il remix», «la copia», «la variante»."""
+    if kind == "remix":
+        return {k: n for k, n in names.items() if "remix" in n}
+    if kind == "copia":
+        return {k: n for k, n in names.items() if "copia" in n or "copy" in n}  # it
+    if kind == "variante":
+        return {k: n for k, n in names.items() if projects[k]["variant"]}
+    return names
+
+
+def _one(rest: str, names: dict[str, str], fits: dict[str, str], done: re.Pattern[str], *, sure: bool, partial: bool = True) -> str | None:
+    ids = [k for k in names if rest.startswith(k.lower()) and done.fullmatch(rest[len(k):])]
+    return ids[0] if ids else _named(rest, fits, done, sure=sure, partial=partial)
 
 
 def _target(text: str, seen: dict[str, Any]) -> str | None:
@@ -79,24 +118,26 @@ def _target(text: str, seen: dict[str, Any]) -> str | None:
     if verb is None:
         return None
     done = _DONE_WHY if verb["fallo"] else _DONE    # «eliminare Marta non serve» dice il contrario di «elimina Marta, non serve»
-    fits = names = {k: str(p["name"]).lower().strip() for k, p in projects.items()}
+    names = {k: str(p["name"]).lower().strip() for k, p in projects.items()}
     rest = text[verb.end():]
     rest = rest[lead.end():] if (lead := _LEAD.match(rest)) else rest
     if thing := _THING.match(rest):
         rest, kind = rest[thing.end():], thing.lastgroup
-        if kind in ("remix", "copia"):
-            fits = {k: n for k, n in names.items() if kind in n}
-        elif kind == "variante":
-            fits = {k: n for k, n in names.items() if projects[k]["variant"]}
+        fits = _fits(kind, names, projects)
         if done.fullmatch(rest):        # «il remix» e basta: vale se ce n'è uno solo
             here = seen["here"]         # il progetto aperto quando l'ha scritto, non quello di adesso
-            if kind == "progetto":
+            if kind == "progetto":  # it
                 return here if here in names else None
             return next(iter(fits)) if kind and len(fits) == 1 else None
         rest = rest[of.end():] if (of := _OF.match(rest)) else rest
-        rest = rest.lstrip("«\"“' ")
-    ids = [k for k in names if rest.startswith(k.lower()) and done.fullmatch(rest[len(k):])]
-    return ids[0] if ids else _named(rest, fits, done, sure=thing is not None)
+        return _one(rest.lstrip("«\"“' "), names, fits, done, sure=True)
+    if found := _one(rest, names, names, done, sure=False):
+        return found
+    for after in _KIND_AFTER.finditer(rest):
+        if done.fullmatch(rest[after.end():]):
+            head = rest[:after.start()]
+            return _one(head, names, _fits(after.lastgroup, names, projects), done, sure=True, partial=not _WHICH & set(head.split()))
+    return None
 
 
 def may_delete(project_id: str, name: str) -> bool:
@@ -127,6 +168,7 @@ def may_unsave(saved_id: str, saved: dict[str, str]) -> bool:
     rest = rest[lead.end():] if (lead := _LEAD.match(rest)) else rest
     thing = _SAVED.match(rest)
     rest = rest[thing.end():] if thing else rest
+    rest = _SAVED_AFTER.sub("", rest, count=1)       # «remove the Chopin bookmark»
     ids = [k for k in saved if rest.startswith(k.lower()) and any(p.fullmatch(rest[len(k):]) for p in (_DONE, _FROM))]
     if ids:
         return ids == [saved_id]
@@ -147,7 +189,11 @@ def may_discard(name: str) -> bool:
     rest, plain = text[order.end():].lstrip(), re.sub(r"[-_]+", " ", name.lower()).strip()
     rest = rest[lead.end():] if (lead := _LEAD.match(rest)) else rest
     rest = rest[thing.end():] if (thing := _TOOL.match(rest)) else rest
-    return bool(plain) and rest.startswith(plain) and bool(_DONE.fullmatch(rest[len(plain):]))
+    if not plain or not rest.startswith(plain):
+        return False
+    after = rest[len(plain):]
+    after = after[tail.end():] if (tail := _TOOL_AFTER.match(after)) else after
+    return bool(_DONE.fullmatch(after))
 
 
 def youtube_id(url: str) -> str | None:

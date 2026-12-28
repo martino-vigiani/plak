@@ -1,6 +1,7 @@
 import { Magnet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { player } from "../audio/player.ts";
+import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
 import { noteName } from "../model/format.ts";
 import { floorTime, snapTime } from "../model/grid.ts";
@@ -20,10 +21,10 @@ import "../styles/roll.css";
 const TOP = 42, FORCE = 54, KEYS = 56;
 const FONT = "'Geist Variable', system-ui, sans-serif";
 const PIECES: [number, string][] = [
-  [49, "Piatto crash"], [51, "Piatto ride"], [46, "Charleston aperto"], [44, "Charleston a pedale"], [42, "Charleston"], [50, "Tom alto"], [47, "Tom medio"], [45, "Tom basso"], [43, "Timpano"],
-  [39, "Battito di mani"], [38, "Rullante"], [37, "Bordo"], [36, "Cassa"],
+  [49, t("Crash cymbal")], [51, t("Ride cymbal")], [46, t("Open hi-hat")], [44, t("Pedal hi-hat")], [42, t("Hi-hat")], [50, t("High tom")], [47, t("Mid tom")], [45, t("Low tom")], [43, t("Floor tom")],
+  [39, t("Clap")], [38, t("Snare")], [37, t("Rim")], [36, t("Kick")],
 ];
-const GRIDS: [number, string, string][] = [[4, "Battuta", "una battuta"], [1, "1/4", "un quarto"], [0.5, "1/8", "un ottavo"], [0.25, "1/16", "un sedicesimo"], [1 / 3, "Terzina", "terzine"], [0, "Libera", "senza griglia"]];
+const GRIDS: [number, string, string][] = [[4, t("Bar"), t("one bar")], [1, "1/4", t("a quarter note")], [0.5, "1/8", t("an eighth note")], [0.25, "1/16", t("a sixteenth note")], [1 / 3, t("Triplet"), t("triplets")], [0, t("Free##grid"), t("no grid")]];
 const isBlack = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
 let clipboard: Note[] = [];
 
@@ -53,7 +54,7 @@ export default function Roll({ track, clipId, height, dark, narrow }: { track: T
     <>
       <canvas ref={keys} className={cx("roll-tasti", model.drums && "drums")} style={{ width: model.drums ? 134 : narrow ? 40 : KEYS, height }} aria-hidden onPointerDown={(e) => { const y = e.clientY - e.currentTarget.getBoundingClientRect().top; model.hear(model.pitchAt(y)); }} />
       <div className={cx("lane roll", model.drums && "drums")}>
-        <div className="roll-keys" tabIndex={0} role="application" aria-roledescription="editor di note" aria-label={`Note di ${track.name}. Alt e frecce per scegliere una nota, frecce per spostarla, Canc per toglierla.`} onKeyDown={(e) => model.key(e)}
+        <div className="roll-keys" tabIndex={0} role="application" aria-roledescription={t("note editor")} aria-label={t("Notes of {name}. Alt and arrows pick a note, arrows move it, Delete removes it.", { name: track.name })} onKeyDown={(e) => model.key(e)}
             onPointerDown={(e) => model.press(e.nativeEvent, e.currentTarget)} onPointerMove={(e) => model.hover(e.nativeEvent, e.currentTarget)}
             onDoubleClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), n = model.hit(e.clientX - r.left, e.clientY - r.top); if (n && performance.now() - model.addedAt > 600) model.remove([n.note.id]); }}
             onContextMenu={(e) => {
@@ -62,23 +63,23 @@ export default function Roll({ track, clipId, height, dark, narrow }: { track: T
               if (h && !model.sel.has(h.note.id)) { model.sel = new Set([h.note.id]); model.redraw(); }
               const at = { x: e.clientX, y: e.clientY }, line = h ? null : lineAt(e.clientX - r.left), here = hereMenu(view.time(e.clientX - r.left));
               if (line) return markMenu(at, line.mark);
-              if (!model.sel.size) return openMenu(at, "Punto del brano", here);
-              openMenu(at, "Note", [
+              if (!model.sel.size) return openMenu(at, t("Place in the song"), here);
+              openMenu(at, t("Notes"), [
                 ...here, "-",
-                { label: "Allinea alla griglia", icon: Magnet, run: quantize }, "-",
-                { title: "Forza" }, ...([["Piano", 0.4], ["Media", 0.7], ["Forte", 1]] as const).map(([label, v]) => ({ label, run: () => model.edit(model.chosen().map((n) => ({ id: n.id, velocity: v })), "Forza delle note") })),
-                "-", { label: "Elimina", keys: "⌫", run: () => model.remove([...model.sel]) },
+                { label: t("Snap to the grid"), icon: Magnet, run: quantize }, "-",
+                { title: t("Velocity") }, ...([[t("Soft##velocity"), 0.4], [t("Medium##velocity"), 0.7], [t("Hard##velocity"), 1]] as const).map(([label, v]) => ({ label, run: () => model.edit(model.chosen().map((n) => ({ id: n.id, velocity: v })), t("Note velocity")) })),
+                "-", { label: t("Delete"), keys: "⌫", run: () => model.remove([...model.sel]) },
               ]);
             }}>
           <canvas ref={canvas} style={{ height }} aria-hidden />
         </div>
         <div className="roll-bar">
-          <Seg role="group" aria-label="Griglia">{GRIDS.filter((g) => !narrow || g[0] === 1 || g[0] === 0.5 || g[0] === 0.25).map(([v, n, d]) => <button key={n} type="button" aria-pressed={div === v} aria-label={`Griglia: ${d}`} onClick={() => setDiv(v)}>{n}</button>)}</Seg>
-          {!narrow && <button type="button" className="btn line" onClick={quantize} data-tip="Mette le note a tempo"><Icon icon={Magnet} size={14} />Allinea</button>}
-          <IconButton small icon={X} label="Chiudi le note" keys="Esc" onClick={closeNotes} />
+          <Seg role="group" aria-label={t("Grid")}>{GRIDS.filter((g) => !narrow || g[0] === 1 || g[0] === 0.5 || g[0] === 0.25).map(([v, n, d]) => <button key={n} type="button" aria-pressed={div === v} aria-label={t("Grid: {name}", { name: d })} onClick={() => setDiv(v)}>{n}</button>)}</Seg>
+          {!narrow && <button type="button" className="btn line" onClick={quantize} data-tip={t("Puts the notes in time")}><Icon icon={Magnet} size={14} />{t("Snap")}</button>}
+          <IconButton small icon={X} label={t("Close the notes")} keys="Esc" onClick={closeNotes} />
         </div>
         <Wheel model={model} />
-        {!clip.notes?.length && <p className="roll-empty">Un clic aggiunge una nota. Trascinando si allunga.</p>}
+        {!clip.notes?.length && <p className="roll-empty">{t("Click to add a note. Drag to make it longer.")}</p>}
         <span className="sr" role="status">{said}</span>
       </div>
     </>
@@ -342,7 +343,7 @@ class Model {
         el.style.cursor = "";
         const up = [...this.over].map(([id, o]) => ({ id, ...o }));
         this.over.clear();
-        if (moved && up.length) this.edit(up, edge ? "Note allungate" : "Note spostate"); else { if (was) this.sel = new Set([n.id]); this.redraw(); }
+        if (moved && up.length) this.edit(up, edge ? t("Notes lengthened") : t("Notes moved")); else { if (was) this.sel = new Set([n.id]); this.redraw(); }
       },
       cancel: () => { this.over.clear(); this.redraw(); },
     });
@@ -353,7 +354,7 @@ class Model {
     if (!hit.length) return;
     const move = (m: PointerEvent) => { const v = Math.max(0.05, Math.min(1, (r.bottom - 5 - m.clientY) / (FORCE - 14))); for (const n of hit) this.over.set(n.id, { velocity: Math.round(v * 100) / 100 }); this.redraw(); };
     move(e);
-    drag(e, el, { slack: 0, move, end: () => { const up = [...this.over].map(([id, o]) => ({ id, ...o })); this.over.clear(); this.edit(up, "Forza delle note"); }, cancel: () => { this.over.clear(); this.redraw(); } });
+    drag(e, el, { slack: 0, move, end: () => { const up = [...this.over].map(([id, o]) => ({ id, ...o })); this.over.clear(); this.edit(up, t("Note velocity")); }, cancel: () => { this.over.clear(); this.redraw(); } });
   }
 
   // --- modifiche -----------------------------------------------------------------------------
@@ -361,15 +362,15 @@ class Model {
     void commit([{ op: "notes.edit", trackId: this.track.id, clipId: this.clip.id, ...o }], label);
     this.redraw();
   }
-  add(list: Note[]): void { this.addedAt = performance.now(); this.send({ add: list }, list.length > 1 ? "Note aggiunte" : `Nota ${this.name((list[0] as Note).pitch)}`); }
+  add(list: Note[]): void { this.addedAt = performance.now(); this.send({ add: list }, list.length > 1 ? t("Notes added") : t("Note {name}", { name: this.name((list[0] as Note).pitch) })); }
   edit(update: NotePatch[], label: string): void { if (update.length) this.send({ update }, label); }
-  remove(ids: string[]): void { if (!ids.length) return; this.sel = new Set([...this.sel].filter((i) => !ids.includes(i))); this.send({ remove: ids }, ids.length > 1 ? "Note eliminate" : "Nota eliminata"); }
+  remove(ids: string[]): void { if (!ids.length) return; this.sel = new Set([...this.sel].filter((i) => !ids.includes(i))); this.send({ remove: ids }, ids.length > 1 ? t("Notes deleted") : t("Note deleted")); }
   quantize(): void {
     const list = this.sel.size ? this.chosen() : this.notes, was = this.div;
     if (!was) this.div = 0.25;
     const up = list.map((n) => ({ id: n.id, start: this.snap(n.start) })).filter((u, i) => Math.abs(u.start - (list[i] as Note).start) > 1e-4);
     this.div = was;
-    this.edit(up, "Note a tempo");
+    this.edit(up, t("Notes snapped to the grid"));
   }
 
   key(e: React.KeyboardEvent): void {
@@ -396,7 +397,7 @@ class Model {
       const sorted = [...this.notes].sort((a, b) => a.start - b.start || a.pitch - b.pitch), i = sorted.findIndex((n) => this.sel.has(n.id));
       const n = sorted[i < 0 ? 0 : Math.max(0, Math.min(sorted.length - 1, i + d))];
       if (!n) return;
-      this.sel = new Set([n.id]); view.reveal(this.clip.start - this.clip.offset + n.start); this.hear(n.pitch); this.say(`${this.name(n.pitch)}, ${n.start.toFixed(2)} secondi`); this.redraw();
+      this.sel = new Set([n.id]); view.reveal(this.clip.start - this.clip.offset + n.start); this.hear(n.pitch); this.say(t("{name}, {time} seconds", { name: this.name(n.pitch), time: n.start.toFixed(2) })); this.redraw();
       return;
     }
     if (d !== undefined && list.length) {
@@ -405,10 +406,10 @@ class Model {
         const by = d * (e.shiftKey && !this.drums ? 12 : 1);
         const up = list.map((n) => ({ id: n.id, pitch: this.rows[(this.index.get(n.pitch) ?? 0) + by] }));
         if (up.some((u) => u.pitch === undefined)) return;
-        this.edit(up as NotePatch[], "Note spostate"); this.hear(up[0]?.pitch as number);
+        this.edit(up as NotePatch[], t("Notes moved")); this.hear(up[0]?.pitch as number);
       } else {
         const step = this.div ? this.step((list[0] as Note).start) : 0.02, by = Math.max(-Math.min(...list.map((n) => n.start)), d * step);
-        this.edit(list.map((n) => ({ id: n.id, start: n.start + by })), "Note spostate");
+        this.edit(list.map((n) => ({ id: n.id, start: n.start + by })), t("Notes moved"));
       }
       return;
     }

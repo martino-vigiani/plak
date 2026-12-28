@@ -4,48 +4,104 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from plak.core.lang import mark, t
+from plak.core.names import fold
 from plak.mcp.fmt import clean
 
 _FIXED = {
-    "get_status": "Guardo cosa c'è aperto", "analyze_song": "Analizzo il brano", "read_project": "Leggo il progetto",
-    "read_notes": "Leggo le note", "edit_project": "Modifico il progetto", "mix_tracks": "Regolo il mix",
-    "set_tempo_and_key": "Cambio tempo e tonalità", "write_drums": "Scrivo la batteria",
-    "create_beat": "Creo il beat", "generate_audio": "Genero l'audio", "listen_back": "Ascolto",
-    "export_song": "Esporto il brano", "wait_for_job": "Aspetto che finisca", "ask_user": "Chiedo di ascoltare", "read_guide": "Ripasso la guida",
-    "find_instruments": "Cerco uno strumento", "import_song": "Importo il brano", "search_youtube": "Cerco su YouTube", "remix_songs": "Preparo il remix", "read_lyrics": "Ascolto le parole", "check_transition": "Riascolto il passaggio", "custom_tools": "Prendo un attrezzo",
-    "dissolve_beats": "Sciolgo una base nell'altra", "join_phrases": "Attacco una voce all'altra", "manage_projects": "Guardo i progetti",
+    "get_status": mark("Checking what’s open"), "analyze_song": mark("Analyzing the song"), "read_project": mark("Reading the project"),
+    "read_notes": mark("Reading the notes"), "edit_project": mark("Editing the project"), "mix_tracks": mark("Adjusting the mix"),
+    "set_tempo_and_key": mark("Changing tempo and key"), "write_drums": mark("Writing the drums"),
+    "create_beat": mark("Making the beat"), "generate_audio": mark("Generating audio"), "listen_back": mark("Listening"),
+    "export_song": mark("Exporting the song"), "wait_for_job": mark("Waiting for it to finish"), "ask_user": mark("Asking you to listen"),
+    "read_guide": mark("Checking the guide"), "find_instruments": mark("Looking for an instrument"), "import_song": mark("Importing the song"),
+    "search_youtube": mark("Searching YouTube"), "remix_songs": mark("Preparing the remix"), "read_lyrics": mark("Listening to the lyrics"),
+    "check_transition": mark("Listening to the transition again"), "custom_tools": mark("Picking up a tool"),
+    "dissolve_beats": mark("Blending one beat into the other"), "join_phrases": mark("Joining one voice to the other"),
+    "manage_projects": mark("Looking at the projects"),
+}
+# Le azioni com'erano in italiano: stanno ancora nelle conversazioni già salvate.
+_OLD = {
+    "manage_saved": {"cerca": "search", "studia": "study", "salva": "save", "usa": "use", "togli": "remove"},  # it
+    "custom_tools": {"elenco": "list", "leggi": "read", "crea": "create", "prova": "test", "usa": "run", "elimina": "delete",  # it
+                     "proponi": "suggest", "proposte": "suggestions"},  # it
+    "check_request": {"fissa": "set", "controlla": "check"},  # it
+    "manage_forks": {"crea": "create", "sposta": "move", "albero": "tree"},  # it
+    "set_effect": {"imposta": "set", "aggiungi": "add", "togli": "remove", "spegni": "off", "accendi": "on"},  # it
+    "edit_clips": {"dividi": "split", "duplica": "duplicate", "sposta": "move", "silenzia": "mute", "riaccendi": "unmute",  # it
+                   "elimina": "delete", "accorcia": "shorten"},  # it
+    "control_playback": {"pausa": "pause", "vai": "seek", "togli_loop": "unloop", "seleziona": "select", "apri": "open",  # it
+                         "spartito": "sheet"},  # it
+    "manage_projects": {"lista": "list", "crea": "create", "apri": "open", "duplica": "duplicate", "elimina": "delete"},  # it
 }
 _VERBS = {
-    "manage_saved": {"cerca": "Guardo tra i salvati", "studia": "Studio lo stile", "salva": "Metto il segnalibro",
-                "usa": "Riprendo quel suono", "togli": "Tolgo il segnalibro"},
-    "custom_tools": {"elenco": "Guardo tra gli attrezzi", "leggi": "Studio un attrezzo", "crea": "Costruisco un attrezzo", "prova": "Provo l'attrezzo",
-                 "elimina": "Elimino l'attrezzo", "proponi": "Propongo uno strumento nuovo", "proposte": "Guardo le proposte"},
-    "check_request": {"fissa": "Mi segno cosa vuoi", "controlla": "Controllo se è quello che hai chiesto"},
-    "manage_forks": {"crea": "Creo un fork", "sposta": "Sposto la modifica in un fork", "albero": "Guardo le varianti"},
-    "set_effect": {"imposta": "Regolo", "aggiungi": "Aggiungo", "togli": "Tolgo", "spegni": "Spengo",
-                "accendi": "Accendo"},
-    "edit_clips": {"dividi": "Taglio", "duplica": "Ripeto un pezzo di", "sposta": "Sposto un pezzo di",
-               "silenzia": "Silenzio un pezzo di", "riaccendi": "Riaccendo", "elimina": "Tolgo un pezzo di"},
-    "control_playback": {"play": "Faccio partire il brano", "pausa": "Metto in pausa", "vai": "Sposto il cursore",
-              "loop": "Metto in loop", "togli_loop": "Tolgo il loop", "seleziona": "Seleziono la traccia",
-              "apri": "Apro il progetto"},
+    "manage_saved": {"search": mark("Looking through saved items"), "study": mark("Studying the style"), "save": mark("Bookmarking it"),
+                     "use": mark("Bringing that sound back"), "remove": mark("Removing the bookmark")},
+    "custom_tools": {"list": mark("Looking through the tools"), "read": mark("Studying a tool"), "create": mark("Building a tool"),
+                     "test": mark("Testing the tool"), "delete": mark("Deleting the tool"), "suggest": mark("Suggesting a new tool"),
+                     "suggestions": mark("Looking at the suggestions")},
+    "check_request": {"set": mark("Noting what you want"), "check": mark("Checking it’s what you asked for")},
+    "manage_forks": {"create": mark("Creating a fork"), "move": mark("Moving the change to a fork"), "tree": mark("Looking at the variants")},
+    "control_playback": {"play": mark("Playing the song"), "pause": mark("Pausing"), "seek": mark("Moving the cursor"),
+                         "loop": mark("Looping it"), "unloop": mark("Turning off the loop"), "select": mark("Selecting the track"),
+                         "open": mark("Opening the project")},
+    "manage_projects": {"create": mark("Creating a project"), "open": mark("Opening the project"),
+                        "duplicate": mark("Duplicating the project"), "delete": mark("Deleting the project")},
 }
-_EFFECTS = {"eq": "l'equalizzatore", "filter": "il filtro", "compressor": "il compressore",
-            "saturation": "il calore", "reverb": "il riverbero", "delay": "l'eco", "chorus": "il chorus",
-            "tremolo": "il tremolo", "crush": "il lo-fi", "width": "la larghezza", "duck": "il ducking"}
+# (con la traccia, senza)
+_EFFECT_VERBS = {
+    "set": (mark("Adjusting {what} on “{track}”"), mark("Adjusting {what}")),
+    "add": (mark("Adding {what} on “{track}”"), mark("Adding {what}")),
+    "remove": (mark("Removing {what} on “{track}”"), mark("Removing {what}")),
+    "off": (mark("Turning off {what} on “{track}”"), mark("Turning off {what}")),
+    "on": (mark("Turning on {what} on “{track}”"), mark("Turning on {what}")),
+}
+_CUTS = {
+    "split": (mark("Cutting “{track}”"), mark("Cutting a track")),
+    "duplicate": (mark("Repeating part of “{track}”"), mark("Repeating part of a track")),
+    "move": (mark("Moving part of “{track}”"), mark("Moving part of a track")),
+    "mute": (mark("Muting part of “{track}”"), mark("Muting part of a track")),
+    "unmute": (mark("Unmuting “{track}”"), mark("Unmuting a track")),
+    "delete": (mark("Removing part of “{track}”"), mark("Removing part of a track")),
+}
+_EFFECTS = {"eq": mark("the EQ"), "filter": mark("the filter"), "compressor": mark("the compressor"),
+            "saturation": mark("the warmth"), "reverb": mark("the reverb"), "delay": mark("the echo"), "chorus": mark("the chorus##effect"),
+            "tremolo": mark("the tremolo"), "crush": mark("the lo-fi"), "width": mark("the width"), "duck": mark("the ducking")}
+_INSTRUMENTS = {
+    "organ": mark("the organ"), "piano": mark("the piano##step"), "epiano": mark("the electric piano"), "strings": mark("the strings"),
+    "brass": mark("the brass"), "bass": mark("the bass##step"), "guitar": mark("the guitar"), "drums": mark("the drums##step"),
+    "synth": mark("the synth"), "pad": mark("a pad"), "choir": mark("the choir"), "flute": mark("the flute"), "violin": mark("the violin"),
+    "cello": mark("the cello"), "sax": mark("the sax"), "keys": mark("the keys"), "winds": mark("the winds"),
+    "harpsichord": mark("the harpsichord"), "lead": mark("a lead synth"), "pluck": mark("a plucked synth"),
+    "perc": mark("the percussion"), "world": mark("a world instrument"),
+}
+# Il nome detto per intero, in una delle due lingue, al posto del nome di famiglia.
+_CALLED = {
+    "organo": "organ", "pianoforte": "piano", "elettrico": "epiano", "piano elettrico": "epiano", "archi": "strings", "ottoni": "brass",  # it
+    "basso": "bass", "chitarra": "guitar", "batteria": "drums", "tappeto": "pad", "coro": "choir", "flauto": "flute",  # it
+    "violino": "violin", "violoncello": "cello", "tastiere": "keys", "fiati": "winds", "clavicembalo": "harpsichord",  # it
+    "solista": "lead", "pizzicato": "pluck", "percussioni": "perc", "mondo": "world",  # it
+    "electric piano": "epiano", "keyboards": "keys", "woodwinds": "winds", "percussion": "perc",
+}
+
+
+def action(name: str, args: dict[str, Any]) -> str:
+    """L'azione chiesta allo strumento, col nome di adesso; vuota se non c'è."""
+    value = str(args.get("action") or args.get("azione") or "")  # it
+    return _OLD.get(name, {}).get(value, value)
+
+
+def arg(args: dict[str, Any], name: str, old: str) -> Any:
+    """Un argomento, col nome di adesso o con quello di prima."""
+    return args.get(name) or args.get(old)
 
 
 def _instrument(value: Any) -> str:
     """«organ.church.plenum» → «l'organo»: basta la famiglia."""
-    words = {"organ": "l'organo", "piano": "il pianoforte", "epiano": "il piano elettrico",
-             "strings": "gli archi", "brass": "gli ottoni", "bass": "il basso", "guitar": "la chitarra",
-             "drums": "la batteria", "synth": "il synth", "pad": "un tappeto", "choir": "il coro",
-             "flute": "il flauto", "violin": "il violino", "cello": "il violoncello", "sax": "il sax",
-             "keys": "le tastiere", "winds": "i fiati", "harpsichord": "il clavicembalo", "lead": "un synth solista",
-             "pluck": "un synth pizzicato", "perc": "le percussioni", "world": "uno strumento dal mondo"}
-    head = str(value or "").split(".")[0].lower().strip()
-    plain = {phrase.removeprefix("l'").split()[-1]: phrase for phrase in words.values()}  # «organo», «archi»
-    return words.get(head) or plain.get(head) or (f"«{clean(value, 30)}»" if value else "uno strumento")
+    head = fold(str(value or "").split(".")[0])
+    if found := _INSTRUMENTS.get(_CALLED.get(head, head)):
+        return t(found)
+    return t("“{name}”", name=clean(value, 30)) if value else t("an instrument")
 
 
 def _track(ref: Any, names: dict[str, str]) -> str:
@@ -66,60 +122,69 @@ def _site(url: Any) -> str:
 
 def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] | None = None) -> str:
     args, names = args or {}, names or {}
-    track = _track(args.get("traccia"), names)
-    quoted = f"«{track}»" if track else ""
+    track = _track(arg(args, "track", "traccia"), names)  # it
+    done = action(name, args)
+    instrument = arg(args, "instrument", "strumento")  # it
+    title = arg(args, "name", "nome")  # it
     if name == "search_web":
         what = clean(args.get("query"), 80, quotes=True)
-        return f"Cerco «{what}»" if what else "Cerco online"
+        return t("Searching for “{query}”", query=what) if what else t("Searching online")
     if name == "search_youtube":
-        what = clean(args.get("cerca"), 80, quotes=True)
-        return f"Cerco «{what}» su YouTube" if what else _FIXED[name]
+        what = clean(arg(args, "query", "cerca"), 80, quotes=True)  # it
+        return t("Searching YouTube for “{query}”", query=what) if what else t(_FIXED[name])
     if name == "read_web_page":
-        return f"Leggo {_site(args.get('url')) or 'una pagina'}"
+        site = _site(args.get("url"))
+        return t("Reading {site}", site=site) if site else t("Reading a page")
     if name == "write_part":
-        return f"Aggiungo {_instrument(args.get('strumento'))}"
+        return t("Adding {instrument}", instrument=_instrument(instrument))
     if name == "add_accompaniment":
-        return f"Accompagno con {_instrument(args.get('strumento'))}"
+        return t("Accompanying with {instrument}", instrument=_instrument(instrument))
     if name == "convert_track":
-        if args.get("strumento"):
-            return f"Faccio suonare {quoted or 'la traccia'} con {_instrument(args.get('strumento'))}"
-        return f"Trascrivo le note di {quoted or 'una traccia'}"
+        if instrument:
+            if track:
+                return t("Playing “{track}” with {instrument}", track=track, instrument=_instrument(instrument))
+            return t("Playing the track with {instrument}", instrument=_instrument(instrument))
+        return t("Transcribing the notes of “{track}”", track=track) if track else t("Transcribing the notes of a track")
     if name == "separate_tracks":
-        return "Separo la batteria in pezzi" if args.get("pezzi") == "batteria" else "Separo le tracce"
+        drums = arg(args, "parts", "pezzi") in ("drums", "batteria")  # it
+        return t("Splitting the drums into pieces") if drums else t("Separating the tracks")
     if name == "set_effect":
-        verb = _VERBS[name].get(args.get("azione") or "imposta", "Regolo")
-        kind = str(args.get("tipo") or "").lower()
-        return f"{verb} {_EFFECTS.get(kind, 'un effetto')}" + (f" su {quoted}" if quoted else "")
+        with_track, alone = _EFFECT_VERBS.get(done or "set", _EFFECT_VERBS["set"])
+        kind = str(arg(args, "type", "tipo") or "").lower()  # it
+        what = t(_EFFECTS[kind]) if kind in _EFFECTS else t("an effect")
+        return t(with_track, what=what, track=track) if track else t(alone, what=what)
     if name == "edit_clips":
-        verb = _VERBS[name].get(args.get("azione"), "Taglio")
-        return f"{verb} {quoted or 'una traccia'}"
+        with_track, alone = _CUTS.get(done, _CUTS["split"])
+        return t(with_track, track=track) if track else t(alone)
     if name == "control_playback":
-        return _VERBS[name].get(args.get("azione") or "play", "Comando la riproduzione")
+        return t(_VERBS[name].get(done or "play", mark("Controlling playback")))
     if name == "manage_saved":
-        return _VERBS[name].get(args.get("azione") or "cerca", "Guardo tra i salvati")
+        return t(_VERBS[name].get(done or "search", mark("Looking through saved items")))
     if name == "custom_tools":
-        if args.get("azione") == "proponi" and (title := clean(str(args.get("nome") or ""), 80)):
-            return f"Propongo uno strumento nuovo: {title}"
-        which = clean(str(args.get("nome") or ""), 40)
-        return f"Uso {which}" if args.get("azione") == "usa" and which else _VERBS[name].get(args.get("azione") or "elenco", _FIXED[name])
+        if done == "suggest" and (what := clean(str(title or ""), 80)):
+            return t("Suggesting a new tool: {title}", title=what)
+        which = clean(str(title or ""), 40)
+        if done == "run" and which:
+            return t("Running {name}", name=which)
+        return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "run_code":
-        return "Uso un programma mio" + (" sul progetto" if args.get("applica") else " per una prova")
+        return t("Running my own code on the project") if arg(args, "apply", "applica") else t("Running my own code as a test")  # it
     if name == "check_request":
-        return _VERBS[name].get(args.get("azione") or "controlla", "Controllo la richiesta")
+        return t(_VERBS[name].get(done or "check", mark("Checking the request")))
     if name == "manage_forks":
-        return _VERBS[name].get(args.get("azione") or "albero", "Guardo le varianti")
-    if name == "get_status" and args.get("spazio"):
-        return "Faccio pulizia sul disco" if args["spazio"] == "libera" else "Guardo quanto spazio occupa Plak"
+        return t(_VERBS[name].get(done or "tree", mark("Looking at the variants")))
+    if name == "get_status" and (disk := arg(args, "disk", "spazio")):  # it
+        return t("Cleaning up the disk") if disk in ("clean", "libera") else t("Checking how much space Plak takes")  # it
     if name == "undo_changes":
-        return "Ripristino la modifica" if args.get("ripeti") else "Annullo"
+        return t("Restoring the change") if arg(args, "redo", "ripeti") else t("Undoing")  # it
     if name == "manage_projects":
-        verbs = {"crea": "Creo un progetto", "apri": "Apro il progetto", "duplica": "Duplico il progetto",
-                 "elimina": "Elimino il progetto"}
-        return verbs.get(args.get("azione"), _FIXED["manage_projects"])
+        return t(_VERBS[name].get(done, _FIXED[name]))
     if name == "mix_tracks":
-        items = args.get("regolazioni") or []
-        found = [n for i in items if isinstance(i, dict) and (n := _track(i.get("traccia"), names))]
-        return "Regolo " + ", ".join(f"«{n}»" for n in found[:3]) if found else _FIXED["mix_tracks"]
-    if name == "edit_project" and args.get("etichetta"):
-        return clean(args["etichetta"], 60)
-    return _FIXED.get(name, "Lavoro sul progetto")
+        items = arg(args, "changes", "regolazioni") or []  # it
+        found = [n for i in items if isinstance(i, dict) and (n := _track(arg(i, "track", "traccia"), names))]  # it
+        if not found:
+            return t(_FIXED["mix_tracks"])
+        return t("Adjusting {tracks}", tracks=", ".join(t("“{name}”", name=n) for n in found[:3]))
+    if name == "edit_project" and (said := arg(args, "label", "etichetta")):  # it
+        return clean(said, 60)
+    return t(_FIXED.get(name, mark("Working on the project")))

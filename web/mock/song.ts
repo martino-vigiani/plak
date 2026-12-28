@@ -7,16 +7,16 @@ export const SR = 48000;
 export const BPM = 104;
 const BEAT = 60 / BPM, BAR = BEAT * 4;
 export const sections: [string, number][] = [
-  ["Intro", 4], ["Strofa", 12], ["Ritornello", 12], ["Strofa", 12], ["Ritornello", 12], ["Ponte", 8], ["Ritornello", 12], ["Finale", 6],
+  ["Intro", 4], ["Verse", 12], ["Chorus", 12], ["Verse", 12], ["Chorus", 12], ["Bridge", 8], ["Chorus", 12], ["Outro", 6],
 ];
 export const BARS = sections.reduce((n, s) => n + s[1], 0);
 export const DURATION = BARS * BAR + 1.5;
 const CHORDS: Record<string, [string, number[]][]> = {
   Intro: [["Am7", [57, 60, 64, 67]], ["Fmaj7", [53, 57, 60, 64]]],
-  Strofa: [["Am7", [57, 60, 64, 67]], ["Fmaj7", [53, 57, 60, 64]], ["C", [48, 55, 60, 64]], ["G", [55, 59, 62, 67]]],
-  Ritornello: [["F", [53, 57, 60, 65]], ["G", [55, 59, 62, 67]], ["Am", [57, 60, 64, 69]], ["Em7", [52, 55, 59, 62]]],
-  Ponte: [["Dm7", [50, 53, 57, 60]], ["Am7", [57, 60, 64, 67]], ["Bbmaj7", [58, 62, 65, 69]], ["E7", [52, 56, 59, 62]]],
-  Finale: [["Am7", [57, 60, 64, 67]], ["Fmaj7", [53, 57, 60, 64]]],
+  Verse: [["Am7", [57, 60, 64, 67]], ["Fmaj7", [53, 57, 60, 64]], ["C", [48, 55, 60, 64]], ["G", [55, 59, 62, 67]]],
+  Chorus: [["F", [53, 57, 60, 65]], ["G", [55, 59, 62, 67]], ["Am", [57, 60, 64, 69]], ["Em7", [52, 55, 59, 62]]],
+  Bridge: [["Dm7", [50, 53, 57, 60]], ["Am7", [57, 60, 64, 67]], ["Bbmaj7", [58, 62, 65, 69]], ["E7", [52, 56, 59, 62]]],
+  Outro: [["Am7", [57, 60, 64, 67]], ["Fmaj7", [53, 57, 60, 64]]],
 };
 
 export const bars = sections.flatMap(([name, n]) => Array.from({ length: n }, (_, i) => {
@@ -72,17 +72,17 @@ function kick(b: Buf, t: number, amp: number): void {
   }
 }
 
-const loud = (s: string) => (s === "Ritornello" ? 1 : s === "Ponte" ? 0.6 : s === "Strofa" ? 0.78 : 0.55);
+const loud = (s: string) => (s === "Chorus" ? 1 : s === "Bridge" ? 0.6 : s === "Verse" ? 0.78 : 0.55);
 const make: Record<string, (b: Buf) => void> = {
   drums(b) {
     bars.forEach((bar, i) => {
-      if (bar.section === "Intro" || (bar.section === "Ponte" && bar.inSection < 4)) {
-        if (bar.section === "Ponte") for (let k = 0; k < 4; k++) noise(b, i * BAR + k * BEAT, 0.02, 0.12, 0.7, 0.2);
+      if (bar.section === "Intro" || (bar.section === "Bridge" && bar.inSection < 4)) {
+        if (bar.section === "Bridge") for (let k = 0; k < 4; k++) noise(b, i * BAR + k * BEAT, 0.02, 0.12, 0.7, 0.2);
         return;
       }
       const g = loud(bar.section), t = i * BAR;
       const fill = bar.inSection === bar.of - 1;
-      for (const k of bar.section === "Ritornello" ? [0, 1.5, 2, 2.75] : [0, 1.75, 2.5]) kick(b, t + k * BEAT, 0.72 * g);
+      for (const k of bar.section === "Chorus" ? [0, 1.5, 2, 2.75] : [0, 1.75, 2.5]) kick(b, t + k * BEAT, 0.72 * g);
       for (const k of fill ? [1, 3, 3.25, 3.5, 3.75] : [1, 3]) {
         noise(b, t + k * BEAT, 0.055, 0.42 * g, 0.12);
         tonal(b, t + k * BEAT, 0.06, 185, 0.26 * g, { decay: 0.04, h: [1, 0.3] });
@@ -96,7 +96,7 @@ const make: Record<string, (b: Buf) => void> = {
       if (bar.section === "Intro") return;
       const root = (bar.chord[1][0] as number) - 12 - ((bar.chord[1][0] as number) > 56 ? 12 : 0);
       const g = 0.4 * (0.6 + 0.4 * loud(bar.section));
-      const pat = bar.section === "Ponte" ? [[0, 3.6, 0]] : [[0, 0.9, 0], [1.5, 0.4, 0], [2, 0.8, 7], [3, 0.45, 12], [3.5, 0.4, 10]];
+      const pat = bar.section === "Bridge" ? [[0, 3.6, 0]] : [[0, 0.9, 0], [1.5, 0.4, 0], [2, 0.8, 7], [3, 0.45, 12], [3.5, 0.4, 10]];
       for (const [at, len, up] of pat as [number, number, number][])
         tonal(b, i * BAR + at * BEAT, len * BEAT, hz(root + up), g, { h: [1, 0.5, 0.25, 0.1], decay: 1.1, a: 0.004 });
     });
@@ -105,13 +105,13 @@ const make: Record<string, (b: Buf) => void> = {
     const scale = [69, 71, 72, 74, 76, 79, 81];
     let at = 2;
     bars.forEach((bar, i) => {
-      if (bar.section === "Intro" || bar.section === "Finale" || i % 4 === 3) return;
+      if (bar.section === "Intro" || bar.section === "Outro" || i % 4 === 3) return;
       let t = i * BAR + (rnd() < 0.5 ? BEAT / 2 : 0);
       while (t < (i + 1) * BAR - BEAT * 0.4) {
         const d = BEAT * ([0.5, 0.5, 1, 0.75, 1.6][Math.floor(rnd() * 5)] as number);
         at = Math.max(0, Math.min(6, at + Math.round(rnd() * 4 - 2)));
-        const g = (bar.section === "Ritornello" ? 0.36 : 0.22) * (0.55 + rnd() * 0.6);
-        tonal(b, t, d * 0.82, hz((scale[at] as number) - (bar.section === "Strofa" ? 12 : 0)), g, { a: 0.03, r: 0.12, vib: 0.006, h: [1, 0.7, 0.9, 0.45, 0.2, 0.12] });
+        const g = (bar.section === "Chorus" ? 0.36 : 0.22) * (0.55 + rnd() * 0.6);
+        tonal(b, t, d * 0.82, hz((scale[at] as number) - (bar.section === "Verse" ? 12 : 0)), g, { a: 0.03, r: 0.12, vib: 0.006, h: [1, 0.7, 0.9, 0.45, 0.2, 0.12] });
         if (rnd() < 0.4) noise(b, t - 0.03, 0.02, 0.07, 0.8);
         t += d + (rnd() < 0.18 ? BEAT * 0.5 : 0);
       }
@@ -120,23 +120,23 @@ const make: Record<string, (b: Buf) => void> = {
   guitar(b) {
     bars.forEach((bar, i) => {
       const g = 0.075 + 0.06 * loud(bar.section);
-      const steps = bar.section === "Ritornello" ? [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] : [0, 0.75, 1.5, 2.25, 3];
+      const steps = bar.section === "Chorus" ? [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] : [0, 0.75, 1.5, 2.25, 3];
       steps.forEach((s, k) => {
-        const notes = bar.section === "Ritornello" ? bar.chord[1] : [bar.chord[1][k % 4] as number];
+        const notes = bar.section === "Chorus" ? bar.chord[1] : [bar.chord[1][k % 4] as number];
         notes.forEach((m, j) => tonal(b, i * BAR + s * BEAT + j * 0.009, BEAT * 0.5, hz(m + 12), g * (k % 2 ? 0.7 : 1), { decay: 0.35, h: [1, 0.6, 0.45, 0.3, 0.18, 0.1], pan: -0.45 }));
       });
     });
   },
   piano(b) {
     bars.forEach((bar, i) => {
-      if (bar.section === "Strofa" && bar.inSection < 4) return;
-      for (const s of bar.section === "Ponte" ? [0] : [0, 1.5, 2.5])
-        bar.chord[1].forEach((m, j) => tonal(b, i * BAR + s * BEAT + j * 0.004, BEAT * (bar.section === "Ponte" ? 3.6 : 0.9), hz(m + 12), 0.1 * loud(bar.section), { decay: 0.9, h: [1, 0.35, 0.18, 0.08], pan: 0.3 }));
+      if (bar.section === "Verse" && bar.inSection < 4) return;
+      for (const s of bar.section === "Bridge" ? [0] : [0, 1.5, 2.5])
+        bar.chord[1].forEach((m, j) => tonal(b, i * BAR + s * BEAT + j * 0.004, BEAT * (bar.section === "Bridge" ? 3.6 : 0.9), hz(m + 12), 0.1 * loud(bar.section), { decay: 0.9, h: [1, 0.35, 0.18, 0.08], pan: 0.3 }));
     });
   },
   other(b) {
     bars.forEach((bar, i) => {
-      if (bar.section === "Strofa" && bar.inSection < 8) return;
+      if (bar.section === "Verse" && bar.inSection < 8) return;
       bar.chord[1].forEach((m, j) => tonal(b, i * BAR, BAR * 0.97, hz(m + 12), 0.055 * loud(bar.section) + 0.02, { a: 0.5, r: 0.5, vib: 0.002, h: [1, 0.5, 0.3, 0.2], pan: j % 2 ? 0.7 : -0.7 }));
     });
   },
@@ -201,7 +201,7 @@ export function prepare(dir: string): void {
     (make[s] as (b: Buf) => void)(b);
     for (let i = 0; i < b.length; i++) mix[i]! += b[i] as number;
     write(dir, s, b);
-    console.log(`  ${s} pronto`);
+    console.log(`  ${s} ready`);
   }
   write(dir, "mix", mix);
 }

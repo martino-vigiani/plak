@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import soxr
 
+from plak.core.lang import t
 from plak.core.models import Note
 
 from . import campioni as K
@@ -35,7 +36,7 @@ REGISTRAZIONI: dict[str, dict] = {
     "principale8": dict(man=[("pr8", 1)], ped=[("p16", .7), ("pp8", .5)]),
     "flauti": dict(man=[("bo8", 1), ("fl4", .6)], ped=[("p16", .7), ("pb8", .6)]),
     "flauto dolce": dict(man=[("fc8", 1)], ped=[("p16", .55), ("pb8", .4)]),
-    "archi": dict(man=[("sal8", 1, -4.5), ("sal8", .85, 4.5), ("fc8", .35)], ped=[("p16", .55), ("pb8", .4)]),
+    "archi": dict(man=[("sal8", 1, -4.5), ("sal8", .85, 4.5), ("fc8", .35)], ped=[("p16", .55), ("pb8", .4)]),  # it
     "ance": dict(man=[("tr8", 1), ("pr8", .6), ("ot4", .5)], ped=[("p16", .8), ("pt16", .7), ("pp8", .6)]),
     "cornetto": dict(man=[("bo8", 1), ("fl4", .8), ("naz", 1.3), ("fl2", .6), ("ter", .6)], ped=[("p16", .7), ("pb8", .6)]),
     "cromorno": dict(man=[("cro8", 1), ("pg8", .5)], ped=[("p16", .55), ("pb8", .5)]),
@@ -69,9 +70,9 @@ def converti(p: K.Pacco, radice: Path) -> None:
         ultimo = max(per_tasto)
         lavori = []
         for f in sorted((radice / cart).glob("*.wav")):
-            if re.match(r"\d{3}", f.name) and 24 <= (t := int(f.name[:3])) <= 100:
-                a, h = per_tasto.get(t, per_tasto.get(ultimo if t > ultimo else min(per_tasto)))
-                lavori.append((f, t, a, h))
+            if re.match(r"\d{3}", f.name) and 24 <= (tasto := int(f.name[:3])) <= 100:
+                a, h = per_tasto.get(tasto, per_tasto.get(ultimo if tasto > ultimo else min(per_tasto)))
+                lavori.append((f, tasto, a, h))
         canne = [x for x in K.in_parallelo(_canna, lavori) if x]
         buone = [c["dev"] for c in canne if c["fid"] > 0.5]
         med = float(np.median(buone)) if buone else 0.0
@@ -106,9 +107,9 @@ def converti(p: K.Pacco, radice: Path) -> None:
         # le estreme si coprono con la canna più vicina
         tasti = sorted(c["tasto"] for c in canne)
         p.strumenti[nome] = {"regioni": reg, "lo": tasti[0], "hi": tasti[-1]}
-        print(f"  {d['Name']:18s} {nome:5s} {len(canne)} canne {tasti[0]}-{tasti[-1]}  A = {440 * 2 ** (med / 1200):.1f} Hz", flush=True)
+        print(t("  {stop:18s} {name:5s} {pipes} pipes {low}-{high}  A = {hz:.1f} Hz", stop=d["Name"], name=nome, pipes=len(canne), low=tasti[0], high=tasti[-1], hz=440 * 2 ** (med / 1200)), flush=True)
     if mancano := set(REGISTRI) - fatti:
-        raise RuntimeError(f"registri non trovati: {mancano}")
+        raise RuntimeError(t("stops not found: {stops}", stops=mancano))
 
 
 def rifinisci_ciclo(x: np.ndarray, ls: int, le: int, raggio: int = 6) -> tuple[int, int]:

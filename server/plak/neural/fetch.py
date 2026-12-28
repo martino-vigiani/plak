@@ -18,6 +18,9 @@ from pathlib import Path
 import mlx.core as mx
 from huggingface_hub import hf_hub_download
 
+sys.path.insert(1, str(Path(__file__).resolve().parents[2]))  # Plak’s server, only for `plak.core.lang` (standard library)
+from plak.core.lang import t  # noqa: E402
+
 # huggingface.co/ACE-Step reindirizza a ACE-Music. Licenza MIT per tutti.
 DIT = ("ACE-Music/acestep-v15-xl-turbo", "d4a0b288b83ebb7e25a8c0b32c573c22e134e8ee")
 BF16 = ("Comfy-Org/ACE-Step-1.5", "371bb1680f8c88d8c1083f6ffb6330d3d55bff76")
@@ -47,8 +50,10 @@ def verify(path: Path, expected: str) -> Path:
     with open(path, "rb") as f:
         found = hashlib.file_digest(f, "sha256").hexdigest()
     if found != expected:
+        from plak.core.lang import t  # here too: the tests run this function on its own
+
         path.unlink()
-        raise SystemExit(f"{path.name}: il file scaricato non corrisponde a quello atteso. Rilanciare setup.sh.")
+        raise SystemExit(t("{name}: the downloaded file does not match the expected one. Run setup.sh again.", name=path.name))
     return path
 
 
@@ -81,14 +86,14 @@ def save_decoder(weights: dict[str, mx.array], config: dict, file: Path) -> None
 def fetch_dit(dest: Path) -> None:
     out = dest / "xl-turbo"
     if (out / "ok").exists():
-        print("Modello già pronto")
+        print(t("Model already in place"))
         return
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     tmp = dest / "download"  # resta se la rete cade: il prossimo giro riprende da lì
     for file in ("config.json", "silence_latent.pt"):
         shutil.copy(verify(Path(hf_hub_download(DIT[0], file, revision=DIT[1], local_dir=tmp)), SHA256[file]), out / file)
-    print("Download del modello: 10 GB, poi ne restano 6", flush=True)
+    print(t("Downloading the model: 10 GB, 6 remain afterwards"), flush=True)
     weights = verify(Path(hf_hub_download(BF16[0], BF16_FILE, revision=BF16[1], local_dir=tmp)), SHA256[BF16_FILE])
     decoder, cond = {}, {}
     for key, value in mx.load(str(weights)).items():

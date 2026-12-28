@@ -20,6 +20,10 @@ import time
 import traceback
 from pathlib import Path
 
+# Plak’s server, only for `plak.core.lang` (standard library). Ahead of site-packages: no other `plak` may answer.
+sys.path.insert(1, os.environ.get("PLAK_SERVER") or str(Path(__file__).resolve().parents[2]))
+from plak.core.lang import t  # noqa: E402
+
 # Le librerie stampano su stdout: il canale vero si mette da parte e stdout diventa stderr.
 channel = os.fdopen(os.dup(1), "w", buffering=1)
 os.dup2(2, 1)
@@ -73,7 +77,7 @@ def generate(engine, job: dict, head: float) -> dict:
         for name in ("source", "reference"):
             if run.get(name):
                 run[name] = np.load(run[name])
-        label = "Composizione" if len(runs) == 1 else f"Composizione della versione {k + 1} di {len(runs)}"
+        label = t("Composing") if len(runs) == 1 else t("Composing version {k} of {n}", k=k + 1, n=len(runs))
 
         def at(part: float) -> float:
             return head + (1 - head) * (k + part) / len(runs)
@@ -85,7 +89,7 @@ def generate(engine, job: dict, head: float) -> dict:
 
         def on_decode() -> None:
             blocks["done"] += 1
-            report(at(min(0.99, 0.80 + 0.03 * blocks["done"])), "Preparazione dell'audio")
+            report(at(min(0.99, 0.80 + 0.03 * blocks["done"])), t("Preparing the audio"))
 
         report(at(0.0), label)
         audio = engine.run(**run, on_step=on_step, on_decode=on_decode)[0]
@@ -113,7 +117,7 @@ def main() -> None:
         try:
             head = 0.0
             if engine is None:
-                send(id=ident, event="progress", value=0.0, message="Avvio del modello")
+                send(id=ident, event="progress", value=0.0, message=t("Starting the model"))
                 from engine import Engine
                 engine = Engine(Path(os.environ["PLAK_NEURAL_MODELS"]))
                 head = 0.2

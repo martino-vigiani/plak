@@ -1,7 +1,8 @@
 import { CornerDownRight, GitBranch, GitBranchPlus, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useFlow } from "../ui/motion.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ago, plural } from "../model/format.ts";
+import { plural, t } from "../i18n.ts";
+import { ago } from "../model/format.ts";
 import { layTree, type Line, type Row } from "../model/tree.ts";
 import { api, type Road } from "../state/api.ts";
 import { removeProject } from "../state/actions.ts";
@@ -44,24 +45,24 @@ export function HistoryPanel({ project }: { project: Project }) {
   const go = (r: Row) => { if (r.road.id !== project.id) void openProject(r.road.id); else if (r.at !== now) void backTo(now - r.at); };
   const menu = (at: { x: number; y: number } | HTMLElement, r: Row) => {
     const mine = r.road.id === project.id, revision = r.step?.revision ?? 0, items: MenuEntry[] = [];
-    if (mine && r.at !== now) items.push({ label: "Torna qui", icon: Undo2, run: () => go(r) });
-    if (!mine) items.push({ label: `Apri «${r.road.name.length > 28 ? `${r.road.name.slice(0, 27)}…` : r.road.name}»`, icon: CornerDownRight, run: () => go(r) });
-    items.push({ label: r.step || r.road.steps.length ? "Variante da qui" : "Crea una variante", icon: GitBranchPlus, run: () => void fork({ revision }, r.road.id) });
-    if (mine && r.step && r.at <= now + 1) items.push({ label: r.at >= now ? "Sposta in una variante" : "Sposta da qui in una variante", hint: r.at < now ? `Questa e ${now - r.at === 1 ? "quella dopo" : `le ${now - r.at} dopo`}` : undefined, icon: GitBranch, run: () => void fork({ revision, move: true }) });
+    if (mine && r.at !== now) items.push({ label: t("Go back here"), icon: Undo2, run: () => go(r) });
+    if (!mine) items.push({ label: t("Open “{name}”", { name: r.road.name.length > 28 ? `${r.road.name.slice(0, 27)}…` : r.road.name }), icon: CornerDownRight, run: () => go(r) });
+    items.push({ label: t(r.step || r.road.steps.length ? "Variant from here" : "Create a variant"), icon: GitBranchPlus, run: () => void fork({ revision }, r.road.id) });
+    if (mine && r.step && r.at <= now + 1) items.push({ label: t(r.at >= now ? "Move to a variant" : "Move from here to a variant"), hint: r.at < now ? plural(now - r.at, "This one and the next one", "This one and the next {n}") : undefined, icon: GitBranch, run: () => void fork({ revision, move: true }) });
     const gone = !r.step && r.road.parent ? projects?.find((p) => p.id === r.road.id) : undefined;
-    if (gone) items.push("-", { label: "Elimina la variante", icon: Trash2, run: () => { if (mine) void openProject(r.road.parent && roads?.some((x) => x.id === r.road.parent?.id) ? r.road.parent.id : null); removeProject(gone); } });
+    if (gone) items.push("-", { label: t("Delete the variant"), icon: Trash2, run: () => { if (mine) void openProject(r.road.parent && roads?.some((x) => x.id === r.road.parent?.id) ? r.road.parent.id : null); removeProject(gone); } });
     openMenu(at, r.step?.label ?? r.road.name, items);
   };
 
   const gap = Math.min(16, 96 / Math.max(1, tree?.cols ?? 1));
   return (
-    <Side label="Storico e varianti" title={<h2>Storico</h2>}>
-      {bad && <p>Lo storico non si è caricato. Si riprova alla prossima modifica.</p>}
-      {others && <Seg className="two" role="group" aria-label="Cosa mostrare">
-        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>Questa strada</button>
-        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>Tutto l'albero</button>
+    <Side label={t("History and variants")} title={<h2>{t("History")}</h2>}>
+      {bad && <p>{t("The history didn’t load. It will retry at the next change.")}</p>}
+      {others && <Seg className="two" role="group" aria-label={t("What to show")}>
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>{t("This path")}</button>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>{t("Whole tree")}</button>
       </Seg>}
-      {tree && here?.steps.length === 0 && !others && <p className="dim">Ogni modifica apparirà qui: si può tornare indietro, o aprire una variante e provare un'altra strada.</p>}
+      {tree && here?.steps.length === 0 && !others && <p className="dim">{t("Every change will show up here: you can go back, or start a variant and try another path.")}</p>}
       {tree && <ol className={cx("tree", drawn && "alive")} ref={list} style={{ "--gutter": `${20 + (tree.cols - 1) * gap}px` } as React.CSSProperties}>
         <Lines rows={tree.rows} lines={tree.lines} gap={gap} cols={tree.cols} current={project.id} />
         {tree.rows.map((r) => {
@@ -69,10 +70,10 @@ export function HistoryPanel({ project }: { project: Project }) {
           return (
             <li key={r.key} data-flow={r.key} className={cx(!r.step && "road", !mine && "other", r.step?.undone && "undone")} onContextMenu={(e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, r); }}>
               <button type="button" aria-current={at ? "step" : undefined} onClick={() => go(r)}>
-                <span className="what cut" title={(r.step?.label ?? r.road.name).length > 28 ? r.step?.label ?? r.road.name : undefined}>{r.step ? r.step.label || "Modifica" : r.road.name}</span>
+                <span className="what cut" title={(r.step?.label ?? r.road.name).length > 28 ? r.step?.label ?? r.road.name : undefined}>{r.step ? r.step.label || t("Edit##history") : r.road.name}</span>
                 <small className="cut">{about(r, at, mine)}</small>
               </button>
-              <IconButton small quiet icon={MoreHorizontal} label={`Azioni per ${r.step?.label || r.road.name}`} menu onClick={(e) => menu(e.currentTarget, r)} />
+              <IconButton small quiet icon={MoreHorizontal} label={t("Actions for {name}", { name: r.step?.label || r.road.name })} menu onClick={(e) => menu(e.currentTarget, r)} />
             </li>
           );
         })}
@@ -83,8 +84,8 @@ export function HistoryPanel({ project }: { project: Project }) {
 
 function about(r: Row, here: boolean, mine: boolean): string {
   const n = r.road.steps.filter((s) => !s.undone).length;
-  if (r.step) return [here ? "sei qui" : "", r.step.undone ? "annullata" : "", WHO[r.step.author] ?? r.step.author, ago(r.step.time)].filter(Boolean).join(" · ");
-  return [here ? "sei qui" : "", r.road.parent ? "variante" : mine ? "l'inizio" : "strada principale", !mine && n ? plural(n, "modifica", "modifiche") : "", r.road.parent ? ago(r.road.parent.time) : ""].filter(Boolean).join(" · ");
+  if (r.step) return [here ? t("you are here") : "", r.step.undone ? t("undone") : "", WHO[r.step.author] ?? r.step.author, ago(r.step.time)].filter(Boolean).join(" · ");
+  return [here ? t("you are here") : "", t(r.road.parent ? "variant" : mine ? "the start" : "main path"), !mine && n ? plural(n, "{n} change", "{n} changes") : "", r.road.parent ? ago(r.road.parent.time) : ""].filter(Boolean).join(" · ");
 }
 
 function Lines({ rows, lines, gap, cols, current }: { rows: Row[]; lines: Line[]; gap: number; cols: number; current: string }) {

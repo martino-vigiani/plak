@@ -4,7 +4,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from plak.core import lang
 from plak.core.models import new_id
+from plak.core.names import section_kind
 from plak.core.ops import DRUM_ROLES
 
 from .align import RemixError, Song, short, slide, window
@@ -36,9 +38,9 @@ def mashup(base: Song, guest: Song, roles: set[str], move: int) -> tuple[list[di
     parts = [t for t in guest.tracks if chosen(t["role"], t["src"], roles) and t["clips"] and t["role"] != "mix"]
     taken = {t["id"] for t in parts if not t["mute"]} or {t["id"] for t in parts}
     if not taken:
-        raise RemixError(f"In «{short(guest.name)}» non trovo la parte da prendere: va prima separato in tracce")
+        raise RemixError(lang.t("No part to take in “{name}”: separate it into tracks first", name=short(guest.name)))
     if all(t["role"] == "mix" for t in heard(base)):
-        raise RemixError(f"«{short(base.name)}» va prima separato in tracce")
+        raise RemixError(lang.t("“{name}” has to be separated into tracks first", name=short(base.name)))
     out = []
     for t in heard(base):
         part = window(base, named(t, base), base.first, base.last, lead + base.first)
@@ -133,14 +135,14 @@ def handoff(a: Song, b: Song, out: float, into: float, bars: int, *, nudge: int 
     if nudge:
         meet += nudge / a.beats
         if meet < free - 1e-6:
-            raise RemixError("Prima di così le due voci si accavallano: serve una parola che finisce prima, o una del secondo brano che comincia dopo")
+            raise RemixError(lang.t("Any earlier and the two voices overlap: pick a word that ends earlier, or one in the second song that starts later"))
     half = max(1, math.floor(min(bars // 2 or 1, meet - max(0, a.first), a.last - meet if a.last > meet else bars)))
     before = min(half, down - b.first)
     x = lead + meet
     if meet < 1:
-        raise RemixError("La parola del primo brano arriva troppo presto: prima non c'è niente")
+        raise RemixError(lang.t("The word in the first song comes too early: there is nothing before it"))
     if b.last - down < 2:
-        raise RemixError("Dopo la parola del secondo brano non resta quasi niente")
+        raise RemixError(lang.t("Almost nothing is left after the word in the second song"))
     out_, bar = [], a.bar
     for t in heard(a):
         t = named(t, a)
@@ -236,7 +238,7 @@ def alternate(a: Song, b: Song, bars: int) -> tuple[list[dict[str, Any]], dict[s
         at += size
         turn += 1
     if turn < 2:
-        raise RemixError("I brani sono troppo corti per alternarli")
+        raise RemixError(lang.t("The songs are too short to alternate"))
     tracks = []
     for s in (a, b):
         for t, parts in out[id(s)]:
@@ -250,6 +252,6 @@ def alternate(a: Song, b: Song, bars: int) -> tuple[list[dict[str, Any]], dict[s
 def _entry(s: Song) -> int:
     """Dove comincia la sostanza: dopo l'intro."""
     for item in s.sections:
-        if item["label"].lower().split(" ")[0] not in ("intro", "introduzione") and item["start"] > -0.5:
+        if section_kind(item["label"].split(" ")[0]) != "intro" and item["start"] > -0.5:
             return max(0, round(item["start"] / s.bar))
     return 0
