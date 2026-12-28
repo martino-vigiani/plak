@@ -1,17 +1,17 @@
-"""Gira nel venv di chi legge le parole (mai importato dal demone).
+"""Runs in a process of its own (the daemon never imports it).
 
-uso: python -I lyrics_worker.py <richiesta.json>   {audio: nome della memoria comune (media/servizio.py), samples: quanti, mono 16 kHz, model, language, hint, spans, out}
+usage: python -m plak.music.lyrics_worker <request.json>   {audio: name of the shared memory (media/servizio.py), samples: how many, mono 16 kHz, code: the folder of mlx_whisper, model, language, hint, spans, out}
 """
 from __future__ import annotations
 
 import json
-import os
 import sys
 
 import numpy as np
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../media"))
-from servizio import condivisa  # noqa: E402
+from plak.media.servizio import condivisa
+
+from .lyrics_libs import whisper
 
 OUT = sys.stdout
 sys.stdout = sys.stderr         # le librerie stampano: il canale verso Plak resta uno solo
@@ -60,11 +60,11 @@ def quick_attention() -> None:
 
 def main() -> None:
     import mlx.core as mx
-    import mlx_whisper
 
+    job = json.load(open(sys.argv[1]))
+    mlx_whisper = whisper(job["code"])
     quick_attention()
     mx.set_cache_limit(256 << 20)       # senza limite Metal si tiene altri 2 GB di memoria già usata, oltre ai 3 del modello
-    job = json.load(open(sys.argv[1]))
     audio = np.frombuffer(condivisa(job["audio"], 4 * job["samples"]), np.float32)
     # pezzi vicini insieme, fino a mezzo minuto: abbastanza contesto per capire, niente silenzi lunghi
     groups: list[list[float]] = []

@@ -54,8 +54,9 @@ MODELS = (
            lambda: analysis.convertito().exists(), analysis.prepara, "media/analisi"),
     _separation("drums", mark("Drum splitting"), mark("Splits the drums into kick, snare, toms, hi-hat, and cymbals")),
     Model("notes", mark("Notes from audio"), mark("Turns a track into notes, for another instrument or for sheet music"), ("transcribe",),
-          transcribe_env.ready, 1_800_000_000, transcribe_env.prepare),
-    Model("lyrics", mark("Lyrics##model"), mark("Reads the words, and when each one is sung"), ("parole",), lyrics.ready, 4_000_000_000, lyrics.prepare),     # it
+          transcribe_env.ready, sum(p.size for p in transcribe_env.WEIGHTS), transcribe_env.prepare, transcribe_env.WEIGHTS),
+    Model("lyrics", mark("Lyrics##model"), mark("Reads the words, and when each one is sung"), ("parole",), lyrics.ready,     # it
+          sum(p.size for p in lyrics.WEIGHTS), lyrics.prepare, lyrics.WEIGHTS),
     Model("neural", mark("Generated audio"), mark("Invents audio and sung voices from a description"), ("neural",), neural.available, neural_install.DOWNLOAD,
           neural_install.prepare, optional=True, arrived=neural_install.arrived),
 )
@@ -108,8 +109,9 @@ def remove(ident: str) -> int:
     return freed
 
 
-def to_renew() -> list[Path]:
-    return [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and paths.ours(p) and not fetching.settled(p)]
+def to_renew() -> list[Callable[[], object]]:
+    whole = [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and paths.ours(p) and not fetching.settled(p)]
+    return [m.renew for m in (transcribe_env, lyrics) if m.to_renew()] + [lambda p=p: fetching.compact(p) for p in whole]
 
 
 _gave_up = False

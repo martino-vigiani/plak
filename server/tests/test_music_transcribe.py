@@ -1,6 +1,7 @@
 """Trascrizione vera, dal processo dei modelli alle note. Si salta se i trascrittori non sono installati."""
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -80,33 +81,11 @@ def test_il_trascrittore_non_resta_orfano(models):
 
     with tempfile.TemporaryDirectory() as box, scambio(60 * SAMPLE_RATE, 2) as (name, audio):
         audio[:] = np.random.default_rng(0).normal(0, 0.1, audio.shape)
-        Path(f"{box}/job.json").write_text(json.dumps({"audio": name, "shape": audio.shape, "engines": {"piano": {"device": "cpu"}}, "out": f"{box}/out.npz"}))
-        child = subprocess.Popen([str(transcribe_env._python()), "-IB", str(transcribe_env.WORKER), f"{box}/job.json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        Path(f"{box}/job.json").write_text(json.dumps({"audio": name, "shape": audio.shape, "engines": {"piano": {}}, "files": {"piano.safetensors": str(transcribe_env._root() / "piano.safetensors")}, "out": f"{box}/out.npz"}))
+        child = subprocess.Popen([sys.executable, "-m", "plak.music.transcribe_worker", f"{box}/job.json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         child.stdout.readline()
         child.stdin.close()
         assert child.wait(10) == 3
-
-
-def test_percorso_veloce_uguale_a_quello_di_transkun(models, tmp_path):
-    """La ricerca riscritta in numpy trova gli stessi intervalli dell'originale, anche con l'inizio forzato."""
-    script = tmp_path / "prova.py"
-    script.write_text(f"""
-import sys; sys.path.insert(0, {str(transcribe_env.HERE)!r})
-import torch
-if not hasattr(torch.jit, "script"): torch.jit.script = lambda fn: fn
-from importlib import import_module
-import transcribe_fast
-old = import_module("transkun.CRF.NeuralSemiCRFInterval").viterbiBackward
-torch.manual_seed(0); found = 0
-for start in (None, [5, 0, 30, 59, 12, 7]):
-    score, rest = torch.randn(60, 60, 6) - 1.0, torch.randn(59, 6)
-    a, b = old(score, rest, start), transcribe_fast.best_path(score, rest, start)
-    assert a == b, (a, b)
-    found += sum(map(len, a))
-assert found > 50
-""")
-    done = subprocess.run([str(transcribe_env._python()), "-IB", str(script)], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr[-600:]
 
 
 def test_avanzamento_a_piccoli_passi(models):

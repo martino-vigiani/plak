@@ -1,267 +1,156 @@
-"""Gira nel venv dei trascrittori (mai importato dal demone): audio → attivazioni o note grezze.
+"""Runs in a process of its own (the daemon never imports it): audio -> activations or raw notes.
 
-uso: python -I transcribe_worker.py <richiesta.json>
-Richiesta: {audio: nome della memoria comune (media/servizio.py), float32 a 48 kHz, shape: [frames, 2], engines: {"piano"|"multi"|"poly"|"mono"|"drums": {opzioni}}, out: file .npz}
-Uscita: un .npz con chiavi «motore.nome».
-La musica (decodifica, pulizia) sta fuori da qui: questo file fa solo inferenza.
+usage: python -m plak.music.transcribe_worker <request.json>
+Request: {audio: name of the shared memory (media/servizio.py), float32 at 48 kHz, shape: [frames, 2], engines: {"piano"|"multi"|"poly"|"mono"|"drums": {options}},
+files: name -> where it is, out: .npz file}. The output has keys "engine.name". The music (decoding, tidying) stays out of here: this only computes.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import BinaryIO
 
 THREADS = max(1, int(os.environ.get("PLAK_THREADS") or 4))
-for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
     os.environ.setdefault(_name, str(THREADS))
+# From the M5 on, MLX multiplies 32-bit matrices with units that keep three digits: enough to change some notes. This asks for all of them.
+os.environ.setdefault("MLX_ENABLE_TF32", "0")
 
-# Metal dà blocchi da 1 GB anche a chi ne chiede 10 MB: oltre i 10 MB, blocchi su misura
-os.environ.setdefault("PYTORCH_ALLOC_CONF", "mps_large_alloc_threshold_mb:10")
-
+import mlx.core as mx  # noqa: E402
 import numpy as np  # noqa: E402
 import soxr  # noqa: E402
 
-_here = os.path.dirname(os.path.abspath(__file__))
-sys.path[:] = [_here, *sys.path, os.path.join(_here, "../media")]  # con -I la cartella dello script non c'è
-from servizio import condivisa  # noqa: E402
+from plak.media.servizio import condivisa  # noqa: E402
 
 SR = 48_000
 
 
-OUT = sys.stdout  # le librerie stampano: il canale verso Plak resta questo
-
-
 def progress(engine: str, value: float) -> None:
-    OUT.write(json.dumps({"engine": engine, "progress": round(min(1.0, value), 3)}) + "\n")  # una riga intera: scrivono in due
-    OUT.flush()
+    print(json.dumps({"engine": engine, "progress": round(min(1.0, value), 3)}), flush=True)
 
 
-def _gpu(wanted: str) -> str:
-    """Metal per i modelli in torch: stesso risultato della CPU (scarto 3e-6 s), tempo e calore minori."""
-    if wanted:
-        return wanted
-    import torch
+def poly(audio: np.ndarray, files: dict[str, str]) -> dict[str, np.ndarray]:
+    """basic-pitch: how much each of 88 keys sounds, and how much it is being struck."""
+    from .onnx_mlx import Net
 
-    return "mps" if torch.backends.mps.is_available() else "cpu"
-
-
-def tidy_gpu() -> None:
-    """Metal si tiene la memoria già usata, che si somma a quella del modello dopo: fra i due torna al Mac."""
-    import gc
-
-    import torch
-
-    gc.collect()
-    if torch.backends.mps.is_available():
-        torch.mps.empty_cache()
-
-
-def session(path: str):
-    import onnxruntime as ort
-
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = THREADS
-    options.inter_op_num_threads = 1
-    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    return ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
-
-
-def poly(audio: np.ndarray, **_) -> dict[str, np.ndarray]:
-    """basic-pitch in ONNX: attivazioni di nota e di attacco, 88 tasti."""
-    from importlib.util import find_spec
-    from pathlib import Path
-
-    root = Path(find_spec("basic_pitch").submodule_search_locations[0])
-    net = session(str(root / "saved_models/icassp_2022/nmp.onnx"))
+    net = Net(_content(files, "poly.onnx").read())
     sr, hop, frames, side = 22_050, 256, 172, 15
     size = sr * 2 - hop
     step = size - 2 * side * hop
-    x = soxr.resample(audio.mean(1), SR, sr, "HQ").astype(np.float32)
-    x = np.concatenate([np.zeros(side * hop, np.float32), x])
-    names = [o.name for o in net.get_outputs()]
-    parts: dict[str, list[np.ndarray]] = {n: [] for n in names}
-    times = []
-    starts = range(0, len(x), step)
+    x = np.concatenate([np.zeros(side * hop, np.float32), soxr.resample(audio.mean(1), SR, sr, "HQ").astype(np.float32)])
+    parts: dict[str, list[np.ndarray]] = {n: [] for n in net.outputs}
+    times, starts = [], range(0, len(x), step)
     for i, at in enumerate(starts):
         window = x[at:at + size]
         window = np.pad(window, (0, size - len(window)))[None, :, None]
-        for name, value in zip(names, net.run(names, {net.get_inputs()[0].name: window})):
+        for name, value in net(**{net.inputs[0]: window}).items():
             parts[name].append(value[0, side:frames - side])
         times.append((at + np.arange(frames - 2 * side) * hop) / sr)
         if i % 8 == 0:
             progress("poly", i / len(starts))
     t = np.concatenate(times)
     keep = t < len(audio) / SR
-    # l'ultima uscita di ogni finestra e la prima della seguente si toccano: ordine di tempo garantito
-    order = np.argsort(t[keep], kind="stable")
-    joined = {n: np.concatenate(v)[keep][order] for n, v in parts.items()}
-    contour = next(n for n, v in joined.items() if v.shape[1] == 264)
-    eighty = [n for n in names if n != contour]
-    # StatefulPartitionedCall:1 = note, :2 = attacchi (vedi basic_pitch.inference)
-    note = next(n for n in eighty if n.endswith(":1"))
-    onset = next(n for n in eighty if n.endswith(":2"))
-    return {"times": t[keep][order], "note": joined[note], "onset": joined[onset]}
+    order = np.argsort(t[keep], kind="stable")          # the last row of a window and the first of the next touch: time order guaranteed
+    note, onset = (np.concatenate(parts[f"StatefulPartitionedCall:{n}"])[keep][order] for n in (1, 2))      # as in basic_pitch.inference
+    return {"times": t[keep][order], "note": note, "onset": onset}
 
 
-def piano(audio: np.ndarray, device: str = "", **_) -> dict[str, np.ndarray]:
-    """Transkun V2: note con attacco, fine e forza."""
-    import math
-    from importlib import import_module
-    from importlib.util import find_spec
-    from pathlib import Path
+def _content(files: dict[str, str], name: str) -> BinaryIO:
+    path = Path(files[name])
+    if path.name == name:
+        return open(path, "rb")
+    from .transcribe_env import content         # an earlier version's file, in a folder where nothing is written
 
-    import torch
-
-    torch.set_num_threads(THREADS)
-    torch.set_grad_enabled(False)
-    if not hasattr(torch.jit, "script"):  # tolto da torch 2.16; a transkun serviva solo per andare più svelto
-        torch.jit.script = lambda fn: fn
-    import transcribe_fast
-    root = Path(find_spec("transkun").submodule_search_locations[0])
-    conf = json.loads((root / "pretrained/2.0.conf").read_text())["Model"]["config"]
-    from transkun.ModelTransformer import TransKun
-
-    # nel pacchetto lo stesso nome è anche una classe: serve il modulo
-    import_module("transkun.CRF.NeuralSemiCRFInterval").viterbiBackward = transcribe_fast.best_path
-    spectrum = import_module("transkun.Util").MelSpectrum
-    spectrum.forward = transcribe_fast.in_pieces(spectrum.forward)
-    config = TransKun.Config()
-    for key, value in conf.items():
-        setattr(config, key, value)
-    model = TransKun(conf=config)
-    state = torch.load(root / "pretrained/2.0.pt", map_location="cpu", weights_only=False)
-    model.load_state_dict(state.get("best_state_dict") or state["state_dict"], strict=False)
-    device = _gpu(device)
-    model.to(device).eval()
-    x = soxr.resample(audio, SR, model.fs, "HQ").astype(np.float32)
-    steps = math.ceil((len(x) / model.fs + 16) / model.segmentHopSizeInSecond)
-    done, original = [0], model.transcribeFrames
-
-    def counted(*args, **kwargs):
-        done[0] += 1
-        progress("piano", done[0] / steps)
-        return original(*args, **kwargs)
-
-    model.transcribeFrames = counted
-    events = model.transcribe(torch.from_numpy(x).to(device))
-    rows = [(e.start, e.end, e.pitch, e.velocity / 127) for e in events if e.pitch > 0]
-    return {"notes": np.array(rows, float).reshape(-1, 4)}
+    return content(name, str(path))
 
 
-def _load_multi(checkpoint: str):
-    from mt3_infer import load_model
-    from torch.utils.serialization import config
-
-    config.load.mmap = True  # i pesi si leggono dal file, senza una seconda copia in RAM
-    with contextlib.redirect_stdout(sys.stderr):
-        return load_model("yourmt3", checkpoint_path=checkpoint, device="cpu", auto_download=False)
+def _tensors(files: dict[str, str], name: str) -> dict[str, mx.array]:
+    if Path(files[name]).name == name:
+        return mx.load(files[name])
+    return mx.load(_content(files, name), format="safetensors")
 
 
-def multi(audio: np.ndarray, device: str = "", checkpoint: str = "", batch: int = 32, loaded=None, **_) -> dict[str, np.ndarray]:
-    """YourMT3+ (YPTF.MoE): regge archi, ottoni e più strumenti insieme. Non dà la forza."""
-    import torch
-    import transcribe_fast
+def piano(audio: np.ndarray, files: dict[str, str]) -> dict[str, np.ndarray]:
+    """Transkun V2: notes with onset, end and force."""
+    from .transcribe_piano import RATE, Transkun
 
-    torch.set_num_threads(THREADS)
-    model = loaded.result() if loaded else _load_multi(checkpoint)
-    model.device_str = _gpu(device)
-    model.model.to(model.device_str)
-    x = soxr.resample(audio.mean(1), SR, 16_000, "HQ").astype(np.float32)
-    with contextlib.redirect_stdout(sys.stderr):
-        midi = transcribe_fast.transcribe(model, x, batch, lambda v: progress("multi", v))
-    rows = [(s, e, p, 0.7) for s, e, p in _midi_rows(midi)]
-    return {"notes": np.array(sorted(rows), float).reshape(-1, 4)}
+    x = soxr.resample(audio, SR, RATE, "HQ").astype(np.float32)
+    return {"notes": Transkun(_tensors(files, "piano.safetensors"))(x, lambda v: progress("piano", v))}
 
 
-def _midi_rows(midi) -> list[tuple[float, float, int]]:
-    """Note di un MidiFile, senza batteria."""
-    now, held, rows = 0.0, {}, []
-    for message in midi:
-        now += message.time
-        if message.type not in ("note_on", "note_off") or message.channel == 9:
-            continue
-        key = (message.channel, message.note)
-        if key in held:
-            rows.append((held.pop(key), now, message.note))
-        if message.type == "note_on" and message.velocity:
-            held[key] = now
-    return [r for r in rows if r[1] > r[0]]
+def multi(audio: np.ndarray, files: dict[str, str]) -> dict[str, np.ndarray]:
+    """YourMT3+ (YPTF.MoE): copes with strings, brass and several instruments together. It says no force."""
+    from .transcribe_multi import RATE, YourMT3
+
+    x = soxr.resample(audio.mean(1), SR, RATE, "HQ").astype(np.float32)
+    rows = YourMT3(_tensors(files, "multi.safetensors"))(x, lambda v: progress("multi", v))
+    return {"notes": np.column_stack([rows, np.full(len(rows), 0.7)])}
 
 
-def mono(audio: np.ndarray, octave_up: bool = False, **_) -> dict[str, np.ndarray]:
-    """SwiftF0: altezza, sicurezza e livello ogni 16 ms. `octave_up` legge l'audio a velocità doppia:
-    il modello non scende sotto i 47 Hz e il basso sì (mi grave = 41 Hz)."""
-    from swift_f0 import SwiftF0
+def mono(audio: np.ndarray, files: dict[str, str], octave_up: bool = False) -> dict[str, np.ndarray]:
+    """SwiftF0: pitch, confidence and level every 16 ms. `octave_up` reads the audio at twice the speed: the model does not go below
+    47 Hz and a bass does (low E = 41 Hz)."""
+    from .onnx_mlx import Net
 
-    x = audio.mean(1).astype(np.float32)
-    k = 2 if octave_up else 1
-    out = SwiftF0(threads=THREADS, spin=False).detect(x, SR * k)
-    return {"times": out.timestamps * k, "hz": out.pitch_hz / k, "confidence": out.confidence, "db": out.loudness_db}
+    net, k = Net(_content(files, "mono.onnx").read()), 2 if octave_up else 1
+    hop, window, before, after = 256, 512, 11, 10       # frames computed at a time, and those around them that count
+    mx.set_cache_limit(64 << 20)
+    x = soxr.resample(audio.mean(1).astype(np.float32), SR * k, 16_000)
+    n = max(1, len(x) // hop)
+    pitch, sure = [], []
+    for start in range(0, n, window):
+        end, left = min(start + window, n), max(0, start - before)
+        piece = x[left * hop:(end + after) * hop] if end < n else x[left * hop:]
+        out = net(audio=piece[None], fmin=np.array(46.875, np.float32), fmax=np.array(2093.75, np.float32))
+        pitch.append(out["pitch"][0, start - left:end - left])
+        sure.append(out["confidence"][0, start - left:end - left])
+    hops = x[:n * hop].reshape(n, -1)
+    confidence = np.concatenate(sure).astype(np.float64)
+    confidence[np.abs(hops).max(1) < 1e-3] = 0          # in digital silence the model answers at random
+    power = np.square(hops, dtype=np.float64).sum(1)
+    around = power + np.r_[0.0, power[:-1]]             # 32 ms around the beginning of each frame
+    return {"times": np.arange(n) * hop / 16_000 * k, "hz": np.concatenate(pitch).astype(np.float64) / k, "confidence": confidence,
+            "db": 20 * np.log10(np.maximum(np.sqrt(around / 512), 1e-7))}
 
 
-def drums(audio: np.ndarray, **_) -> dict[str, np.ndarray]:
-    """ADTOF: attivazioni a 100 Hz per cassa, rullante, tom, hi-hat, piatti."""
-    import adtof_pytorch as ad
-    import torch
-    from adtof_pytorch.audio import create_adtof_processor
+def drums(audio: np.ndarray, files: dict[str, str]) -> dict[str, np.ndarray]:
+    """ADTOF: activations at 100 Hz for kick, snare, toms, hi-hat, cymbals."""
+    from .transcribe_drums import HOP, RATE, Adtof
 
-    torch.set_num_threads(THREADS)
-    model = ad.create_frame_rnn_model(ad.calculate_n_bins())
-    model = ad.load_pytorch_weights(model, ad.get_default_weights_path(), strict=False).eval()
-    processor = create_adtof_processor()
-    x = soxr.resample(audio.mean(1), SR, 44_100, "HQ").astype(np.float32)
-    features = processor.apply_filterbank(processor.compute_stft(x)).T.astype(np.float32)
-    progress("drums", 0.4)
-    with torch.no_grad():
-        out = model(torch.from_numpy(features)[None, :, :, None]).numpy()[0]
-    return {"activation": out, "times": np.arange(len(out)) * processor.hop_length / 44_100}
+    x = soxr.resample(audio.mean(1), SR, RATE, "HQ").astype(np.float32)
+    out = Adtof(_tensors(files, "drums.safetensors"))(x, lambda v: progress("drums", v))
+    return {"activation": out, "times": np.arange(len(out)) * HOP / RATE}
 
 
 ENGINES = {"piano": piano, "multi": multi, "poly": poly, "mono": mono, "drums": drums}
 
 
 def _watch_parent() -> None:
-    """Il chiamante tiene aperto stdin: se muore o annulla, si esce subito."""
+    """Whoever called keeps stdin open: if it dies or cancels, leave at once."""
     while os.read(0, 1024):
         pass
     os._exit(3)
 
 
 def main() -> None:
-    request = json.loads(open(sys.argv[1]).read())
+    request = json.loads(Path(sys.argv[1]).read_text())
     threading.Thread(target=_watch_parent, daemon=True).start()
+    mx.set_cache_limit(256 << 20)       # or Metal keeps gigabytes already used
     frames, channels = request["shape"]
     audio = np.frombuffer(condivisa(request["audio"], 4 * frames * channels), np.float32).reshape(frames, channels)
     out: dict[str, np.ndarray] = {}
-
-    def work(name: str) -> None:
+    for name, options in request["engines"].items():
         progress(name, 0.0)
-        for key, value in ENGINES[name](audio, **request["engines"][name]).items():
+        for key, value in ENGINES[name](audio, request["files"], **options).items():
             out[f"{name}.{key}"] = value
+        mx.clear_cache()
         progress(name, 1.0)
-
-    # basic-pitch usa la CPU e gli altri due la GPU: va accanto a loro, non in fila
-    aside = [n for n in request["engines"] if n == "poly" and len(request["engines"]) > 1]
-    with ThreadPoolExecutor(2) as pool:
-        if "multi" in request["engines"] and "piano" in request["engines"]:
-            import torch  # noqa: F401  (prima di dividersi: due importazioni insieme si pestano i piedi)
-
-            options = request["engines"]["multi"]  # si carica dal disco mentre l'altro lavora
-            options["loaded"] = pool.submit(_load_multi, options["checkpoint"])
-        waiting = [pool.submit(work, n) for n in aside]
-        for name in request["engines"]:
-            if name not in aside:
-                work(name)
-                if name in ("piano", "multi"):
-                    tidy_gpu()
-        for job in waiting:
-            job.result()
     np.savez(request["out"], **out)
-    print(json.dumps({"done": True}), file=OUT, flush=True)
-    os._exit(0)  # smontare torch e Metal costa più del lavoro utile
+    print(json.dumps({"done": True}), flush=True)
+    os._exit(0)                         # taking Metal down costs more than it is worth
 
 
 if __name__ == "__main__":

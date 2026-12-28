@@ -1,7 +1,7 @@
 """Le parole cantate, ognuna col suo istante. Whisper large-v3 (Apache 2.0) sulla voce già separata.
 
 Le parole appartengono all'audio, non al progetto: si ricordano per asset e seguono le clip quando si tagliano, si spostano
-o si cambia tempo. L'ambiente (models/parole) si prepara al primo uso.
+o si cambia tempo. I pesi (models/parole) arrivano al primo uso.
 """
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unicodedata
+import zipfile
 from collections.abc import Callable
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -21,19 +22,24 @@ from typing import Any
 
 import numpy as np
 
-from plak.core import paths, ram
+from plak.core import files, paths, ram
 from plak.core.errors import PlakError
 from plak.core.fetching import fetching
 from plak.core.lang import mark, t
 from plak.core.models import SAMPLE_RATE, Project
+from plak.media import weights
 from plak.media.processo import scambio
+from plak.media.weights import Peso
 
-from .transcribe_env import _download, _install, alone
-
-HERE = Path(__file__).resolve().parent
-LOCK, WORKER = HERE / "lyrics.lock", HERE / "lyrics_worker.py"
 _HUB = "https://huggingface.co/mlx-community/whisper-large-v3-mlx/resolve/49e6aa286ad60c14352c404340ded53710378a11/"
-WEIGHTS_SHA = "05ff791ce3630fae47e7c51004e9666204d786246ec07cac6110af768099b40d"
+MODEL = Peso("whisper/weights.npz", _HUB + "weights.npz", "05ff791ce3630fae47e7c51004e9666204d786246ec07cac6110af768099b40d", 3_083_520_416, "Apache 2.0", base="parole")
+CODE = Peso("mlx_whisper-0.4.3.whl", "https://files.pythonhosted.org/packages/22/b7/a35232812a2ccfffcb7614ba96a91338551a660a0e9815cee668bf5743f0/mlx_whisper-0.4.3-py3-none-any.whl",
+            "6b82b6597a994643a3e5496c7bc229a672e5ca308458455bfe276e76ae024489", 890_544, "MIT", base="parole")
+WEIGHTS = (CODE, MODEL)
+# What we use of mlx-whisper, which is only Python; its libraries (0.5 GB) are not needed, see lyrics_libs.py. The sha256 is of these files in a row.
+_FILES = ("__init__.py", "_version.py", "audio.py", "decoding.py", "load_models.py", "timing.py", "tokenizer.py", "transcribe.py", "whisper.py",
+          "assets/mel_filters.npz", "assets/multilingual.tiktoken")
+_FILES_SHA = "65e69be9c6aea937063526b654a1f45cbf0e9a1eb55354b18ad8b1a72415a0fe"
 CONFIG = {"n_mels": 128, "n_audio_ctx": 1500, "n_audio_state": 1280, "n_audio_head": 20, "n_audio_layer": 32, "n_vocab": 51866,
           "n_text_ctx": 448, "n_text_state": 1280, "n_text_head": 20, "n_text_layer": 32, "model_type": "whisper"}
 RATE = 16_000
@@ -50,34 +56,112 @@ def _root() -> Path:
     return paths.models_dir() / "parole"
 
 
-def _python() -> Path:
-    return _root() / "venv/bin/python"
+def _lib() -> Path:
+    return _root() / "lib"
+
+
+def _old() -> Path:
+    """Up to December 2026 mlx-whisper had a Python environment of its own."""
+    return _root() / "venv/lib/python3.12/site-packages/mlx_whisper"
+
+
+def _files(read: Callable[[str], bytes]) -> dict[str, bytes] | None:
+    """mlx-whisper, if it is all there and it is the version this code wants."""
+    try:
+        found = {name: read(name) for name in _FILES}
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+    return found if hashlib.sha256(b"".join(found.values())).hexdigest() == _FILES_SHA else None
+
+
+def _good(folder: Path) -> bool:
+    return _files(lambda name: (folder / name).read_bytes()) is not None
+
+
+def _code() -> Path | None:
+    """Where mlx-whisper is, in its place or in the environment of an earlier version."""
+    return next((f for f in (_lib() / "mlx_whisper", _old()) if _good(f)), None)
+
+
+def _config() -> bool:
+    try:
+        return json.loads((_root() / "whisper/config.json").read_text()) == CONFIG
+    except (OSError, ValueError):
+        return False
 
 
 def ready() -> bool:
-    mark = _root() / "venv/plak-ok"
-    return mark.is_file() and mark.read_text() == hashlib.sha256(LOCK.read_bytes()).hexdigest() and (_root() / "whisper/weights.npz").is_file()
+    return weights.presente(MODEL) and _config() and _code() is not None
+
+
+def _unpack(found: dict[str, bytes] | None) -> bool:
+    """Puts mlx-whisper in its place. The folder gets its name only when it is all written."""
+    if found is None:
+        return False
+    with tempfile.TemporaryDirectory(prefix=".lib-", dir=_root()) as folder:
+        new = Path(folder) / "lib"
+        for name, data in found.items():
+            path = new / "mlx_whisper" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        os.sync()
+        if os.path.lexists(_lib()):         # half of it, or another version
+            files.remove(_lib(), _root())
+        new.rename(_lib())
+    return True
+
+
+def _from_old() -> bool:
+    return _good(_lib() / "mlx_whisper") or _unpack(_files(lambda name: (_old() / name).read_bytes()))
+
+
+def to_renew() -> bool:
+    """There is still the environment of the earlier version, half a gigabyte."""
+    return paths.ours(_root()) and (_root() / "venv").is_dir()
+
+
+def renew() -> None:
+    """No network. The weights stay as they are."""
+    with _preparing:
+        if not paths.ours(_root()):
+            return
+        _from_old()
+        _clear()
+    if to_renew():
+        raise OSError("the environment of the earlier version could not be removed")
+
+
+def _clear() -> None:
+    """What nobody reads any more."""
+    for path in (_root() / "venv", _root() / "whisper/weights.part", *_root().glob(".lib-*")):
+        if os.path.lexists(path):
+            files.remove(path, _root())
 
 
 def prepare(progress: Callable[..., None] | None = None, cancelled: Callable[[], bool] | None = None) -> None:
+    """Fetches what is missing or is not right: 3 GB of weights and 1 MB of code. It resumes where it stopped."""
     with _preparing:
         if ready():
             return
-        with fetching("lyrics") as tell:
-            say, root = progress or (lambda *_: None), _root()
-            (root / "whisper").mkdir(parents=True, exist_ok=True)
-            mark, sign = root / "venv/plak-ok", hashlib.sha256(LOCK.read_bytes()).hexdigest()
-            if not (mark.is_file() and mark.read_text() == sign):
-                say(0.0, t("Setting up the lyrics reader, first time only (about 4 GB)"))
-                uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
-                if uv is None:
-                    raise LyricsError(t("Reading lyrics needs “uv” (https://docs.astral.sh/uv)"))
-                _install([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")], cancelled)
-                _install([uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)], cancelled)
-                mark.write_text(sign)
-            (root / "whisper/config.json").write_text(json.dumps(CONFIG))
-            if not (root / "whisper/weights.npz").is_file():
-                _download(_HUB + "weights.npz", root / "whisper/weights.npz", WEIGHTS_SHA, mark("the lyrics model"), say, cancelled, tell)
+        if not paths.ours(_root()):
+            raise LyricsError(t("The models are in a folder outside Plak's own: {what} is not installed there", what=t("the lyrics model")))
+        try:
+            (_root() / "whisper").mkdir(parents=True, exist_ok=True)
+            if not _config():
+                files.write_atomic(_root() / "whisper/config.json", json.dumps(CONFIG).encode())
+            missing = [MODEL] if _from_old() else [CODE, MODEL]
+            with fetching("lyrics") as tell:
+                weights.scarica_tutti(missing, mark("the lyrics model"), progress, cancelled, tell)
+            if CODE in missing:
+                with zipfile.ZipFile(weights.posto(CODE)) as z:
+                    if not _unpack(_files(lambda name: z.read(f"mlx_whisper/{name}"))):
+                        raise LyricsError(t("The downloaded model is corrupted: try again"))
+                weights.butta((CODE,))
+            _clear()
+        except weights.Annullato:
+            raise LyricsError(t("Canceled")) from None
+        except OSError as exc:
+            raise LyricsError(t("Model not downloaded: {error}", error=exc)) from exc
 
 
 def spans(mono: np.ndarray, rate: int = RATE) -> list[tuple[float, float]]:
@@ -113,7 +197,7 @@ def recognise(audio: np.ndarray, language: str = "", hint: str = "", progress: C
     with tempfile.TemporaryDirectory(prefix="parole-", dir=paths.cache_dir()) as folder, scambio(len(mono)) as (name, heard):
         box = Path(folder)
         heard[:] = mono / peak * 0.9
-        (box / "job.json").write_text(json.dumps({"audio": name, "samples": len(mono), "model": str(_root() / "whisper"), "language": language or None,
+        (box / "job.json").write_text(json.dumps({"audio": name, "samples": len(mono), "code": str(_code()), "model": str(_root() / "whisper"), "language": language or None,
                                                   "hint": hint or None, "spans": pieces, "out": str(box / "out.json")}))
         with open(box / "err.txt", "w+") as errors:
             while not _listening.acquire(timeout=0.2):
@@ -121,8 +205,8 @@ def recognise(audio: np.ndarray, language: str = "", hint: str = "", progress: C
                     raise LyricsError(t("Canceled"))
             try:
                 ram.only("parole")
-                child = subprocess.Popen([str(_python()), alone(), str(WORKER), str(box / "job.json")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=errors, text=True, env={**os.environ, "HF_HUB_OFFLINE": "1"})
+                child = subprocess.Popen([sys.executable, "-m", "plak.music.lyrics_worker", str(box / "job.json")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=errors, text=True)
             except BaseException:
                 _listening.release()
                 raise

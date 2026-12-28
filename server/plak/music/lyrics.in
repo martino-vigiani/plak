@@ -1,4 +1,0 @@
-# Venv di chi trascrive le parole (models/parole/venv). Bloccato in lyrics.lock, da cui è tolto PyTorch con ciò che serviva a lui:
-# mlx-whisper lo dichiara ma lo usa solo per convertire i pesi, e quelli scaricati sono già convertiti.
-mlx-whisper==0.4.3
-mlx==0.33.0

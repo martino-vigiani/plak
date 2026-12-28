@@ -119,18 +119,13 @@ def test_job_and_removal_over_http(client, monkeypatch):
     assert client.delete("/api/models/nope").status_code == 404
 
 
-def test_transcription_download_counts_mb(home, monkeypatch, tmp_path_factory):
-    from plak.music import transcribe_env
+def test_an_interrupted_download_of_the_notes_counts(home):
+    from plak.music import lyrics, transcribe_env
 
-    source = tmp_path_factory.mktemp("site") / "model"
-    source.write_bytes(os.urandom(25_000_000))
-    said, told = [], []
-    target = paths.models_dir() / "transcribe/model"
-    transcribe_env._download(source.as_uri(), target, hashlib.sha256(source.read_bytes()).hexdigest(), "the lyrics model",
-                             lambda v, m=None: said.append((v, m)), None, lambda got, total: told.append((got, total)))
-    words = list(dict.fromkeys(m for _, m in said if m))
-    assert target.stat().st_size == 25_000_000 and told[-1] == (25_000_000, 25_000_000) and said[-1][0] == 1
-    assert words[-1] == "Download: the lyrics model, first time only: 25 of 25 MB" and len(words) <= 5
+    assert one("notes")["download"] == sum(p.size for p in transcribe_env.WEIGHTS) < 3e8 and one("lyrics")["download"] > 3e9
+    put(weights.posto(transcribe_env.WEIGHTS[0]).with_name("yourmt3.tratti.part"), 1000)
+    put(weights.posto(lyrics.MODEL).with_name("weights.npz.part"), 2000)
+    assert (one("notes")["got"], one("lyrics")["got"]) == (1000, 2000) and one("notes")["state"] == "missing"
 
 
 def test_emptying_the_trash_leaves_the_rest(client):

@@ -183,11 +183,10 @@ def test_a_model_at_work_is_neither_closed_nor_waited_for(service, monkeypatch):
 def test_the_tests_write_nothing_beside_the_real_models(home, closed, monkeypatch, module, ask):
     seen = []
     monkeypatch.setattr(module, "ready", lambda: True)
-    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **how: seen.append((command[1], how["env"]["NUMBA_CACHE_DIR"])) or stop())
+    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **how: seen.append((command[1], (how.get("env") or os.environ)["PYTHONDONTWRITEBYTECODE"])) or stop())
     with pytest.raises(Stop):
         ask()
-    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE")
-    assert seen == [("-IB", os.environ["NUMBA_CACHE_DIR"])] and transcribe_env.alone() == "-I"
+    assert seen == [("-m", "1")]
 
 
 # --- avanzamento, PATH, file rotti ---------------------------------------------------------
