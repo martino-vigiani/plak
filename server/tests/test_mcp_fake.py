@@ -387,6 +387,19 @@ def test_battuta_con_la_fine(song):
     points = next(iter(song.track("Basso").automation.values()))
     assert min(p.time for p in points if p.value < -40) == pytest.approx(8, abs=.1) and max(p.time for p in points if p.value < -40) == pytest.approx(12, abs=.1)
 
+
+def test_a_louder_stretch_leaves_the_next_hit_alone(song):
+    cuts = lambda: [(round(c.start, 3), c.gain_db) for c in song.track("Batteria").clips]  # noqa: E731
+    whole = cuts()
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": 3, "start": "bars 2-2"}])
+    once = cuts()
+    assert len(once) == len(whole) + 2 and once[1] == (2.0, 3) and once[2] == (3.992, 0)      # louder until just before bar 3
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": -1, "start": "bars 2-2"}])
+    assert [a for a, _ in cuts()] == [a for a, _ in once] and cuts()[1][1] == 2               # the same cuts, no crumbs
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": -2, "start": "bars 3-3"}])
+    assert cuts()[2] == (3.992, -2) and len(cuts()) == len(once) + 1
+
+
 def test_strumenti_dichiarati_e_leggeri():
     async def go():
         async with Client(linked(mcp)) as client:

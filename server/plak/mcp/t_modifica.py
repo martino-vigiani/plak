@@ -177,6 +177,18 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
     return f"{said}{ear}\n{balance.reach(song['id'], lufs)[0]}"
 
 
+GLIDE = 0.008       # s: the engine glides between the volumes of two touching clips in the 5 ms after the cut
+
+
+def _edges(clips: list[dict[str, Any]], start: float, end: float) -> tuple[float, float]:
+    """Where to cut to change only this stretch: a glide after `end` would fall on the first hit of what follows, so the cut comes just before.
+    A cut already made that way is used again, not doubled."""
+    made = lambda x: next((c["start"] for c in clips if x - GLIDE - 1e-3 <= c["start"] < x - 1e-3), None)  # noqa: E731
+    goes_on = end - start > 0.1 and any(c["start"] < end - 0.05 and c["start"] + c["duration"] > end + 0.05 for c in clips)
+    first, last = made(start), made(end)
+    return start if first is None else first, last if last is not None else end - GLIDE if goes_on else end
+
+
 def _zone(track: dict[str, Any], clips: list[dict[str, Any]], points: list[dict[str, float]] | None, item: Regolazione, now: float,
           start: float | None, end: float | None, grid) -> tuple[str, str, list[dict[str, Any]] | None, list[dict[str, float]]]:
     """Nell'audio il tratto diventa una clip a sé, più piano, più forte o muta: il motore raccorda i volumi dove le clip si toccano.
@@ -190,8 +202,9 @@ def _zone(track: dict[str, Any], clips: list[dict[str, Any]], points: list[dict[
     notes = track["kind"] == "midi"
     touched = any(c["start"] < end - slicing.EPS and c["start"] + c["duration"] > start + slicing.EPS for c in clips)
     out: list[dict[str, Any]] = []
-    for clip in clips if notes else slicing.split(clips, [start, end]):
-        if slicing.within(clip, start, end):
+    first, last = (start, end) if notes else _edges(clips, start, end)
+    for clip in clips if notes else slicing.split(clips, [first, last]):
+        if slicing.within(clip, first, last):
             clip = dict(clip)
             if notes:
                 if item.mute is False:
