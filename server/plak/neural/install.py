@@ -200,8 +200,10 @@ def prepare(progress: Callable[..., None] | None = None, cancelled: Callable[[],
     with _one, fetching.fetching("neural") as tell:
         if client.available():
             return
-        say = progress or (lambda *_: None)
         root = client.root()
+        if not paths.ours(root):
+            raise PlakError(t("The models are in a folder outside Plak's own: generated audio is not installed there"))
+        say = progress or (lambda *_: None)
         root.mkdir(parents=True, exist_ok=True)
         _room()
 

@@ -70,7 +70,7 @@ def _find(ident: str) -> Model:
 
 def removable() -> bool:
     """Only the models inside Plak's own folder: with PLAK_MODELS, or behind a link, they may belong to someone else too."""
-    return paths.models_dir().resolve() == paths.home().resolve() / "models"
+    return paths.ours(paths.models_dir())
 
 
 def listing() -> list[dict[str, Any]]:

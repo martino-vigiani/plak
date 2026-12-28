@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import pulizia
+from . import paths, pulizia
 
 _now: dict[str, tuple[int, int]] = {}
 
@@ -59,7 +59,13 @@ def compact(path: Path) -> int:
 
     The new copy is written beside the old one, compared byte by byte, and only then the two change places in one step. If anything goes wrong
     everything stays as it was. Python environments halve; 16-bit weights look random and do not shrink: those are left alone.
-    It needs as much free space as `path` takes. Nobody else must be writing in there meanwhile; whoever is reading is not disturbed."""
+    It needs as much free space as `path` takes. Nobody else must be writing in there meanwhile; whoever is reading is not disturbed.
+    Outside Plak's own home it does nothing (`paths.ours`)."""
+    return compact_anywhere(path) if paths.ours(path) else 0
+
+
+def compact_anywhere(path: Path) -> int:
+    """For install.sh, whose environment is beside the code. Everybody else goes through `compact`."""
     if settled(path):
         return 0
     new = path.with_name(f".{path.name}.compact")

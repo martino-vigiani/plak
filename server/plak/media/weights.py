@@ -299,7 +299,11 @@ def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: C
             part.unlink()
             raise ErroreModello(lang.t("The downloaded file {name} does not match the expected one. Try again.", name=dest.name))
         part.rename(dest)
+        _arrivati.add(dest)
     return dest
+
+
+_arrivati: set[Path] = set()        # what this process downloaded
 
 
 def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: Cancelled | None = None, tell: Callable[[int, int], None] | None = None) -> None:
@@ -339,8 +343,10 @@ def scarica_una(fonti: tuple[tuple[Peso, ...], ...], *come, **altro) -> tuple[Pe
 
 
 def butta(*fonti: tuple[Peso, ...]) -> None:
-    """The downloads, whole or halfway, once the model is ready."""
+    """The downloads, whole or halfway, once the model is ready. In a folder that is not Plak's own, only what was downloaded just now."""
     for p in {p for fonte in fonti for p in fonte}:
         f = posto(p)
+        if not paths.ours(f) and f not in _arrivati:
+            continue
         f.unlink(missing_ok=True)
         f.with_name(f.name + ".part").unlink(missing_ok=True)

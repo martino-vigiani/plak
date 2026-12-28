@@ -73,7 +73,8 @@ def test_chords_are_spelled_in_their_key():
 
 def test_models_are_prepared_once_and_the_originals_go(tmp_path, monkeypatch):
     """Scarica, converte in un file solo e lascia sul disco soltanto quello."""
-    monkeypatch.setenv("PLAK_MODELS", str(tmp_path))   # mai la cartella vera: qui si cancella
+    monkeypatch.setenv("PLAK_HOME", str(tmp_path))   # mai la cartella vera: qui si cancella
+    monkeypatch.delenv("PLAK_MODELS")
     made = []
 
     def download(files, *_):

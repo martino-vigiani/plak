@@ -38,3 +38,16 @@ def cache_dir() -> Path:
 
 def exports_dir() -> Path:
     return _dir(home() / "exports")
+
+
+def ours(path: Path) -> bool:
+    """Whether Plak may change what is already in there: only inside its own home, reached without links.
+
+    With PLAK_MODELS or PLAK_INSTRUMENTS, or behind a link, the files may belong to another Plak, or to someone else: they are read as they are.
+    Whoever renews, converts, compresses, installs or cleans on its own asks here first."""
+    root = home()
+    try:
+        inside = Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
+    except ValueError:
+        return False
+    return path.resolve() == root.resolve() / inside

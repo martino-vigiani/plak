@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from plak.core import lang, ram
+from plak.core import lang, paths, ram
 from plak.core.fetching import fetching
 from plak.core.harmony import transpose_key
 
@@ -66,13 +66,14 @@ def convertito() -> Path:
 
 
 def da_rinnovare() -> bool:
-    return _file("f16").exists()
+    """Only in Plak's own folder: elsewhere the earlier file is read as it is."""
+    return _file("f16").exists() and paths.ours(_file("f16"))
 
 
 def rinnova(cancelled: Cancelled | None = None) -> None:
     """The 16-bit file of an earlier version becomes the 8-bit one, without downloading anything. It goes only once the new one is in its place."""
     nuovo, vecchio = _file("q8"), _file("f16")
-    if not vecchio.exists() or not _pesi.acquire(blocking=False):
+    if not da_rinnovare() or not _pesi.acquire(blocking=False):
         return                      # an analysis is running: another time
     try:
         if not nuovo.exists():

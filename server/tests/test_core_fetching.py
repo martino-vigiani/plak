@@ -6,11 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from plak.core import fetching
+from plak.core import fetching, paths
 
 
 def squeezed(f: Path) -> bool:
     return bool(f.stat().st_flags & stat.UF_COMPRESSED)
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLAK_HOME", str(tmp_path))
 
 
 @pytest.fixture
@@ -73,3 +78,21 @@ def test_a_failed_swap_loses_nothing(env, monkeypatch):
     monkeypatch.setattr(fetching, "_swap", full)
     assert fetching.compact(env) == 0 and (env / "lib.dylib").stat().st_size == 4_400_000 and not (env.parent / ".venv.compact").exists()
     assert not fetching.settled(env)            # it can be tried again
+
+
+def test_only_what_is_in_its_own_home_is_changed(tmp_path, tmp_path_factory, monkeypatch):
+    """Another folder from PLAK_MODELS, or a link at any height: someone else may be using what is in there."""
+    other = tmp_path_factory.mktemp("someone else")
+    data = bytes(4_000_000)
+    for place in (tmp_path / "models/media/a", other / "media/a"):
+        place.parent.mkdir(parents=True)
+        place.write_bytes(data)
+    (tmp_path / "linked").symlink_to(other)
+    (tmp_path / "models/one").symlink_to(other / "media/a")
+    monkeypatch.setattr(paths, "models_dir", lambda: other)
+    for path in (other / "media/a", tmp_path / "linked/media/a", tmp_path / "models/one", tmp_path / "models/../linked/media/a", tmp_path.parent):
+        assert not paths.ours(path) and fetching.compact(path) == 0
+    assert not squeezed(other / "media/a") and [f.name for f in (other / "media").iterdir()] == ["a"]
+    assert paths.ours(tmp_path / "models/not yet there") and fetching.compact(tmp_path / "models/media/a") > 3_000_000
+    monkeypatch.setenv("PLAK_HOME", str(tmp_path / "linked"))       # the home itself may be behind a link: it is still Plak's
+    assert paths.ours(tmp_path / "linked/media/a")

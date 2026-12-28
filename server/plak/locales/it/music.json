@@ -341,5 +341,6 @@
  "Generated audio needs {need} GB free to install, and this Mac has {free}. Free up space and try again.": "Per installare l'audio generato servono {need} GB liberi, e su questo Mac ce ne sono {free}. Libera spazio e riprova.",
  "Generated audio needs “uv” (https://docs.astral.sh/uv)": "L'audio generato ha bisogno di «uv» (https://docs.astral.sh/uv)",
  "Could not set up generated audio: {detail}": "L'audio generato non si è potuto preparare: {detail}",
+ "The models are in a folder outside Plak's own: generated audio is not installed there": "I modelli stanno in una cartella fuori da quella di Plak: l'audio generato lì non si installa",
  "Getting it ready": "Lo preparo"
 }

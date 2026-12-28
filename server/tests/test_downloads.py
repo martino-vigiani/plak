@@ -209,3 +209,26 @@ def test_the_round_comes_back_only_if_something_is_left(home, monkeypatch):
         assert len(again) == 1 and not left
     finally:
         p.ferma()
+
+
+def test_somebody_elses_folder_is_read_as_it_is(home, tmp_path_factory, monkeypatch):
+    """The tests themselves read the models of whoever runs them."""
+    from plak.media import analysis
+    from plak.neural import install
+
+    other = tmp_path_factory.mktemp("models")
+    monkeypatch.setenv("PLAK_MODELS", str(other))
+    monkeypatch.setattr(downloads, "_gave_up", False)
+    put(analysis._file("f16"), 1000), put(separation.convertito("mega"), 5_000_000), put(other / "neural/venv/lib/big", 5_000_000)
+    kept = [put(weights.posto(p), 10) for p in (weights.ROFORMER_SW, weights.ENCODER_8, install._MADE)]
+    monkeypatch.setattr(analysis._processo, "chiama", lambda *_: pytest.fail("converted"))
+    monkeypatch.setattr(install, "_packages", lambda *_: pytest.fail("installed"))
+    before = {f: (f.stat().st_ino, f.stat().st_mtime_ns, f.stat().st_blocks) for f in other.rglob("*") if f.is_file()}
+    downloads.renew(lambda: False)
+    analysis.rinnova()
+    fetching.compact(separation.convertito("mega")), fetching.compact(other / "neural/venv")
+    weights.butta((weights.ROFORMER_SW, weights.ENCODER_8, install._MADE))
+    with pytest.raises(PlakError, match="outside"):
+        install.prepare()
+    assert analysis.convertito() == analysis._file("f16") and all(f.exists() for f in kept)
+    assert before == {f: (f.stat().st_ino, f.stat().st_mtime_ns, f.stat().st_blocks) for f in other.rglob("*") if f.is_file()}

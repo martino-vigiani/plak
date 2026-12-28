@@ -23,7 +23,7 @@ if [ ${#missing[@]} -gt 0 ]; then HOMEBREW_CACHE="$work/brew" brew install "${mi
 say "Server"
 (cd server && UV_CACHE_DIR="$work/uv" uv sync --no-dev)
 # macOS keeps the packages compressed: half the space, the same bytes for whoever reads them.
-server/.venv/bin/python -c 'import sys, pathlib; from plak.core import fetching as f; p = pathlib.Path(sys.argv[1]); f.settled(p) or f.compact(p)' "$here/server/.venv"
+server/.venv/bin/python -c 'import sys, pathlib; from plak.core import fetching as f; p = pathlib.Path(sys.argv[1]); f.compact_anywhere(p)' "$here/server/.venv"
 
 say "Audio engine"
 engine/build.sh native
