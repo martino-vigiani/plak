@@ -28,13 +28,16 @@ class Conversion:
             self.thread.start()
 
     def _run(self) -> None:
+        calm = False
         for name in packfile.old():
-            while not self._stop.is_set() and self._quiet():
+            while calm or self._quiet():
                 try:
                     made = workers.call("plak.instruments.packfile:convert", {"name": name}, low=True, cancelled=lambda: self._stop.is_set() or self.busy())
                     log.info("pack %s: %.0f MB -> %.0f MB", name, made["before"] / 1e6, made["after"] / 1e6)
                     pulizia.cambiati()
+                    calm = True
                 except WorkerCancelled:
+                    calm = False
                     continue
                 except Exception as exc:        # the old pack still plays: it is tried again at the next start
                     log.warning("pack %s not converted: %s", name, exc)
@@ -42,6 +45,8 @@ class Conversion:
 
     def _quiet(self) -> bool:
         """Waits for a whole stretch of calm. False when Plak is closing."""
+        if self._stop.is_set():
+            return False
         since = time.monotonic()
         while time.monotonic() - since < self.calm:
             if self._stop.wait(self.look):

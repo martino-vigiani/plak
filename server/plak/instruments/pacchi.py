@@ -220,7 +220,7 @@ def suona(p: Pacco, righe: list[tuple], minimo: int, massimo: int | None = None)
     coda, limite = (rquale >= 0) & tenuta, np.inf if massimo is None else max(minimo, massimo)
 
     # what each voice reads and when, worked out without the core: always a little more, never less
-    inizio, stacco = v["inizio"].astype(np.float64), np.where(tenuta, v["inizio"] + v["durata"], np.inf)
+    inizio, stacco = v["inizio"].astype(np.float64), np.where(tenuta, v["inizio"] + v["durata"], np.inf)  # it
     fini = np.minimum(np.where(ciclo, np.inf, inizio + (v["frame"] - v["partenza"]) / v["passo"] + 1),
                       stacco + (np.where(coda, v["incrocio"], v["ril"]) + .002) * SR)
     serve = np.minimum(v["partenza"] + (np.minimum(fini, limite) - inizio + 256) * v["passo"] + MARGINE, np.where(ciclo, v["le"], v["frame"]))
@@ -250,7 +250,7 @@ def suona(p: Pacco, righe: list[tuple], minimo: int, massimo: int | None = None)
         if ora.any():
             q = v[ora]
             tieni = _punta(p, q, quale[ora], rquale[ora], quanto)
-            q["inizio"] -= da * PEZZO
+            q["inizio"] -= da * PEZZO  # it
             tratto = out[da * PEZZO: a * PEZZO]
             lib().ott_campionatore(q.ctypes.data, len(q), tratto.ctypes.data, len(tratto))
             del tieni

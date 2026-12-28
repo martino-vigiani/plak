@@ -703,6 +703,10 @@ def _answering() -> bool:
     return bool(chat.active())
 
 
+def _playing(ui: dict[str, Any]) -> bool:
+    return bool(ui.get("playing") and ui["connected"])
+
+
 def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> FastAPI:
     port = port or int(os.environ.get("PLAK_PORT") or 4888)
 
@@ -719,7 +723,7 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         app.state.pulizia = pulizia.Pulizia(store, lambda: app.state.jobs.busy() or _answering())
         threading.Thread(target=app.state.pulizia.fai, name="pulizia", daemon=True).start()
         from .instruments.conversion import Conversion
-        conversion = Conversion(lambda: app.state.jobs.busy() or _answering() or bool(app.state.hub.get_ui().get("playing")) or bool(getattr(store.renderer, "_running", None)))
+        conversion = Conversion(lambda: app.state.jobs.busy() or _answering() or _playing(app.state.hub.get_ui()) or bool(getattr(store.renderer, "_running", None)))
         try:
             yield
         finally:
