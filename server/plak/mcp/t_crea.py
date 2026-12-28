@@ -21,7 +21,7 @@ STYLES = {"sustained": "sostenuto", "chorale": "corale", "strings": "archi", "st
 
 @tool("find_instruments", read=True)
 def strumenti(query: str = "", family: str = "") -> str:
-    """Search the instrument catalog: “organ”, “electric bass”, “808”. With no arguments it lists the families. The id is for `write_part`, `add_accompaniment` and `convert_track`, which also accept a description."""
+    """Search the instrument catalog: “electric bass”, “808”. With no arguments it lists the families. The tools that write parts take the id, or a description."""
     items = instruments.catalog()
     if family:
         items = [i for i in items if instruments.in_family(i, family)]
@@ -77,9 +77,9 @@ def _span(project: dict[str, Any], start: str, end: str) -> dict[str, float]:
 @tool("add_accompaniment")
 async def accompagna(ctx: Context, instrument: str, style: str = "", start: str = "", end: str = "",
                      density: float = 0.5, octave: int = 0, below: float | None = None, project: str = "") -> str:
-    """Adds an instrument that accompanies the song on its own, following its chords, key and tempo: organ under the vocals, strings in the chorus, bass, arpeggios, drums. For notes you choose: `write_part`.
+    """Adds an instrument that accompanies the song on its own, following its chords, key and tempo: strings in the chorus, bass, arpeggios, drums. For notes you choose: `write_part`.
 
-    instrument: id or description. style: “pad”, “arpeggio”, “ballad”, “strum”…, depending on the instrument; empty = automatic. start/end: only a stretch. density 0-1. octave -2..2. below: as in `write_part`; empty = right for the style."""
+    style: “pad”, “arpeggio”, “ballad”, “strum”…; empty = what suits the instrument. start/end: only a stretch. density 0-1. octave, below: as in `write_part`."""
     def prepare() -> tuple[dict[str, Any], str]:
         found = studio.project(project)
         params: dict[str, Any] = {"instrument": instruments.resolve(instrument)["id"], **_span(found, start, end)}
@@ -98,9 +98,9 @@ async def accompagna(ctx: Context, instrument: str, style: str = "", start: str 
 @tool("convert_track")
 async def converti(ctx: Context, track: str, instrument: str = "", keep_original: bool = False,
                    octave: int = 0, simplify: float = 0.0, start: str = "", end: str = "", below: float | None = None, project: str = "") -> str:
-    """Has a track played by another instrument (guitar → organ). If it is audio, transcribes its notes into a new track and mutes the original; without `instrument` it only extracts the notes. If it already has notes the change is immediate.
+    """Has a track played by another instrument (guitar → organ). If it is audio, transcribes its notes into a new track and mutes the original; without `instrument` it only extracts the notes, of a stretch too (start/end).
 
-    simplify 0-1: removes spurious notes and ornaments. octave -2..2. start/end apply only without `instrument`. It takes the loudness of the original; `below`, as in `write_part`, sets another."""
+    simplify 0-1: removes spurious notes and ornaments. octave, below: as in `write_part`; empty = as loud as the original."""
     def prepare() -> tuple[str, dict[str, Any], str]:
         found = studio.project(project)
         source = tracks.find(found, track, studio.selected())

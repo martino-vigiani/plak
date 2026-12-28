@@ -145,13 +145,13 @@ def scrivi_parte(music: str, instrument: str = "", start: str = "", track: str =
                  style: str = "", octave: int = 0, swing: float = 50,
                  mode: Literal["replace", "overlay"] = "replace", name: str = "",
                  below: float | None = None, project: str = "") -> str:
-    """Writes notes or a chord progression played by an instrument: a melody, a bass line, a piano. To have it play on its own: `add_accompaniment`. Syntax: read_guide("notation").
+    """Writes notes or a chord progression: a melody, a bass line, a piano. Syntax: read_guide("notation").
 
     music: “C4:1 E4:.5 G4 | …” (durations in quarter notes), “Am7 | F | C | G”, or the “b9 1:C4/1” lines from `read_notes`.
     instrument: id or description, for a new track. track: writes into an existing one; in that stretch “replace” removes what was there.
     start: where it begins; “bars 9-16” repeats until they are filled. bars: repeats or cuts to N.
     style (chords only): sustained, quarters, eighths, offbeat, stab, charleston, arpeggio, ballad, alberti, bass. octave -2..2. swing 50-75.
-    below: how loud, in LU under everything else there, measured: 4 up front, 8 accompaniment, 11 bed. Empty: a new track gets the level of its kind, an existing one keeps its own."""
+    below: how many LU under everything else there, measured: 4 up front, 8 accompaniment, 11 bed. Empty: the level of its kind; a track already there keeps its own."""
     return _write(music, project=studio.project(project), instrument=instrument, at=start, track=track, bars=bars,
                   mode=mode, label=name, drums_only=False, below=below, style=CHORD_STYLES.get(style.strip().lower(), style),
                   octave=octave, swing=swing)
@@ -187,11 +187,11 @@ def _wanted(elements: list[str] | None) -> set[str] | None:
 def crea_beat(genre: str, bpm: float = 0, key: str = "", bars: int = 8,
               elements: list[str] | None = None, instruments: dict[str, str] | None = None,
               seed: int | None = None, variant: int = 0, name: str = "", project: str = "") -> str:
-    """Composes a complete multitrack beat (drums, bass, chords, melody…) with effects, listens to it and sets the volumes (about -14 LUFS), in about ten seconds.
+    """Composes a complete multitrack beat (drums, bass, chords, melody…) with effects, listens to it and sets the volumes (about -14 LUFS).
 
-    genre: boombap, lofi, trap, drill, house, techno, dnb, reggaeton, afrobeat, pop, rock, jazz, bossanova, funk, disco, synthwave, ambient; also with a mood (“dark trap”, “happy house”). Empty bpm and key = typical of the genre. bars: above 8 adds intro, parts, break and ending (32 = a short song).
-    instruments: part → instrument, e.g. {"melody": "tenor sax", "noise": "vinyl"}.
-    elements: only some parts among drums, kick, percussion, bass, chords, pad, arp, melody, noise. seed: same seed, same beat; with variant=1, 2… same chords, instruments and form but new motif, bass and drums (“similar but different”).
+    genre: boombap, lofi, trap, drill, house, techno, dnb, reggaeton, afrobeat, pop, rock, jazz, bossanova, funk, disco, synthwave, ambient; also with a mood (“dark trap”). Empty bpm and key = typical of the genre. bars: above 8 adds intro, parts, break and ending (32 = a short song).
+    instruments: part → instrument, e.g. {"melody": "tenor sax"}.
+    elements: only some parts among drums, kick, percussion, bass, chords, pad, arp, melody, noise. seed: same seed, same beat; with variant=1, 2… same chords, instruments and form but new motif, bass and drums.
     project: empty = new project (with `name`); a name or id = adds the tracks to it, at its tempo."""
     from plak.music import patterns  # numpy solo quando serve
 
