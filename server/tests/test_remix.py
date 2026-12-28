@@ -352,6 +352,7 @@ def test_what_a_change_does_to_the_ear(store):
         return heard_job(SimpleNamespace(store=store, project_id=a.id, cancelled=lambda: False), ids, since, **more)["rows"][0]
     up = after({"op": "track.update", "trackId": keys, "patch": {"gainDb": 4.0}}, [keys])
     assert up["level"][1] - up["level"][0] == pytest.approx(4, abs=0.2) and up["rest"][1] - up["rest"][0] == pytest.approx(4, abs=0.3) and not up["tone"]
+    assert up["gaps"] == 0       # silence between the notes did not get emptier
     wet = after({"op": "effect.add", "target": keys, "effect": {"type": "eq", "params": {"midGain": 0, "highGain": -12, "highFreq": 2000}}}, [keys], start=4.0, end=12.0)
     assert all(4 <= x < 12 for x in wet["at"]) and wet["level"][1] <= wet["level"][0]
     gone = after({"op": "track.update", "trackId": voice, "patch": {"mute": True}}, [voice])

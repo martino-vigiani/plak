@@ -72,7 +72,8 @@ def compare(old: Project, new: Project, folder, ids: list[str], start: float, en
         out.append({"id": i, "level": [round(x, 1) for x in level],
                     "rest": None if i == "master" else [round(a - _db(w[:size] - m[:size]), 1) for a, w, m in zip(level, whole, mine)],
                     "tone": {k: round(v, 1) for k in BANDS if both and abs(v := bands[1][k] - bands[0][k] - moved) >= 1 and max(bands[0][k], bands[1][k]) > max(max(b.values()) for b in bands) - 30},
-                    "gaps": round(gaps[1] - gaps[0] - moved, 1) if both else 0.0})
+                    # true silence stays silence at any volume: it did not get emptier
+                    "gaps": round(gaps[1] - gaps[0] - moved, 1) if both and max(gaps) > -75 else 0.0})
     return [{**x, "at": [round(a, 2) for a, _ in heard]} for x in out]
 
 
