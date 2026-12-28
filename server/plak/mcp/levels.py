@@ -25,7 +25,8 @@ turn = threading.Lock()     # several parts at once: each is measured against th
 
 
 def _seat(track: dict[str, Any], notes: list[dict[str, Any]]) -> str:
-    if str(track.get("instrument") or "").startswith(SMALL):
+    ident = str(track.get("instrument") or "")
+    if ident.startswith(SMALL) and not ident.startswith(critic.TUNED):
         return "small"
     if track["kind"] == "midi":
         kind = critic.kind(track, notes)

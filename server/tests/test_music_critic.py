@@ -112,3 +112,13 @@ def test_accents_only_where_nobody_wrote_any():
     assert accents.pitched(tune, lambda s: s, 4, "organ.church.plenum") == tune
     written = [n.model_copy(update={"velocity": .5 + .02 * i}) for i, n in enumerate(tune)]
     assert accents.pitched(written, lambda s: s, 4, "piano.grand") == written
+
+
+def test_a_marimba_tune_is_not_the_drums():
+    """Tuned percussion was filed as drums, and set as low as a shaker."""
+    from plak.mcp import instruments, levels
+
+    notes = [{"start": i * 0.5, "duration": 0.4, "pitch": 72 + i % 5, "velocity": 0.7} for i in range(8)]
+    for ident, role, seat in (("perc.marimba", "keys", "line"), ("perc.woodblock", "drums", "small"), ("drums.percussion", "drums", "small")):
+        assert instruments.role({"id": ident}) == role
+        assert levels._seat({"kind": "midi", "instrument": ident, "role": "drums"}, notes) == seat

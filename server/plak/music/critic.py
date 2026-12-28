@@ -15,6 +15,7 @@ MOST = 3
 MACHINES = ("drums.808", "drums.909", "drums.trap", "drums.house", "drums.80s", "drums.lofi", "synth", "pluck", "lead", "pad", "bell", "bass", "fx", "organ.house", "perc", "keys.musicbox")
 # a song with one of these is made with machines: slid shapes, wide loops and copied bars belong there
 ELECTRONIC = ("drums.808", "drums.909", "drums.trap", "drums.house")
+TUNED = ("perc.marimba", "perc.vibraphone", "perc.xylophone", "perc.glockenspiel", "perc.handchimes", "perc.tubular", "perc.steeldrum")     # percussion that sings a tune
 # instruments whose chords are read as voices: a guitar shape or a synth stab that slides whole is how they are played
 VOICES = ("strings", "choir", "organ", "piano", "keys", "brass", "winds", "accordion", "harpsichord")
 
@@ -22,7 +23,7 @@ VOICES = ("strings", "choir", "organ", "piano", "keys", "brass", "winds", "accor
 def kind(track: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     """drums, bass, pad, line (one note at a time) or chords."""
     ident, role = str(track.get("instrument") or ""), track.get("role") or "other"
-    if role in ("drums", "kick", "snare", "toms", "hihat", "cymbals") or ident.startswith("drums."):
+    if ident.startswith("drums.") or (role in ("drums", "kick", "snare", "toms", "hihat", "cymbals") and not ident.startswith(TUNED)):
         return "drums"
     if role == "bass" or ident.startswith("bass."):
         return "bass"
