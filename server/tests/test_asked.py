@@ -96,3 +96,103 @@ def test_aggancio_dalla_richiesta_al_controllo(store, sung, monkeypatch):  # noq
     made = go(moves.join_job, store, pid, first="non dico", then="come pablo")
     assert not made["applied"] and store.get(pid).revision == before + 1
     assert np.isfinite(mixdown.render(store.get(pid), 0, 5)).all()
+
+
+def wave(store, p, freq=220.0, seconds=8):  # noqa: F811
+    t = np.arange(int(seconds * 48000)) / 48000
+    return store.add_asset(p.id, np.repeat((0.1 * np.sin(2 * np.pi * freq * t)).astype(np.float32)[:, None], 2, 1)).id
+
+
+@pytest.fixture
+def plain(store):  # noqa: F811
+    p = store.create("Plain", bpm=120)
+    return store.apply(p.id, [{"op": "track.add", "track": {"name": name, "kind": "audio", "clips": [{"assetId": wave(store, p, freq), "duration": 8}]}} for name, freq in (("Uno", 220), ("Due", 330))])
+
+
+def test_set_says_what_proves_nothing(store, plain, monkeypatch):  # noqa: F811
+    from plak.mcp import t_unisci
+    monkeypatch.setenv("PLAK_LANG", "en")
+
+    def told(*expects, **more):
+        return t_unisci._asked(go(moves.check_job, store, plain.id, action="set", request="make it better", expects=list(expects), **more), plain.id)
+
+    level = {"type": "level", "what": "Uno", "start": 0, "end": 4}
+    text = told({**level, "how": "louder"}, {"type": "same", "tracks": ["Due"]})
+    assert "To achieve (✗ is normal now):\n✗ Uno is louder than before from 0 to 4" in text and "To keep" in text and "= stays as it was: Due" in text and "Warning" not in text and "✓" not in text
+    text = told({**level, "how": "plays"}, {"type": "same"})
+    assert "Already true" in text and "nothing here is still to achieve" in text
+    assert "only proves there is sound" in told({**level, "what": "Strings", "how": "plays"})       # a track still to be made is no mistake
+    assert "cannot hold together with ‹stays as it was: everything" in told({**level, "how": "silent"}, {"type": "same"})
+    text = told({"type": "same", "tracks": ["Nobody"]}, {**level, "how": "silent"})
+    assert "Cannot be measured as written" in text and "No track" in text
+
+
+def test_louder_and_quieter_are_against_before(store, plain):  # noqa: F811
+    wants = [{"type": "level", "what": ["Uno"], "start": 0, "end": 8, "how": "quieter", "at_least": 2}, {"type": "level", "what": "Due", "start": 0, "end": 8, "how": "louder"},
+             {"type": "level", "what": "Uno", "start": 0, "end": 8, "how": "falls"}]
+    go(moves.check_job, store, plain.id, action="set", request="x", expects=wants)
+    store.apply(plain.id, [{"op": "track.update", "trackId": plain.tracks[0].id, "patch": {"gainDb": -3}}])
+    rows = go(moves.check_job, store, plain.id)["rows"]
+    assert [r["ok"] for r in rows] == [True, False, False] and "-3.0" in rows[0]["saw"] and "-3.0 dB" in rows[2]["saw"]
+
+
+def test_set_after_the_first_changes_looks_at_the_song_before_them(store, plain):  # noqa: F811
+    import time
+    since = time.time()
+    time.sleep(0.02)
+    store.apply(plain.id, [{"op": "track.update", "trackId": plain.tracks[0].id, "patch": {"gainDb": -3}}], label="Quieter", author="claude")
+    seen = go(moves.check_job, store, plain.id, action="set", request="x", expects=[{"type": "same"}], since=since)
+    assert seen["early"] == ["Quieter"] and not go(moves.check_job, store, plain.id)["ok"]
+    assert go(moves.check_job, store, plain.id, action="set", request="x", expects=[{"type": "same"}], since=time.time())["early"] == [] and go(moves.check_job, store, plain.id)["ok"]
+
+
+def test_check_waits_for_a_change_sent_together(store, plain):  # noqa: F811
+    import threading
+    go(moves.check_job, store, plain.id, action="set", request="x", expects=[{"type": "level", "what": "Uno", "start": 0, "end": 8, "how": "quieter"}])
+    late = threading.Timer(0.15, lambda: store.apply(plain.id, [{"op": "track.update", "trackId": plain.tracks[0].id, "patch": {"gainDb": -6}}]))
+    late.start()
+    assert go(moves.check_job, store, plain.id)["ok"]
+    late.join()
+
+
+def test_exact_promises_outlive_the_next_request():
+    follows = {"tipo": "segue", "prima": "tutti che", "poi": "escort"}
+    first = {"action": "controlla", "expects": [follows, {"tipo": "si_sente", "testo": "come pablo", "da": 3, "a": 5}, {"tipo": "uguale"}], "rows": [{"ok": True}] * 3}
+    louder = [{"tipo": "livello", "cosa": "Uno", "da": 0, "a": 4, "come": "louder"}]
+    second = {"action": "controlla", "expects": louder, "rows": [{"ok": True}], "held": asked.hold(first, louder, False)}
+    assert second["held"] == [{"expect": follows, "was": True}] and asked.hold(second, louder, False) == second["held"] and "escort" in asked.still(second)
+    for other in ({"tipo": "segue", "prima": "tutti che", "poi": "ho visto"}, {"tipo": "non_si_sente", "testo": "escort trappando"}, follows):
+        assert asked.hold(second, [other], False) == []
+    assert asked.hold(first, louder, True) == [] and asked.hold(None, louder, False) == [] and asked.still(first) == ""
+
+
+def test_a_broken_promise_is_told(store, sung, monkeypatch):  # noqa: F811
+    from plak.mcp import t_unisci
+    b, listen = sung
+    monkeypatch.setattr(lyrics, "recognise", listen)
+    pid = b.p.id
+    go(moves.join_job, store, pid, first="tutti che", then="escort trappando")
+    go(moves.check_job, store, pid, action="set", request="after tutti che, escort", expects=[{"type": "follows", "after": "tutti che", "then": "escort trappando"}])
+    assert go(moves.check_job, store, pid)["ok"]
+    voice = by(store.get(pid), "Voce · Uno").id
+    go(moves.check_job, store, pid, action="set", request="quieter", expects=[{"type": "level", "what": "Voce · Uno", "start": 0, "end": 4, "how": "quieter"}])
+    store.apply(pid, [{"op": "track.update", "trackId": voice, "patch": {"gainDb": -3}}])
+    seen = go(moves.check_job, store, pid)
+    assert seen["ok"] and "Earlier requests still hold (1)" in t_unisci._asked(seen, pid)
+    store.apply(pid, [{"op": "track.remove", "trackId": by(store.get(pid), "Voce · Due").id}])
+    seen = go(moves.check_job, store, pid)
+    text = t_unisci._asked(seen, pid)
+    assert seen["ok"] and not seen["held"][0]["ok"] and "not true now" in text and "escort" in text
+
+
+def test_a_stretch_heard_badly_is_tried_again(store, sung):  # noqa: F811
+    from plak.remix import hear
+    b, listen = sung
+    clean, calls = [w["text"] for w in hear.sung(store.get(b.p.id), 0, 4, listen=listen)], []
+
+    def first_time_wrong(audio, language="", cancelled=None):
+        calls.append(len(audio))
+        got = listen(audio, language, cancelled=cancelled)
+        return got if len(calls) > 1 else {**got, "words": [{**w, "text": "zzz"} for w in got["words"]]}
+
+    assert clean and set(clean) <= {w["text"] for w in hear.sung(store.get(b.p.id), 0, 4, listen=first_time_wrong)} and len(calls) == 2

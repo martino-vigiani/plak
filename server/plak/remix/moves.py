@@ -104,8 +104,36 @@ def join_job(ctx: JobContext, first: str = "", then: str = "", until: str = "", 
     return {**{k: v for k, v in made.items() if k != "ops"}, "applied": seen["ok"], "seen": seen}
 
 
+def _made(ctx: JobContext) -> list[tuple[int, bool]]:
+    """The changes in force: a finished render moves the revision, not these."""
+    return [(h["revision"], h["undone"]) for h in ctx.store.history(ctx.project_id)]
+
+
+def _quiet(ctx: JobContext, longest: float = 30) -> list[tuple[int, bool]]:
+    """Waits for the changes still on their way (a job, or a call sent together with this one) and returns those there are."""
+    from plak.core.jobs import REGISTRY
+
+    end, manager = time.monotonic() + longest, getattr(ctx, "_manager", None)
+    while True:
+        # the heavy ones are in line behind this one: waiting for them would never end
+        busy = manager and any(j.project_id == ctx.project_id and j.status in ("queued", "running") and j.type in REGISTRY and not REGISTRY[j.type].heavy for j in manager.list())
+        made = _made(ctx)
+        time.sleep(0.3)
+        ctx.check()
+        if time.monotonic() > end or not busy and _made(ctx) == made:
+            return made
+
+
+def _start(ctx: JobContext, since: float | None) -> tuple[int, list[str]]:
+    """The revision to compare with later, and what was already changed: the song as it was when the user wrote, even if this comes after the first changes."""
+    p = ctx.store.get(ctx.project_id)
+    done = [h for h in ctx.store.history(p.id) if since and p.created < since < h["time"] and h["author"] == "claude" and not h["undone"]]
+    return (done[0]["revision"] - 1 if done else p.revision), [h["label"] for h in done]
+
+
 @job("request.check", heavy=True)
-def check_job(ctx: JobContext, action: str = "controlla", request: str = "", expects: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def check_job(ctx: JobContext, action: str = "controlla", request: str = "", expects: list[dict[str, Any]] | None = None, since: float | None = None) -> dict[str, Any]:
+    """`since`: when the user's message arrived."""
     from plak.attrezzi.handlers import codice_job
     from plak.core import mixdown
     from plak.core.draft import draft
@@ -115,26 +143,42 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
 
     if not ctx.project_id:
         raise JobError(lang.t("No project"))
-    action = ACTIONS.get(action, action)
-    if action == "fissa":
-        data = {"projectId": ctx.project_id, "revision": ctx.store.get(ctx.project_id).revision, "request": " ".join(request.split())[:1200], "expects": asked.valid(expects)}
-    elif not (data := asked.load(ctx.store, ctx.project_id)):
+    action, before = ACTIONS.get(action, action), asked.load(ctx.store, ctx.project_id)
+    setting, early = action == "fissa", []
+    if setting:
+        if not (request := " ".join(request.split())[:1200] or (before or {}).get("request", "")):
+            raise JobError(lang.t("The user’s request is missing"))
+        wants = asked.valid(expects)
+        again = bool(before) and (before.get("since") == since if since else before["request"] == request)
+        revision, early = _start(ctx, since)
+        data = {"projectId": ctx.project_id, "revision": revision, "request": request, "expects": wants, "since": since, "held": asked.hold(before, wants, again)}
+    elif not (data := before):
         raise JobError(lang.t("No request is pinned here: the “set” action comes first"))
-    if any(e["tipo"] in asked.SUNG for e in data["expects"]):
+    held = [] if setting else data.get("held", [])
+    if any(e["tipo"] in asked.SUNG for e in [*data["expects"], *(h["expect"] for h in held)]):
         _read(ctx, 0.4)
-    settle(ctx.store, ctx.project_id, ctx.cancelled)
 
     def run(code: str) -> str:
         return codice_job(SimpleNamespace(store=ctx.store, project_id=ctx.project_id, progress=lambda *_: None, check=ctx.check, cancelled=ctx.cancelled), code)["testo"]
 
-    compare = action != "fissa" and any(e["tipo"] == "uguale" for e in data["expects"])
-    with draft(ctx.store, data["projectId"], data["revision"]) if compare else nullcontext() as old:
-        exam = asked.Exam(ctx.store.get(ctx.project_id), mixdown.render, before=lambda: ctx.store.get(old) if old else None, run=run, cancelled=ctx.cancelled)
-        rows = []
-        for i, e in enumerate(data["expects"]):
-            ctx.check()
-            ctx.progress(0.4 + 0.58 * i / len(data["expects"]), lang.t("Checking the request"))
-            rows.append(exam.look(e))
+    compare = not setting and any(e["tipo"] in ("uguale", "livello") for e in data["expects"])
+    for _ in range(2):          # changed while it was being measured: once more
+        made = _quiet(ctx)
+        settle(ctx.store, ctx.project_id, ctx.cancelled)
+        with draft(ctx.store, data["projectId"], data["revision"]) if compare else nullcontext() as old:
+            exam = asked.Exam(ctx.store.get(ctx.project_id), mixdown.render, before=lambda: ctx.store.get(old) if old else None, run=run, cancelled=ctx.cancelled)
+            every = [*data["expects"], *(h["expect"] for h in held)]
+            rows = []
+            for i, e in enumerate(every):
+                ctx.check()
+                ctx.progress(0.4 + 0.58 * i / len(every), lang.t("Checking the request"))
+                rows.append(exam.look(e))
+        if _made(ctx) == made:
+            break
+    rows, promised = rows[:len(data["expects"])], rows[len(data["expects"]):]
+    if setting:
+        exam.plan(data["expects"], rows)
     data = {**data, "rows": rows, "checked": time.time(), "action": action}
     asked.save(ctx.project_id, data)
-    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows)}
+    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows), "early": early,
+            "held": [{**r, "was": h["was"]} for h, r in zip(held, promised)] if held else [{"text": asked.tell(h["expect"])} for h in data.get("held", [])]}
