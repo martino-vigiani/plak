@@ -325,6 +325,13 @@ def esegui(o, quale, di_quanto):
     suoni.metti(o, nome="Archi", audio=x, da="battuta 2", sotto=8, ruolo="fx", voce_libera=0)
     b, inizio = suoni.botto(o, "battuta 5", nota="A1")
     o.nuova_traccia("Botto", suoni.filtra(suoni.stanza(b, secondi=0.4, quanto=0.2), "low", 900, ordine=2), inizio=inizio, ruolo="fx", etichetta="Botto")
+    rotto = suono.copy()
+    rotto[5] = float("nan")
+    try:
+        o.nuovo_audio(rotto)
+        raise AssertionError("un suono rotto è passato")
+    except Exception as e:
+        assert "NaN" in str(e), e
     assert o.nuovo_audio(suono).startswith("ast_") and o.livello(traccia=t["id"], da=0, a=2, asciutta=True) > -60
     assert len(o.movimenti()) and o.progetto["bpm"] == 120 and o.parole(traccia=None) and len(o.tracce(accese=False)) >= 4
     assert not suoni.stonate(o, parte=linea, da="battuta 2") and suoni.forte(x) < 0 and suoni.altezza("A4") == 69

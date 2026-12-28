@@ -52,6 +52,7 @@
   "The sound to save can’t be read": "Il suono da salvare non si legge",
   "The sound to save isn’t valid: at most 20 minutes": "Il suono da salvare non va bene: al massimo 20 minuti",
   "The sound to save isn’t audio": "Il suono da salvare non è un audio",
+  "The sound has broken samples (NaN or infinite): usually a root or logarithm of a number below zero, or a division by zero": "Il suono ha campioni rotti (NaN o infiniti): di solito una radice o un logaritmo di un numero sotto zero, o una divisione per zero",
   "The sound must be stereo ([n, 2]), float32 numbers": "Il suono deve essere stereo ([n, 2]), di numeri float32",
   "It had printed:": "Aveva stampato:",
   "unknown error": "errore sconosciuto",

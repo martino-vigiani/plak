@@ -169,7 +169,9 @@ class Ospite:
             sound = np.stack([sound, sound], 1)
         if sound.ndim != 2 or sound.shape[1] != 2 or not 0 < len(sound) <= LONGEST:
             raise PlakError(t("The sound must be stereo ([n, 2]) and shorter than 20 minutes"))
-        return self.store.add_asset(progetto, np.clip(np.nan_to_num(sound), -8, 8)).id
+        if not np.isfinite(sound).all():    # turned into silence it would look like a job well done
+            raise PlakError(t("The sound has broken samples (NaN or infinite): usually a root or logarithm of a number below zero, or a division by zero"))
+        return self.store.add_asset(progetto, np.clip(sound, -8, 8)).id
 
     # --- time and notes -------------------------------------------------------------
 
