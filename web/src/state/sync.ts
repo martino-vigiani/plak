@@ -248,7 +248,9 @@ function receive(m: Msg): void {
         const name = exported(m.job.result)[0];
         toast(t("The file is ready"), { ms: 12000, ...(name && { action: { label: t("Show in Finder"), run: () => void api.reveal(name).catch(oops) } }) });
       }
-      if (m.job.status === "error" && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? t("Something went wrong##job")));
+      // The Tools window says it itself, next to what was being used.
+      const shown = get().dialog === "attrezzi" && m.job.type === "attrezzo" && m.job.params["person"] === true; // it
+      if (m.job.status === "error" && !shown && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? t("Something went wrong##job")));
       return;
     }
     case "agent":

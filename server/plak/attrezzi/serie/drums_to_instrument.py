@@ -135,8 +135,8 @@ def run(o, track, instrument, style, where, mute):
     elif mute:
         o.apply([o.curve(drums["id"], [(a, -100.0), (b, -100.0)])], lang.t("“{name}” silent from bar {first} to {last}", name=drums["name"], first=o.bar(a), last=o.bar(b)))
     count = {k: sum(f == k for _, f, _ in hits) for k in ("kick", "snare", "tom", "cymbal")}
-    return o.say("“{name}”: {notes} notes over {hits} hits from bar {first} to {last} ({kick} kicks, {snare} snares, {tom} toms, {cymbal} cymbals), on {chords} chords.",
-                 name=name, notes=len(notes), hits=len(hits), first=o.bar(a), last=o.bar(b), chords=len({c["name"] for c in chords}), **count)
+    return o.say("“{name}”: {notes} notes over {hits} hits from bar {first} to {last} ({kick} kicks, {snare} snares, {tom} toms, {cymbal} cymbals). Chords: {chords}.",
+                 name=name, notes=len(notes), hits=len(hits), first=o.bar(a), last=o.bar(b), chords=", ".join(list(dict.fromkeys(c["name"] for c in chords))[:12]), **count)
 
 
 def test(o):

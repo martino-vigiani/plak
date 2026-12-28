@@ -351,6 +351,9 @@ def test_a_person_reads_reasons_not_lines_of_code(store, song):  # noqa: F811
     assert str(e.value) == "Pick another point"
     with pytest.raises(JobError, match="non è riuscito"):
         attrezzo_job(ctx(store, song), "refuses")
+    tool("slips", "return str(float('57.3.5'))")
+    with pytest.raises(JobError, match="non è riuscito"):       # Python's own words are not for a person
+        attrezzo_job(ctx(store, song), "slips", person=True)
     tool("marks", "o.mark(1, 'x')\no.mark(2, 'y')\nreturn 'two'")
     done = attrezzo_job(ctx(store, song), "marks", person=True)
     assert done["testo"] == "two" and len(done["revisions"]) == 2 and store.history(song)[-1]["author"] == "utente"

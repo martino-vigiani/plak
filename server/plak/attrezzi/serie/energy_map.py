@@ -74,7 +74,7 @@ def run(o, start, end):
     barre = "".join("▁▂▃▄▅▆▇█"[scala[i]] + (" " if (n + 1) % 8 == 0 else "") for n, i in enumerate(quali)).strip()
     detti = {"empty": o.say("empty##energy"), "no drums": o.say("no drums"), "light": o.say("light##energy"), "full": o.say("full##energy")}
     tratti = [f"{x + 1}{f'–{y + 1}' if y > x else ''} {detti[nome]} ({np.median(db[x:y + 1]):.0f} dB)" for nome, x, y in gruppi]
-    testo = (o.say("Bars {first}–{last}, one mark per bar, in groups of 8: {marks}", first=quali[0] + 1, last=quali[-1] + 1, marks=barre) + "\n"
+    testo = (o.say("Bars {first}–{last}, one mark per bar, in groups of 8:\n{marks}", first=quali[0] + 1, last=quali[-1] + 1, marks=barre) + "\n"
              + "; ".join(tratti) + ". " + o.say("Level when full {level:.0f} dB.", level=mezzo))
     for titolo, voci in ((o.say("Drops at"), [str(i + 1) for i in botti]), (o.say("Builds"), salite), (o.say("One-bar gaps"), [str(i + 1) for i in cali])):
         if voci:

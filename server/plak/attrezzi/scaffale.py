@@ -21,7 +21,7 @@ from plak.core.lang import t
 SERIE = Path(__file__).resolve().parent / "serie"
 NOME = re.compile(r"[a-z0-9_-]{2,40}", re.A)               # quelli che si leggono: anche con i trattini di prima
 NUOVO = re.compile(r"(?=.{2,40}$)[a-z][a-z0-9]*(_[a-z0-9]+)*", re.A)
-KINDS = ("track", "moment", "stretch", "song")
+KINDS = ("track", "tracks", "moment", "stretch", "song")
 SECONDS = (1, 600)
 LUNGO = 60_000
 QUANTI = 200
@@ -149,7 +149,7 @@ def _known(name: str, value: Any) -> dict[str, Any]:
 
 
 def _limits(name: str, value: Any, limits: Any) -> dict[str, Any]:
-    """The third element of a parameter: `[0, 12]` two numbers from-to, `["1/8", "1/16"]` the only ones that count, or what it is: "track", "moment", "stretch" of this song, or another "song"."""
+    """The third element of a parameter: `[0, 12]` two numbers from-to, `["1/8", "1/16"]` the only ones that count, or what it is: "track", "tracks" (comma separated), "moment", "stretch" of this song, or another "song"."""
     numbers = isinstance(limits, list) and bool(limits) and all(type(x) in (int, float) for x in limits)
     if isinstance(limits, str) and limits in KINDS and isinstance(value, str):
         return {"kind": limits}
@@ -158,7 +158,7 @@ def _limits(name: str, value: Any, limits: Any) -> dict[str, Any]:
     elif isinstance(limits, list) and len(limits) > 1 and (numbers or all(isinstance(x, str) for x in limits)):
         found = {"choices": limits}
     else:
-        raise PlakError(t("The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “moment”, “stretch”, “song” with a text as default", name=name))
+        raise PlakError(t("The third element of “{name}” is [from, to] for a number, a list of choices, or “track”, “tracks”, “moment”, “stretch”, “song” with a text as default", name=name))
     _within(name, value, found)
     return found
 

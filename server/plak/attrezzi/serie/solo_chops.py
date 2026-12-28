@@ -6,8 +6,8 @@ from plak.core import lang
 PARAMETERS = {
     "start": ("bar 5", "start", "moment"),
     "end": ("bar 7", "end: from there everything is back", "moment"),
-    "keep": ("vocals", "what you always hear: one or more tracks, comma separated"),
-    "only": ("", "chop only these tracks, comma separated (empty = everything else)"),
+    "keep": ("vocals", "what you always hear", "tracks"),
+    "only": ("", "chop only these tracks (none = everything else)", "tracks"),
     "step": ("1/8", "length of each chop", ["1/4", "1/8", "1/16", "1/32", "1/4t", "1/8t", "1/16t"]),
     "pattern": ("x.", "pattern, x = on and . = off (“x..x..x.”)"),
     "tighten": (False, "speed up towards the end"),

@@ -631,7 +631,7 @@
   "Choose": "Scegli",
   "Progress": "Avanzamento",
   "Done: the song has not changed.": "Fatto: il brano non è cambiato.",
-  "Undone: the song is as it was before.": "Annullato: il brano è come prima.",
+  "Undone: what it changed is gone.": "Annullato: le sue modifiche non ci sono più.",
   "Run again": "Riavvia",
   "Run##tool": "Avvia",
   "Selection, {time}": "Selezione, {time}",

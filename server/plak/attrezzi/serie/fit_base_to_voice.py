@@ -10,7 +10,7 @@ PARAMETERS = {
     "other": ("", "song the voice comes from", "song"),
     "vocals": ("vocals", "voice", "track"),
     "do": ("both", "what to match", ["both", "timing", "chords"]),
-    "backing": ("", "tracks whose chords change, comma separated (empty = every instrument except drums)"),
+    "backing": ("", "tracks whose chords change (none = every instrument except drums)", "tracks"),
     "preview": (False, "only say what would change"),
 }
 SR, HOP = 48_000, 480           # the voices are compared every 10 ms
@@ -169,7 +169,8 @@ def run(o, other, vocals, do, backing, preview):
     for singer in singers[:3]:
         found = max(found, _matches(here, _curve(song, singer), pieces, sorted({tempo, 1.0, tempo * 2, tempo / 2}, key=lambda r: abs(np.log(r / tempo)))),
                     key=lambda m: sum(b - a for a, b, *_ in m))
-    if not found:
+    # another singer can look alike for a few seconds, never for a good part of the track
+    if sum(b - a for a, b, *_ in found) < 0.25 * sum(b - a for a, b in pieces) or not found:
         raise ValueError(o.say("The voice of “{voice}” isn’t in “{name}”: pick the project it was taken from", voice=voice["name"], name=song.project["name"]))
     # stretches with the same place in the other song are one, silences included
     spans = []
@@ -253,7 +254,9 @@ def run(o, other, vocals, do, backing, preview):
             said.append(o.say("The chords already go with the voice ({alike:.0%} of the notes in common).", alike=alike[1] / alike[0]))
         else:
             said.append(o.say("No chords are known where the voice sings."))
-    if preview or not ops:
+    if preview and ops:
+        return o.say("This is what I would do (nothing changed).") + " " + " ".join(said)
+    if not ops:
         return " ".join([*said, o.say("Nothing has changed.")])
     o.apply(ops, lang.t("Backing matched to “{name}”", name=song.project["name"]))
     return " ".join(said)
@@ -291,7 +294,7 @@ def test(o):
     o.apply([{"op": "project.update", "patch": {**grid, "chords": names(four)}}], "chords")
     before = o.project
     text = run(o, song.project["id"], voice, "both", "", True)
-    assert o.project == before and "Nothing has changed" in text, text
+    assert o.project == before and "nothing changed" in text, text
     text = run(o, song.project["id"], voice, "both", "", False)
     assert "+1 beats off" in text and "now 100%" in text, text
     assert abs(o.track(voice)["clips"][0]["start"] - 2.0) < 0.011, o.track(voice)["clips"]

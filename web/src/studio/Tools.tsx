@@ -60,7 +60,7 @@ function Shelf({ tools, gone, ask, drop, keep, leave }: { tools: Tool[]; gone: s
   const web = useStore((s) => s.web), own = tools.filter((x) => !x.serie), stock = tools.filter((x) => x.serie);
   // One open at a time. Whoever comes from the search finds the one they picked already open.
   const [open, setOpen] = useState(() => get().tool), first = useRef(open);
-  useEffect(() => { set({ tool: null }); if (first.current) document.getElementById(`tool-${first.current}`)?.scrollIntoView({ block: "start" }); }, []);
+  useEffect(() => { set({ tool: null }); const row = first.current ? document.getElementById(`tool-${first.current}`) : null; row?.scrollIntoView({ block: "start" }); row?.querySelector<HTMLElement>(".use :is(select, input, button)")?.focus({ preventScroll: true }); }, []);
   const use = (x: Tool) => { if (get().project) setOpen((o) => (o === x.nome ? null : x.nome)); else ask(""); };
   const row = (x: Tool) => gone.includes(x.nome) ? <Gone key={x.nome} text={t("“{name}” deleted", { name: x.nome })} undo={() => keep(x)} /> : (
     <li key={x.nome} id={`tool-${x.nome}`} className={open === x.nome ? "open" : undefined}>

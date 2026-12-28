@@ -223,7 +223,7 @@ def undo(project_id: str):
 def retract(project_id: str, body: RetractBody):
     """Takes back only these changes, wherever they are in the history: what came after them stays."""
     if not store.retract(project_id, body.revisions, body.label):
-        raise PlakError(t("Those changes are no longer in the history"))
+        raise PlakError(lang.t("Those changes are no longer in the history"))
     return _raw(store.get_json(project_id))
 
 

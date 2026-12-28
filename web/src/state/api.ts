@@ -39,7 +39,7 @@ export interface Ask { id: string; projectId: string; question: string; start: n
 
 /** Un piccolo programma di Claude: di serie, o fatto su misura e provato. */
 /** A parameter of a tool: where it starts, what it says of itself, and what it accepts. `label` and `names` are in the user's language. */
-export interface Param { valore: string | number | boolean | null | unknown[]; spiega: string; label?: string; range?: [number, number]; choices?: (string | number)[]; names?: string[]; kind?: "track" | "moment" | "stretch" | "song" }
+export interface Param { valore: string | number | boolean | null | unknown[]; spiega: string; label?: string; range?: [number, number]; choices?: (string | number)[]; names?: string[]; kind?: "track" | "tracks" | "moment" | "stretch" | "song" }
 export interface Tool { nome: string; serie: boolean; descrizione: string; parametri: Record<string, Param>; prova: { ok: boolean; messaggio: string } | null }
 /** Una funzione che a Claude è mancata mentre lavorava. */
 export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "mandata" | "fatta" } // it

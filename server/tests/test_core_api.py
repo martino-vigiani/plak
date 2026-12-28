@@ -263,3 +263,16 @@ def test_varianti(client):
     listed = {p["name"]: p["parent"] for p in client.get("/api/projects").json()}
     assert listed["Brano"] is None and listed["Prova"]["id"] == piece.id
     assert "error" in client.post("/api/projects", json={"name": "X", "parent": {"id": "prj_x"}}).json()
+
+
+def test_retract_takes_back_only_those_changes(client):
+    """“Undo” next to what a tool did: what came after it stays."""
+    p = client.post("/api/projects", json={"name": "One"}).json()
+    op = lambda patch, label: client.post(f"/api/projects/{p['id']}/ops", json={"ops": [{"op": "project.update", "patch": patch}], "label": label, "author": "utente"}).json()["revision"]
+    mine = op({"bpm": 90}, "a tool")
+    op({"name": "Two"}, "after")
+    r = client.post(f"/api/projects/{p['id']}/retract", json={"revisions": [mine], "label": "Undid it"})
+    assert r.status_code == 200 and r.json()["bpm"] == p["bpm"] and r.json()["name"] == "Two"
+    assert client.get(f"/api/projects/{p['id']}/history").json()[-1]["label"] == "Undid it"
+    assert client.post(f"/api/projects/{p['id']}/retract", json={"revisions": [99999], "label": "x"}).status_code == 400
+    assert client.post(f"/api/projects/{p['id']}/retract", json={"revisions": [], "label": "x"}).status_code == 422

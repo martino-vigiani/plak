@@ -68,7 +68,7 @@ def run(o, where, bars, preview):
         raise ValueError(o.say("Equal bars would fit the hits worse there ({now:.0f} ms off instead of {was:.0f}): the tempo really moves, or the edges are wrong", now=now, was=was))
     said = o.say("From {start:.2f} to {end:.2f} s: {n} equal bars of {length:.2f} s ({bpm:.1f} bpm) in place of {had}.", start=a, end=b, n=n, length=length, bpm=60 * meter / length, had=had)
     if preview:
-        return said + heard + " " + o.say("Nothing has changed.")
+        return o.say("This is what I would do (nothing changed).") + " " + said + heard
 
     def onto(t):
         """The edges of chords and sections were on the old beats: they go to the nearest new one."""
@@ -99,7 +99,7 @@ def test(o):
     o.apply([{"op": "project.update", "patch": {"beats": beats, "downbeats": beats[::4], "chords": chords}}], "crooked")
     assert len(o.bars()) == 9
     before = o.project
-    assert "Nothing has changed" in run(o, "4-8", 0, True) and o.project == before
+    assert "nothing changed" in run(o, "4-8", 0, True) and o.project == before
     text = run(o, "bars 3-5", 0, False)
     p = o.project
     assert np.abs(np.array(p["beats"]) - truth[:32]).max() < 1e-3 and np.abs(np.array(p["downbeats"]) - truth[:32:4]).max() < 1e-3, p["beats"]

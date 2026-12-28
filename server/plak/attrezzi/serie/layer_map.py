@@ -31,7 +31,8 @@ def run(o, start, end):
     per, m = p["timeSignature"][0], o.beats()
     if len(m) < 2 or p["duration"] <= 0:
         raise ValueError(o.say("The project is empty or its tempo is unknown"))
-    prima, ultima = int(float(o.bar(o.seconds(start) if start else 0.0))), int(float(o.bar(min(p["duration"], o.seconds(end) if end else p["duration"]) - 0.05)))
+    battuta = lambda s: int(o.bar(s).split(".")[0])          # “57.3.5” is halfway through the third beat
+    prima, ultima = battuta(o.seconds(start) if start else 0.0), battuta(min(p["duration"], o.seconds(end) if end else p["duration"]) - 0.05)
     tagliata, ultima = ultima - prima >= 32, min(ultima, prima + 31)
     inizi = [o.seconds(f"bar {b}") for b in range(prima, ultima + 2)]
     bordi = [x + (y - x) * k / per for x, y in zip(inizi, inizi[1:]) for k in range(per)] + [inizi[-1]]

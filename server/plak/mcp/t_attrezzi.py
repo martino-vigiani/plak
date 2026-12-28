@@ -103,7 +103,7 @@ def _accepts(p: dict[str, Any]) -> str:
         return "{:g} to {:g}".format(*p["range"])
     start = p["valore"]  # it
     return {"track": "a track" + (", “all” = every one" if start == "all" else "" if start else ", empty = every one"),
-            "moment": "a time: “bar 9”, “chorus”, “1:23”", "stretch": "a stretch: “bar 9 - bar 12”, “chorus 2”; empty = the whole song", "song": "another project, name or id"}.get(p.get("kind") or "", "")
+            "tracks": "one or more tracks, comma separated", "moment": "a time: “bar 9”, “chorus”, “1:23”", "stretch": "a stretch: “bar 9 - bar 12”, “chorus 2”; empty = the whole song", "song": "another project, name or id"}.get(p.get("kind") or "", "")
 
 
 def _list() -> str:

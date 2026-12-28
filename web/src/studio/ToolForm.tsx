@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { player } from "../audio/player.ts";
 import { t } from "../i18n.ts";
 import { clock, num } from "../model/format.ts";
@@ -25,6 +25,8 @@ export function ToolForm({ tool, ask, leave }: { tool: Tool; ask: () => void; le
   const [id, setId] = useState<string | null>(() => Object.values(get().jobs).find((j) => mine(j.params, tool) && j.projectId === get().projectId && (j.status === "running" || j.status === "queued"))?.id ?? null);
   const [undone, setUndone] = useState(false);
   const job = useStore((s) => (id ? s.jobs[id] : undefined)), busy = job?.status === "running" || job?.status === "queued";
+  const foot = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (job) foot.current?.scrollIntoView({ block: "nearest" }); }, [job?.status, undone]);
   if (!project || !places) return null;
   const put = (more: Values) => setValues((v) => ({ ...v, ...more }));
   const go = async () => { setUndone(false); setId(await run("attrezzo", { nome: tool.nome, parametri: values, person: true })); }; // it
@@ -42,6 +44,14 @@ export function ToolForm({ tool, ask, leave }: { tool: Tool; ask: () => void; le
     if (p.kind === "stretch") return row(<Pick value={String(v)} options={[...places.stretches, { value: String(p.valore), name: p.valore ? spoken(String(p.valore)) : t("Whole song") }]} set={(x) => put({ [name]: x })} />);
     if (p.kind === "moment") return row(<Pick value={String(v)} options={[...places.moments, { value: String(p.valore), name: p.valore ? spoken(String(p.valore)) : t("None##moment") }]} set={(x) => put({ [name]: x })} />);
     if (p.kind === "track") return row(<Pick value={String(v)} options={[...(everyone(p) ? [{ value: String(p.valore), name: t("All tracks") }] : []), ...project.tracks.map((x) => ({ value: x.id, name: x.name }))]} set={(x) => put({ [name]: x })} />);
+    if (p.kind === "tracks") {
+      const on = String(v).split(",").filter(Boolean);
+      return (
+        <div key={name} className="entry tall" role="group" aria-label={label.text}><span>{label.text}{label.more && <small>{label.more}</small>}</span>
+          <div className="chips">{project.tracks.map((x) => <button key={x.id} type="button" aria-pressed={on.includes(x.id)} onClick={() => put({ [name]: (on.includes(x.id) ? on.filter((i) => i !== x.id) : [...on, x.id]).join() })}>{x.name}</button>)}</div>
+        </div>
+      );
+    }
     if (p.kind === "song") return row(<Pick value={String(v)} options={[{ value: "", name: t("Choose") }, ...(projects ?? []).filter((x) => x.id !== project.id && !x.parent).map((x) => ({ value: x.id, name: x.name }))]} set={(x) => put({ [name]: x })} />);
     if (p.choices) {
       const options = p.choices.map((c, i) => ({ value: String(c), name: p.names?.[i] ?? String(c) })), set = (x: string) => put({ [name]: p.choices?.find((c) => String(c) === x) ?? x });
@@ -78,11 +88,11 @@ export function ToolForm({ tool, ask, leave }: { tool: Tool; ask: () => void; le
       {job?.status === "error" && <p className="said" role="alert">{job.error}</p>}
       {result && (
         <div className="said" role="status">
-          {(result.testo || t(steps.length ? "Done" : "Done: the song has not changed.")).split("\n").map((line, i) => <p key={i} className={/[·▁-█|\d]{6,}/.test(line) && /[·▁-█|]/.test(line) ? "marks" : undefined}>{line || "\u00a0"}</p>)}
-          {undone && <p>{t("Undone: the song is as it was before.")}</p>}
+          {(result.testo || t(steps.length ? "Done" : "Done: the song has not changed.")).split("\n").map((line, i) => <p key={i} className={/[·|\d]{6,}/.test(line) && line.includes("|") ? "marks" : /[▁-█]{3,}/.test(line) ? "marks flow" : undefined}>{line || "\u00a0"}</p>)}
+          {undone && <p>{t("Undone: what it changed is gone.")}</p>}
         </div>
       )}
-      <div className="acts">
+      <div className="acts" ref={foot}>
         {busy && job ? <button type="button" className="btn line" onClick={() => void api.cancelJob(job.id).catch(oops)}>{t("Cancel##job")}</button>
           : <button type="submit" className="btn main">{t(result ? "Run again" : "Run##tool")}</button>}
         {steps.length > 0 && !undone && <button type="button" className="btn line" onClick={back}>{t("Undo")}</button>}
@@ -108,7 +118,7 @@ function Pick({ value, options, set }: { value: string; options: Choice[]; set: 
 /** The label is what the tool says of the parameter; what is in brackets at the end goes below, smaller. */
 function words(name: string, p: Param): { text: string; more: string } {
   const said = (p.label || p.spiega || name.replaceAll("_", " ")).trim(), [, head = said, tail = ""] = said.match(/^(.{3,}?)\s*\(([^()]+)\)$/) ?? [];
-  const up = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const up = (s: string) => /^.\p{Lu}/u.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1);
   return { text: up(head), more: up(tail) };
 }
 
@@ -136,15 +146,18 @@ function around(p: Project): { stretches: Choice[]; moments: Choice[]; selected:
 }
 
 function starting(tool: Tool, project: Project, places: ReturnType<typeof around>, pair: readonly [string, string] | undefined): Values {
+  // “vocals” in a tool is a role: here it becomes the tracks this song has.
+  const named = (w: string) => { const one = project.tracks.filter((x) => x.name.toLowerCase() === w), role = project.tracks.filter((x) => x.role === w); return one.length ? one : role.length ? role : project.tracks.filter((x) => w && x.name.toLowerCase().includes(w)); };
   const out: Values = {}, first = places.selected ? places.stretches[0]?.value : undefined, chosen = project.tracks.find((x) => x.id === get().track);
   for (const [name, p] of Object.entries(tool.parametri)) {
     const v = p.valore;
     if (p.kind === "stretch" && first) out[name] = first;
     else if (p.kind === "moment" && !pair?.includes(name)) out[name] = v || (places.moments[0]?.value ?? "");
     else if (p.kind === "track") {
-      const wanted = String(v).toLowerCase(), same = project.tracks.find((x) => x.name.toLowerCase() === wanted) ?? project.tracks.find((x) => x.role === wanted) ?? project.tracks.find((x) => x.name.toLowerCase().includes(wanted));
+      const same = named(String(v).toLowerCase())[0];
       out[name] = everyone(p) ? v : (chosen && (chosen.role === same?.role || !same) ? chosen : same ?? project.tracks[0])?.id ?? v;
-    } else out[name] = v;
+    } else if (p.kind === "tracks") out[name] = String(v).split(",").flatMap((w) => named(w.trim().toLowerCase()).map((x) => x.id)).join();
+    else out[name] = v;
   }
   if (pair && first) { const [a = "", b = ""] = first.split("-"); out[pair[0]] = a; out[pair[1]] = b; }
   return out;

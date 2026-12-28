@@ -6,7 +6,7 @@ from plak.core import lang
 PARAMETERS = {
     "amount": (4.0, "how many dB to dip (2 gentle, 6 strong)", [0.5, 24]),
     "vocals": ("vocals", "voice that drives it", "track"),
-    "backing": ("", "tracks to dip, comma separated (empty = every instrument except drums and bass)"),
+    "backing": ("", "tracks to dip (none = every instrument except drums and bass)", "tracks"),
     "mids_only": (True, "dip only around 2 kHz, not the whole volume"),
 }
 ALIASES = {"quanto": "amount", "voce": "vocals", "basi": "backing", "solo_medie": "mids_only"}  # it
