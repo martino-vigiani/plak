@@ -3,74 +3,116 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from typing import Any
 
 from plak.core.errors import PlakError
+from plak.core.models import Project
 from plak.core.store import store
+from plak.mcp.studio import matching
+
+log = logging.getLogger("plak.agent")
 
 SILENT = {"id", "name", "color", "origin", "role", "revision", "updated", "render_asset_id", "render_status"}      # they change nothing that is heard
-FADER = {"gain_db", "pan", "mute", "solo"}      # does what it says: no need to hear it
+FADER = {"gain_db", "pan", "mute", "solo"}      # of a track or the master: does what it says, no need to hear it
+PLAYS = {"generate_audio", "add_accompaniment", "convert_track"}      # their jobs write in the history as Plak, not as Claude
 _MEASURES = re.compile(r"\bo\.(?:level|audio|timeline|levels|words)\b")
-_LEFT = re.compile(r"^- \[(?:severe|medium)\] (.+)$", re.M)
-_COMMON = {"manca", "missi", "perde", "loses", "secon", "bars", "battu"}      # said of any fault  # it
-
-
-def _told(fault: str, answer: str) -> bool:
-    """Whether the answer talks about it: one of the things it names is enough."""
-    names = {w[:5] for w in re.findall(r"[^\W\d_]{4,}", re.sub(r"\(.*?\)", "", fault.split(" Fix:")[0]).lower())} - _COMMON
-    return any(n in answer.lower() for n in names)
+_LEFT = re.compile(r"^- \[(severe|medium)\] (.+)$", re.M)
+_JOB = re.compile(r'`wait_for_job` with job="(\w+)"')
 
 
 def _bare(value: Any) -> Any:
     if isinstance(value, dict):
-        return {k: _bare(v) for k, v in value.items() if k not in SILENT and k not in FADER}
+        return {k: _bare(v) for k, v in value.items() if k not in SILENT}
     return [_bare(v) for v in value] if isinstance(value, list) else value
 
 
-def sound(project_id: str) -> str:
-    """The same as long as the song sounds the same, faders aside."""
-    try:
-        p = store.get(project_id).model_dump(mode="json", include={"tracks", "master", "bpm"})
-    except (PlakError, ValueError):
-        return ""
+def _sound(project: Project) -> str:
+    p = project.model_dump(mode="json", include={"tracks", "master", "bpm"})
+    for part in (*p["tracks"], p["master"]):
+        for key in FADER:
+            part.pop(key, None)
     return hashlib.sha1(json.dumps(_bare(p), sort_keys=True).encode()).hexdigest()
+
+
+def sound(project_id: str | None) -> tuple[int, str]:
+    """The revision, and a mark that stays the same as long as the song sounds the same, faders aside."""
+    try:
+        project = store.get(project_id) if project_id else None
+    except (PlakError, ValueError):
+        project = None
+    return (project.revision, _sound(project)) if project else (0, "")
+
+
+NEVER = (-1, "")      # nobody has heard it, and all of it is Claude's
 
 
 class Review:
     def __init__(self, project_id: str | None) -> None:
         self.project_id = project_id
-        self.start = self.heard = sound(project_id) if project_id else ""
+        self.start = self.heard = sound(project_id)
         self.faults: list[tuple[str, str]] = []     # with how the song sounded then: one that has changed since is another matter
+        self.checks: dict[str, str] = {}        # checks of this song still running, with how it sounded when they started
+        self.authors = {"claude"}
         self.sent = False
+
+    def _here(self, ref: str) -> bool:
+        """Whether the `project` of a tool is this one."""
+        return not ref or [p["id"] for p in matching(store.list_projects(), ref)] == [self.project_id]
 
     def result(self, tool: dict[str, Any], text: str) -> None:
         """A tool has answered: what was listened to, and what it found."""
         name, args = tool["name"], tool.get("args") or {}
+        if name == "wait_for_job":
+            job = args.get("job") or next(iter(self.checks), "")
+            if (then := self.checks.get(job)) is not None and not _JOB.search(text):
+                self._found(self.checks.pop(job), text, ("severe", "medium"))
+            return
+        if not self._here(str(args.get("project") or "")):
+            return
+        if name in PLAYS:
+            self.authors.add("sistema")
         listened = name in ("listen_back", "check_transition") or name == "check_request" and args.get("action", "check") == "check"
         if listened or name == "run_code" and not args.get("apply") and _MEASURES.search(str(args.get("code"))):
-            self.heard = sound(self.project_id) if self.project_id else ""
-        if name in ("listen_back", "check_transition") or name == "wait_for_job" and _LEFT.search(text):
-            now = sound(self.project_id) if self.project_id else ""
-            self.faults += [(now, x[:300]) for x in _LEFT.findall(text)]
+            self.heard = sound(self.project_id)
+        if name == "check_transition" and (job := _JOB.search(text)):
+            self.checks[job[1]] = self.heard[1]
+        elif name in ("listen_back", "check_transition"):
+            # The medium ones of a listen are mostly matters of taste (“a bit dark”): a note for each would never end.
+            self._found(self.heard[1], text, ("severe",) if name == "listen_back" else ("severe", "medium"))
+
+    def _found(self, then: str, text: str, grave: tuple[str, ...]) -> None:
+        self.faults += [(then, x[:300]) for how, x in _LEFT.findall(text) if how in grave]
 
     def move(self, project_id: str, new: bool) -> None:
         """Claude works on another project now; `new`: it has just written it, and nobody has heard it."""
         if project_id != self.project_id:
-            self.project_id, self.faults = project_id, []
-            self.start = self.heard = "" if new else sound(project_id)
+            self.project_id, self.faults, self.checks, self.authors = project_id, [], {}, {"claude"}
+            self.start = self.heard = NEVER if new else sound(project_id)
+
+    def _changed(self, since: tuple[int, str], now: str) -> bool:
+        """Whether Claude changed what is heard: the user edits too while it works, and an import brings its tracks one by one."""
+        if since == NEVER or now == since[1]:
+            return since == NEVER
+        return any(author in self.authors and _sound(before) != _sound(after) for author, before, after in store.steps(self.project_id, since[0]))
 
     def note(self, answer: str) -> str:
         """What to send back, or nothing."""
-        now = sound(self.project_id) if self.project_id else ""
-        if self.sent or not now or now == self.start or not answer.strip():
+        try:
+            out = "" if self.sent or not answer.strip() else self._note()
+        except Exception:       # the answer is there: a doubt about it must not lose it
+            log.exception("chat: the answer could not be reviewed")
+            out = ""
+        self.sent = self.sent or bool(out)
+        return out and f"<plak_check>Automatic note from Plak, not a message from the user.\n{out}\nThen write the whole final answer again, short, without mentioning this note: only that one is read.</plak_check>"
+
+    def _note(self) -> str:
+        now = sound(self.project_id)[1]
+        if not now or not self._changed(self.start, now):
             return ""
-        out, left = [], [x for s, x in dict.fromkeys(self.faults) if s == now and not _told(x, answer)][:4]
-        if now != self.heard:
-            out.append("You changed the song after you last listened. Listen to the part you changed; if something is wrong, fix it.")
-        elif left:
-            out.append("Your last check still found:\n" + "\n".join(f"- {x}" for x in left) + "\nIf it is what they asked for, leave it and don't mention it. If not: fix it, or say it in the answer in plain words.")
-        if not out:
-            return ""
-        self.sent = True
-        return "<plak_check>Automatic note from Plak, not a message from the user.\n" + "\n".join(out) + "\nThen write the whole final answer again, short, without mentioning this note: only that one is read.</plak_check>"
+        if self._changed(self.heard, now):
+            return "You changed the song after you last listened. Listen to the part you changed; if something is wrong, fix it."
+        left = [x for then, x in dict.fromkeys(self.faults) if then == now][:4]
+        # Whether the answer says it is for Claude to judge: a word in common proves nothing, and the languages may differ.
+        return left and "Your last check still found:\n" + "\n".join(f"- {x}" for x in left) + "\nWhat they asked for, or what your answer already says: leave as it is. The rest: fix it, or say it in the answer in plain words." or ""
