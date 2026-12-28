@@ -44,8 +44,8 @@ export interface Idea { id: string; titolo: string; cosa: string; mancava: strin
 
 /** Bytes on disk, item by item, and what can go without losing anything. */
 export interface Disk { voci: Record<string, number>; liberabili: Record<string, number>; liberi: number } // it
-/** A model: `got` of `total` bytes while it arrives (0: not known yet), or where an interrupted download stopped. */
-export interface Model { id: string; name: string; what: string; state: "ready" | "arriving" | "missing"; size: number; download: number; got: number; total: number; removable: boolean; manual: boolean }
+/** A model (`optional`: it downloads only if someone asks): `got` of `total` bytes while it arrives (0: not known yet), or where an interrupted download stopped. */
+export interface Model { id: string; name: string; what: string; state: "ready" | "arriving" | "missing"; size: number; download: number; got: number; total: number; removable: boolean; optional: boolean }
 
 export type Hands = "both" | "right" | "left";
 /** Pagine in SVG; `notes` e `bars` dicono quando suona ogni segno (id o numero, inizio, fine). */

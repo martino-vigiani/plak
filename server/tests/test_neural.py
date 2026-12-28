@@ -360,5 +360,5 @@ def test_a_request_to_a_worker_just_leaving_is_sent_again(worker, tmp_path):
 def test_not_installed_is_said_clearly(home, monkeypatch):  # noqa: F811
     monkeypatch.setenv("PLAK_MODELS", str(home / "vuoto"))
     assert not client_module.available()
-    with pytest.raises(JobError, match="setup.sh"):
+    with pytest.raises(JobError, match="Spazio su disco"):
         handlers.generate(JobContext(Job(type="generate.neural"), None), prompt="beat")

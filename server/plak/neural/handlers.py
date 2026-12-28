@@ -35,7 +35,7 @@ def generate(
     from plak.core.handlers import settle
 
     from . import modes
-    from .client import NeuralCancelled, NeuralError, client, missing
+    from .client import NeuralCancelled, NeuralError, client, missing, not_here
 
     prompt = " ".join((prompt or "").split())
     lyrics = (lyrics or "").strip()
@@ -43,7 +43,7 @@ def generate(
     if mode != "text" and not ctx.project_id:
         raise JobError(t("Missing project: only the “text” mode can start from nothing"))
     if what := missing():
-        raise JobError(t("Missing {what}: install it with server/plak/neural/setup.sh (about 8 GB)", what=t(what)))
+        raise JobError(not_here(what))
 
     ctx.progress(0.0, t("Preparing the music"))
     created = None

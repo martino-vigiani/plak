@@ -31,6 +31,8 @@ export default function Space() {
     void how().catch((e: Error) => setError(e.message)).then(load).then(() => setBusy(""));
   };
   const parts = disk && split(disk), total = parts?.reduce((s, x) => s + x.size, 0) ?? 0, loose = disk ? Object.values(disk.liberabili).reduce((s, n) => s + n, 0) : 0;
+  const row = (m: Model) => <ModelRow key={m.id} m={m} job={mine(jobs, m.id)} sure={sure === m.id} ask={(on) => setSure(on ? m.id : "")} wait={!!busy || working} busy={busy === m.id}
+    get={() => { setError(""); void api.job("models.get", null, { model: m.id }).then(load, (e: Error) => setError(e.message)); }} drop={() => free(m.id, () => api.dropModel(m.id))} />;
   return (
     <dialog ref={ref} className="kit space" aria-labelledby="space-t" {...{ closedby: "any" }} onClose={onClose}>
       <div className="dhead"><h1 id="space-t">{t("Disk space")}</h1><IconButton icon={X} label={t("Close")} onClick={() => ref.current?.close()} /></div>
@@ -53,8 +55,9 @@ export default function Space() {
         {models && <section aria-labelledby="models-t">
           <h2 id="models-t">{t("Models")}</h2>
           <p className="lead">{t("Each one downloads by itself the first time it is needed. Removing one frees its space until then.")}</p>
-          <ul>{models.map((m) => <ModelRow key={m.id} m={m} job={mine(jobs, m.id)} sure={sure === m.id} ask={(on) => setSure(on ? m.id : "")} wait={!!busy || working} busy={busy === m.id}
-            get={() => { setError(""); void api.job("models.get", null, { model: m.id }).then(load, (e: Error) => setError(e.message)); }} drop={() => free(m.id, () => api.dropModel(m.id))} />)}</ul>
+          <ul>{models.filter((m) => !m.optional).map(row)}</ul>
+          <p className="lead">{t("This one is optional: it downloads only if you ask. Everything else works without it.")}</p>
+          <ul>{models.filter((m) => m.optional).map(row)}</ul>
         </section>}
       </div>
     </dialog>
@@ -68,7 +71,7 @@ function Sure({ yes, no, go }: { yes: string; no: () => void; go: () => void }) 
 function ModelRow({ m, job, sure, ask, wait, busy, get, drop }: { m: Model; job?: Job; sure: boolean; ask: (on: boolean) => void; wait: boolean; busy: boolean; get: () => void; drop: () => void }) {
   const on = job && active(job), coming = m.state === "arriving", part = coming && m.total ? m.got / m.total : 0;
   const how = { got: bytes(m.got), total: bytes(m.total) };
-  const text = sure ? t(m.manual ? "To have it back it must be installed again by hand." : "It downloads again when it is needed: {size}.", { size: bytes(m.download) })
+  const text = sure ? t(m.optional ? "To have it back you download it again from here: {size}." : "It downloads again when it is needed: {size}.", { size: bytes(m.download) })
     : coming ? (!m.total ? t("Preparing…") : part >= 1 ? t("Downloaded, getting it ready…") : t("{got} of {total}", how))
       : on ? t("Waiting its turn")
         : job?.status === "error" ? job.error ?? t("The download failed")
@@ -85,7 +88,7 @@ function ModelRow({ m, job, sure, ask, wait, busy, get, drop }: { m: Model; job?
           : coming ? <span className="num size">{m.total ? `${num(part * 100, 0)}%` : ""}</span>
             : <>
               {m.removable && m.state === "ready" && <button type="button" className="btn" disabled={wait} aria-label={t("Remove {name}", { name: m.name })} onClick={() => ask(true)}>{t(busy ? "Removing…" : "Remove")}</button>}
-              {m.state === "missing" && !m.manual && <button type="button" className="btn line" aria-label={t("Download {name}", { name: m.name })} onClick={get}>{m.got ? t("Resume") : t("Download {size}", { size: bytes(m.download) })}</button>}
+              {m.state === "missing" && <button type="button" className="btn line" aria-label={t("Download {name}", { name: m.name })} onClick={get}>{m.got ? t("Resume") : t("Download {size}", { size: bytes(m.download) })}</button>}
               {m.state === "ready" && <span className="num size">{bytes(m.size)}</span>}
             </>}
     </li>

@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import shutil
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,14 +35,20 @@ class Sparito(ErroreModello):
     """The file is no longer at that address: another source may still have it."""
 
 
+Leggi = Callable[[str, int, int], bytes]                                    # (address, from, to)
+Pezzo = tuple[int, bytes | tuple[str, int, int] | Callable[[], bytes]]     # how long it is, and what it is: known already, to download, or to make
+
+
 @dataclass(frozen=True)
 class Peso:
-    file: str      # percorso relativo a models/media
+    file: str      # percorso relativo a models/<base>
     url: str
     sha256: str
     size: int      # bytes to download
     licenza: str
     tratti: tuple[tuple[int, int], ...] = ()   # only these stretches of the file (from, to), one after the other; `sha256` and `size` are theirs
+    base: str = "media"
+    pezzi: Callable[[Leggi], list[Pezzo]] | None = None        # the file is put together from several places; `sha256` and `size` are of the result
 
 
 def _hf(repo: str, rev: str, file: str) -> str:
@@ -138,9 +145,13 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def posto(p: Peso) -> Path:
+    return paths.models_dir() / p.base / p.file
+
+
 def presente(p: Peso) -> bool:
     """Il file col nome definitivo esiste solo dopo la verifica dello sha256."""
-    f = cartella() / p.file
+    f = posto(p)
     return f.exists() and f.stat().st_size == p.size
 
 
@@ -186,46 +197,83 @@ class Ritaglio(io.RawIOBase):
         super().close()
 
 
+class _Rete:
+    """One connection for many short requests, sent straight to the address the first one was sent on to."""
+
+    def __init__(self, client):
+        self._client, self._dove = client, {}
+
+    @contextmanager
+    def __call__(self, url: str, da: int = 0, a: int | None = None, tratto: bool = True):
+        import httpx
+
+        headers = {"Range": f"bytes={da}-{'' if a is None else a - 1}"} if da or tratto else {}
+        while True:
+            dove = self._dove.get(url, url)
+            with self._client.stream("GET", dove, headers=headers) as r:
+                if r.is_client_error and dove != url:      # the second address expires
+                    del self._dove[url]
+                    continue
+                if r.status_code in (401, 403, 404, 410, 451):
+                    raise Sparito(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped."))
+                r.raise_for_status()
+                if tratto and r.status_code != 206:
+                    raise httpx.RemoteProtocolError("ranges are not supported")
+                if tratto:
+                    self._dove[url] = str(r.url)
+                yield r
+                return
+
+    def leggi(self, url: str, da: int, a: int) -> bytes:
+        with self(url, da, a) as r:
+            return r.read()
+
+
 def _arriva(p: Peso, part: Path, arrivati: Callable[[int], None] | None, cancelled: Cancelled | None) -> None:
-    """Writes what `part` lacks. Many short requests go through one connection, to the address the first one was sent on to."""
+    """Writes what `part` lacks."""
     import httpx
 
-    done, url = part.stat().st_size if part.exists() else 0, p.url
+    done = part.stat().st_size if part.exists() else 0
+
+    def scrivi(blocchi) -> None:
+        nonlocal done
+        with open(part, "ab" if done else "wb") as f:
+            for block in blocchi:
+                if cancelled and cancelled():
+                    raise Annullato()
+                f.write(block)
+                done += len(block)
+                if arrivati:
+                    arrivati(done)
+
     with httpx.Client(follow_redirects=True, timeout=10) as client:
-        inizio = 0                      # where the stretch begins inside `part`
-        for a, b in p.tratti or ((0, p.size),):
-            fine = inizio + b - a
-            while done < fine:
-                salta = done - inizio
-                headers = {"Range": f"bytes={a + salta}-{b - 1 if p.tratti else ''}"} if salta or p.tratti else {}
-                with client.stream("GET", url, headers=headers) as r:
-                    if r.is_client_error and url != p.url:      # the second address expires
-                        url = p.url
-                        continue
-                    if r.status_code in (401, 403, 404, 410, 451):
-                        raise Sparito(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped."))
-                    r.raise_for_status()
-                    if headers and r.status_code != 206:
-                        if p.tratti:
-                            raise httpx.RemoteProtocolError("ranges are not supported")
-                        done = 0
-                    url = str(r.url) if p.tratti else url
-                    with open(part, "ab" if done else "wb") as f:
-                        for block in r.iter_bytes(1 << 20):
-                            if cancelled and cancelled():
-                                raise Annullato()
-                            f.write(block)
-                            done += len(block)
-                            if arrivati:
-                                arrivati(done)
-                        if done < fine:
-                            raise httpx.RemoteProtocolError("the answer stopped early")
+        rete = _Rete(client)
+        if not p.pezzi and not p.tratti:
+            with rete(p.url, done, tratto=False) as r:
+                if done and r.status_code != 206:
+                    done = 0
+                scrivi(r.iter_bytes(1 << 20))
+            if done < p.size:
+                raise httpx.RemoteProtocolError("the answer stopped early")
+            return
+        inizio = 0                      # where the piece begins inside `part`
+        for lungo, cosa in p.pezzi(rete.leggi) if p.pezzi else [(b - a, (p.url, a, b)) for a, b in p.tratti]:
+            fine = inizio + lungo
+            if done < fine:
+                if isinstance(cosa, tuple):
+                    url, a, b = cosa
+                    with rete(url, a + done - inizio, b) as r:
+                        scrivi(r.iter_bytes(1 << 20))
+                else:
+                    scrivi([(cosa if isinstance(cosa, bytes) else cosa())[done - inizio:]])
+                if done != fine:
+                    raise httpx.RemoteProtocolError("the answer stopped early")
             inizio = fine
 
 
 def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: Cancelled | None = None) -> Path:
     """Scarica, verifica lo sha256 e solo allora dà al file il suo nome. Riprende da dov'era rimasto."""
-    dest = cartella() / p.file
+    dest = posto(p)
     if presente(p):
         return dest
     import httpx
@@ -237,10 +285,16 @@ def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: C
         part = dest.with_name(dest.name + ".part")
         if part.exists() and part.stat().st_size > p.size:
             part.unlink()
-        try:
-            _arriva(p, part, arrivati, cancelled)
-        except (httpx.HTTPError, httpx.InvalidURL) as e:
-            raise ErroreModello(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped.")) from e
+        while True:
+            prima = part.stat().st_size if part.exists() else 0
+            try:
+                _arriva(p, part, arrivati, cancelled)
+                break
+            except (httpx.HTTPError, httpx.InvalidURL) as e:
+                if part.exists() and part.stat().st_size > prima:       # it was going: a long download is dropped now and then
+                    time.sleep(1)
+                    continue
+                raise ErroreModello(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped.")) from e
         if sha256(part) != p.sha256:
             part.unlink()
             raise ErroreModello(lang.t("The downloaded file {name} does not match the expected one. Try again.", name=dest.name))
@@ -287,6 +341,6 @@ def scarica_una(fonti: tuple[tuple[Peso, ...], ...], *come, **altro) -> tuple[Pe
 def butta(*fonti: tuple[Peso, ...]) -> None:
     """The downloads, whole or halfway, once the model is ready."""
     for p in {p for fonte in fonti for p in fonte}:
-        f = cartella() / p.file
+        f = posto(p)
         f.unlink(missing_ok=True)
         f.with_name(f.name + ".part").unlink(missing_ok=True)

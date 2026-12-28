@@ -296,12 +296,11 @@
  "Lyrics##model": "Testo",
  "Reads the words, and when each one is sung": "Legge le parole, e quando viene cantata ognuna",
  "Generated audio": "Audio generato",
- "Makes new audio from a description": "Crea audio nuovo da una descrizione",
  "This model does not exist": "Questo modello non esiste",
  "The models are in a folder shared with others: remove them from there": "I modelli stanno in una cartella condivisa con altri: vanno tolti da lì",
  "This model is downloading: stop it first": "Il download di questo modello è in corso: prima va interrotto",
  "The model could not be removed completely: try again": "Il modello non è stato tolto del tutto: riprova",
- "This model is installed by hand": "Questo modello si installa a mano",
  "Preparing the download": "Preparo il download",
- "Plak is working and may need this model: try again when it is done": "Plak sta lavorando e questo modello può servire: riprova quando ha finito"
+ "Plak is working and may need this model: try again when it is done": "Plak sta lavorando e questo modello può servire: riprova quando ha finito",
+ "Invents audio and sung voices from a description": "Inventa audio e voci cantate da una descrizione"
 }

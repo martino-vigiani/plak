@@ -167,6 +167,7 @@ li > .roads:last-child { padding-bottom: 0; }
 .space .key { flex: none; align-self: flex-start; width: 8px; height: 8px; margin: 6px 4px 0 0; border-radius: 50%; }
 .space .size { flex: none; min-width: 64px; text-align: right; }
 .space .lead { margin-top: 4px; color: var(--ink-2); text-wrap: pretty; }
+.space ul + .lead { margin-top: 14px; }
 .space .load { height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .space .load i { display: block; height: 100%; border-radius: 2px; background: var(--ink); transform-origin: 0 50%; transition: transform 900ms linear; }
 @media (prefers-reduced-motion: reduce) { .space .load i { transition: none; } }

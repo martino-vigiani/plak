@@ -41,7 +41,8 @@ def put(path, size):
 
 def test_nothing_yet(home):
     every = downloads.listing()
-    assert [m["id"] for m in every] == ["6stem", "mega", "analysis", "drums", "notes", "lyrics"]     # generated audio is not part of the install
+    assert [m["id"] for m in every] == ["6stem", "mega", "analysis", "drums", "notes", "lyrics", "neural"]
+    assert [m["id"] for m in every if m["optional"]] == ["neural"]
     assert all(m["state"] == "missing" and not m["removable"] and not m["got"] and m["download"] > 1e8 for m in every)
 
 
@@ -116,8 +117,6 @@ def test_job_and_removal_over_http(client, monkeypatch):
     assert client.get("/api/models").json()[3]["state"] == "ready"
     assert client.delete("/api/models/drums").json()["freed"] >= 5000
     assert client.delete("/api/models/nope").status_code == 404
-    hand = client.post("/api/jobs", json={"type": "models.get", "params": {"model": "neural"}}).json()["id"]
-    assert client.app.state.jobs.wait(hand).status == "error"
 
 
 def test_transcription_download_counts_mb(home, monkeypatch, tmp_path_factory):

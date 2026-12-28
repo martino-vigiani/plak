@@ -1,7 +1,7 @@
 """The models on this Mac: what each one is for, how much it takes, how far its download is, and how to get or remove it.
 
-Every model arrives by itself the first time it is needed. From here it can also be fetched ahead of time, or removed to free space:
-nothing is lost, it downloads again. Paths, checksums and conversions stay with the module that uses the model.
+Every model arrives by itself the first time it is needed, except the optional ones: those only when a person asks from here. From here a model
+can also be fetched ahead of time, or removed to free space: nothing is lost, it downloads again. Paths, checksums and conversions stay with the module that uses the model.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from .core.lang import mark, t
 from .media import analysis, separation, weights
 from .music import lyrics, transcribe_env
 from .neural import client as neural
+from .neural import install as neural_install
 
 log = logging.getLogger("plak.downloads")
 
@@ -31,8 +32,10 @@ class Model:
     folders: tuple[str, ...]                    # inside models/
     ready: Callable[[], bool]
     download: int                               # bytes to fetch when nothing is there yet
-    prepare: Callable[..., None] | None         # None: it is installed by hand
+    prepare: Callable[..., None]
     weights: tuple[weights.Peso, ...] = ()
+    optional: bool = False                      # Plak works without it, and it never downloads by itself
+    arrived: Callable[[], int] | None = None    # what an interrupted download left, when the weights alone do not say it
 
 
 def _media(ident: str, name: str, what: str, files_: tuple[weights.Peso, ...], ready: Callable[[], bool], prepare: Callable[..., None], *more: str) -> Model:
@@ -53,7 +56,8 @@ MODELS = (
     Model("notes", mark("Notes from audio"), mark("Turns a track into notes, for another instrument or for sheet music"), ("transcribe",),
           transcribe_env.ready, 1_800_000_000, transcribe_env.prepare),
     Model("lyrics", mark("Lyrics##model"), mark("Reads the words, and when each one is sung"), ("parole",), lyrics.ready, 4_000_000_000, lyrics.prepare),     # it
-    Model("neural", mark("Generated audio"), mark("Makes new audio from a description"), ("neural",), neural.available, 0, None),
+    Model("neural", mark("Generated audio"), mark("Invents audio and sung voices from a description"), ("neural",), neural.available, neural_install.DOWNLOAD,
+          neural_install.prepare, optional=True, arrived=neural_install.arrived),
 )
 
 
@@ -75,14 +79,12 @@ def listing() -> list[dict[str, Any]]:
     for m in MODELS:
         size = sum(pulizia.fermi(paths.models_dir() / f) for f in m.folders if (paths.models_dir() / f).is_dir())
         now, ready = fetching.now(m.id), m.ready()
-        if m.prepare is None and not size:
-            continue        # it is not part of the normal install: who never added it does not see it
-        parts = [(weights.cartella() / p.file) for p in m.weights]
-        left = sum(f.stat().st_size for p in parts for f in (p, p.with_name(p.name + ".part")) if f.exists())
+        parts = [weights.posto(p) for p in m.weights]
+        left = m.arrived() if m.arrived else sum(f.stat().st_size for p in parts for f in (p, p.with_name(p.name + ".part")) if f.exists())
         got, total = now or (left, m.download)
         out.append({"id": m.id, "name": t(m.name), "what": t(m.what), "state": "arriving" if now else "ready" if ready else "missing",
                     "size": size, "download": m.download, "got": 0 if ready and not now else got, "total": total,
-                    "removable": bool(size) and not now and removable(), "manual": m.prepare is None})
+                    "removable": bool(size) and not now and removable(), "optional": m.optional})
     return out
 
 
@@ -107,8 +109,8 @@ def remove(ident: str) -> int:
 
 
 def to_renew() -> list[Callable[[], object]]:
-    mega = separation.convertito("mega")
-    return ([lambda: analysis.rinnova()] if analysis.da_rinnovare() else []) + ([lambda: fetching.compact(mega)] if mega.exists() and not fetching.settled(mega) else [])
+    whole = [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and not fetching.settled(p)]
+    return ([lambda: analysis.rinnova()] if analysis.da_rinnovare() else []) + [lambda p=p: fetching.compact(p) for p in whole]
 
 
 _gave_up = False
@@ -139,8 +141,6 @@ def renew(wait: Callable[[], bool]) -> bool:
 @job("models.get", heavy=True)
 def get_job(ctx: JobContext, model: str) -> dict[str, Any]:
     m = _find(model)
-    if m.prepare is None:
-        raise PlakError(t("This model is installed by hand"))
     ctx.progress(0.0, t("Preparing the download"))
     m.prepare(lambda value, message=None: ctx.progress(0.99 * value, message), ctx.cancelled)
     return {"model": model}

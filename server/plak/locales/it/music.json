@@ -298,7 +298,6 @@
  "Extended the song": "Continuato il brano",
  "Changed the style": "Cambiato lo stile",
  "Missing project: only the “text” mode can start from nothing": "Manca il progetto: solo la modalità «text» può partire da zero",
- "Missing {what}: install it with server/plak/neural/setup.sh (about 8 GB)": "Manca {what}: si installa con server/plak/neural/setup.sh (circa 8 GB)",
  "Preparing the music": "Preparazione della musica",
  "The project is at {bpm:g} bpm: new music must have the same tempo, or start from a new project": "Il progetto è a {bpm:g} bpm: la musica nuova deve avere lo stesso tempo, oppure si parte da un progetto nuovo",
  "Matching the tempo": "Messa a tempo",
@@ -324,7 +323,6 @@
  "{title}, version {n}": "{title}, versione {n}",
  "the model environment": "l'ambiente del modello",
  "the model weights": "i pesi del modello",
- "Missing {what}: install it with server/plak/neural/setup.sh": "Manca {what}: si installa con server/plak/neural/setup.sh",
  "The model stopped responding": "Il modello non risponde più",
  "The model quit unexpectedly, perhaps for lack of memory: close some apps or shorten the length": "Il modello si è chiuso di colpo, forse per poca memoria: conviene chiudere qualche app o accorciare la durata",
  "The model failed: {error}": "Il modello non è riuscito: {error}",
@@ -336,9 +334,12 @@
  "Incomplete weights in {name}: {missing} {unexpected}": "Pesi incompleti in {name}: {missing} {unexpected}",
  "The MLX audio decoder did not start": "Il decodificatore audio MLX non è partito",
  "The model produced invalid values": "Il modello ha prodotto valori non validi",
- "{name}: the downloaded file does not match the expected one. Run setup.sh again.": "{name}: il file scaricato non corrisponde a quello atteso. Rilanciare setup.sh.",
- "Model already in place": "Modello già pronto",
- "Downloading the model: 10 GB, 6 remain afterwards": "Download del modello: 10 GB, poi ne restano 6",
  "the transcription model": "il modello che trascrive",
- "the lyrics model": "il modello che legge il testo"
+ "the lyrics model": "il modello che legge il testo",
+ "Missing {what}: it can be downloaded from “Disk space” ({size} GB)": "Manca {what}: si scarica da «Spazio su disco» ({size} GB)",
+ "the generated audio model": "il modello dell'audio generato",
+ "Generated audio needs {need} GB free to install, and this Mac has {free}. Free up space and try again.": "Per installare l'audio generato servono {need} GB liberi, e su questo Mac ce ne sono {free}. Libera spazio e riprova.",
+ "Generated audio needs “uv” (https://docs.astral.sh/uv)": "L'audio generato ha bisogno di «uv» (https://docs.astral.sh/uv)",
+ "Could not set up generated audio: {detail}": "L'audio generato non si è potuto preparare: {detail}",
+ "Getting it ready": "Lo preparo"
 }

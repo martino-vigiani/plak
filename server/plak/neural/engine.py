@@ -1,4 +1,4 @@
-"""ACE-Step 1.5 XL turbo su Apple Silicon. Gira SOLO nel venv neurale (vedi setup.sh), dentro worker.py.
+"""ACE-Step 1.5 XL turbo su Apple Silicon. Gira SOLO nel venv neurale (vedi install.py), dentro worker.py.
 
 Usa il codice ufficiale a commit bloccato (cartella src/) come libreria, senza trust_remote_code.
 Cambia quattro cose rispetto al loro handler:
@@ -92,7 +92,7 @@ _keep_half_precision()
 
 
 def quantize(decoder) -> None:
-    """8 bit sui blocchi del trasformatore. fetch.py la usa per scrivere i pesi, Engine per rileggerli."""
+    """8 bit sui blocchi del trasformatore. install.py scrive i pesi con gli stessi numeri, Engine li rilegge."""
     nn.quantize(decoder, group_size=64, bits=8,
                 class_predicate=lambda path, module: path.startswith("layers.") and hasattr(module, "to_quantized"))
 

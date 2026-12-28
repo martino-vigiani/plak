@@ -45,6 +45,12 @@ def missing() -> str | None:
     return None
 
 
+def not_here(what: str) -> str:
+    from .install import DOWNLOAD
+
+    return t("Missing {what}: it can be downloaded from “Disk space” ({size} GB)", what=t(what), size=round(DOWNLOAD / 1e9))
+
+
 def available() -> bool:
     return missing() is None
 
@@ -62,7 +68,7 @@ class NeuralClient:
                  cancelled: Callable[[], bool] = lambda: False) -> list[np.ndarray]:
         """`runs`: argomenti di Engine.run; `source` e `reference` sono array (frames, 2)."""
         if what := missing():
-            raise NeuralError(t("Missing {what}: install it with server/plak/neural/setup.sh", what=t(what)))
+            raise NeuralError(not_here(what))
         ram.only("neurale")
         with self._lock, tempfile.TemporaryDirectory(prefix="neural-", dir=paths.cache_dir()) as folder:
             ident = uuid.uuid4().hex

@@ -595,7 +595,6 @@
   "Models": "Modelli",
   "Each one downloads by itself the first time it is needed. Removing one frees its space until then.": "Ognuno si scarica da solo la prima volta che serve. Togliendolo si libera lo spazio fino ad allora.",
   "Cancel": "Annulla",
-  "To have it back it must be installed again by hand.": "Per riaverlo va installato di nuovo a mano.",
   "It downloads again when it is needed: {size}.": "Si riscarica quando serve: {size}.",
   "Preparing…": "Preparo…",
   "Downloaded, getting it ready…": "Scaricato, lo preparo…",
@@ -622,5 +621,7 @@
   "Couldn’t copy the tool’s code": "Non sono riuscito a copiare il codice dell'attrezzo",
   "See the idea": "Vedi l'idea",
   "Downloading a model": "Scarico un modello",
-  "Model ready": "Modello pronto"
+  "Model ready": "Modello pronto",
+  "This one is optional: it downloads only if you ask. Everything else works without it.": "Questo è facoltativo: si scarica solo se lo chiedi. Tutto il resto funziona anche senza.",
+  "To have it back you download it again from here: {size}.": "Per riaverlo si scarica di nuovo da qui: {size}."
 }
