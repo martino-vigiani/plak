@@ -132,8 +132,8 @@ def renew() -> None:
 
 
 def _clear() -> None:
-    """What nobody reads any more."""
-    for path in (_root() / "venv", _root() / "whisper/weights.part", *_root().glob(".lib-*")):
+    """What nobody reads any more. The environment last: while it is there, `renew` knows it has not finished."""
+    for path in (*_root().glob(".lib-*"), _root() / "whisper/weights.part", _root() / "venv"):
         if os.path.lexists(path):
             files.remove(path, _root())
 

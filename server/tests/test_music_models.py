@@ -114,9 +114,9 @@ def test_the_tokenizer_joins_the_commonest_pair_first():
 
 
 def slow_dtw(x):
-    """Cell by cell, as in the original."""
+    """Cell by cell, as in the original: numba kept the costs in 64 bits."""
     n, m = x.shape
-    cost, trace = np.full((n + 1, m + 1), np.inf, np.float32), -np.ones((n + 1, m + 1), np.int8)
+    cost, trace = np.full((n + 1, m + 1), np.inf), -np.ones((n + 1, m + 1), np.int8)
     cost[0, 0] = 0
     for j in range(1, m + 1):
         for i in range(1, n + 1):
@@ -136,6 +136,9 @@ def test_the_alignment_is_the_same_done_by_diagonals():
     for n, m in ((1, 1), (1, 9), (7, 1), (12, 40), (40, 12), (5, 5)):
         for x in (rng.normal(size=(n, m)), rng.integers(0, 3, (n, m))):     # whole numbers: many draws
             assert np.array_equal(dtw(x.astype(np.float32)), slow_dtw(x.astype(np.float32)))
+    for _ in range(6):                          # tenths, as long as real words: costs added in 32 bits take another path here
+        x = rng.normal(size=(30, 200)).round(1).astype(np.float32)
+        assert np.array_equal(dtw(x), slow_dtw(x))
 
 
 # --- small networks and decoders ----------------------------------------------------------------------
@@ -160,6 +163,35 @@ def test_a_small_onnx_network():
     net = Net(_field(7, graph + _field(11, _field(1, b"x")) + _field(12, _field(1, b"y"))))
     x = np.array([[1, 1, 1], [2, 2, 2]], np.float32)
     assert net.inputs == ["x"] and np.array_equal(net(x=x)["y"], np.maximum(x @ w - 20, 0))
+
+
+def test_the_transform_rounds_like_pytorch():
+    """The number is the sha256 of what PyTorch 2.16 gives on the GPU for the same input. If it changes with a new MLX, some notes may too."""
+    import mlx.core as mx
+
+    from plak.music.rfft import rfft
+
+    n = np.arange(3 * 2048, dtype=np.int64)
+    x = (((n * n * 7919 + n * 104729) % 65537 - 32768) / 32768 * 10.0 ** -(n // 2048 * 3)).astype(np.float32).reshape(3, 2048)
+    y = np.array(rfft(mx.array(x)))
+    assert np.abs(y - np.fft.rfft(x.astype(float))).max() < 2e-5
+    assert digest((y + 0).tobytes()) == "cf39f0176707ae1d00c7e658f87478e798fac453895adc944beafe5e7a3d7888"
+
+
+def test_the_times_of_a_voice_are_products(monkeypatch, tmp_path):
+    """The notes are decided on exact ties between these times and those of the attacks: another last bit adds or loses some."""
+    from plak.music import onnx_mlx, transcribe_worker
+
+    def net(audio, fmin, fmax):
+        frames = np.zeros((1, max(1, audio.shape[1] // 256)), np.float32)
+        return {"pitch": frames + 220, "confidence": frames + 1}
+
+    monkeypatch.setattr(onnx_mlx, "Net", lambda _: net)
+    (tmp_path / "mono.onnx").write_bytes(b"")
+    out = transcribe_worker.mono(np.full((48_000 * 20, 2), 0.1, np.float32), {"mono.onnx": str(tmp_path / "mono.onnx")})
+    assert len(out["times"]) == 1250
+    assert out["times"].tolist() == [i * 0.016 for i in range(1250)]
+    assert out["times"].tolist() != [i * 256 / 16_000 for i in range(1250)]
 
 
 def test_the_best_notes_of_the_piano():

@@ -110,9 +110,11 @@ def mono(audio: np.ndarray, files: dict[str, str], octave_up: bool = False) -> d
     hops = x[:n * hop].reshape(n, -1)
     confidence = np.concatenate(sure).astype(np.float64)
     confidence[np.abs(hops).max(1) < 1e-3] = 0          # in digital silence the model answers at random
-    power = np.square(hops, dtype=np.float64).sum(1)
+    power = np.zeros(n)
+    for column in hops.T:                               # in this order, and the times below as a product: the notes are decided on
+        power += np.square(column, dtype=np.float64)    # exact ties between 16 and 10 ms, where the last bit moves an onset
     around = power + np.r_[0.0, power[:-1]]             # 32 ms around the beginning of each frame
-    return {"times": np.arange(n) * hop / 16_000 * k, "hz": np.concatenate(pitch).astype(np.float64) / k, "confidence": confidence,
+    return {"times": np.arange(n) * 0.016 * k, "hz": np.concatenate(pitch).astype(np.float64) / k, "confidence": confidence,
             "db": 20 * np.log10(np.maximum(np.sqrt(around / 512), 1e-7))}
 
 

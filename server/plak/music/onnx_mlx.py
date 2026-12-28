@@ -1,6 +1,8 @@
 """Runs a small ONNX network with MLX: only the operations our two networks use (SwiftF0 and basic-pitch), instead of an 80 MB library.
 
-Pictures and sound live on the GPU; shapes, indices and whatever asks for double precision stay in numpy.
+The convolutions and what follows live on the GPU; the spectrum before them, shapes, indices and double precision stay in numpy. The spectrum
+goes through a logarithm, which near silence blows up the last digit: numpy multiplies matrices with the same rounding as ONNX Runtime, the
+library these networks were measured with, and MLX does not.
 """
 from __future__ import annotations
 
@@ -98,7 +100,7 @@ class Net:
                 self.nodes.append((parts[4][0], parts[1], parts[2], dict(parts[5])))
             elif field == 5:
                 name, value = _tensor(x)
-                self.fixed[name] = mx.array(value) if value.dtype == np.float32 and value.size > 1 else value
+                self.fixed[name] = value
             elif field in (11, 12):
                 name = next(y for f, y in _fields(x) if f == 1).decode()
                 (self.inputs if field == 11 else self.outputs).append(name)
@@ -108,7 +110,7 @@ class Net:
                      for i, (_, takes, _, _) in enumerate(self.nodes)]
 
     def __call__(self, **given: np.ndarray) -> dict[str, np.ndarray]:
-        have: dict = {k: mx.array(v) if v.ndim else v for k, v in given.items()}
+        have: dict = dict(given)
         for (op, takes, gives, options), done in zip(self.nodes, self.done):
             values = [None if not n else have[n] if n in have else self.fixed[n] for n in takes]
             on_gpu = any(isinstance(v, mx.array) for v in values) and not any(isinstance(v, np.ndarray) and v.dtype == np.float64 for v in values)
@@ -137,6 +139,28 @@ def _pair(f: str) -> Callable:
 
 def _one(f: str) -> Callable:
     return lambda m, a: getattr(m, f)(a)
+
+
+def _fma(a, b, c) -> np.ndarray:
+    """a * b + c, rounded once."""
+    a, b, c = (np.asarray(v, np.float32).astype(np.float64) for v in (a, b, c))
+    return (a * b + c).astype(np.float32)
+
+
+def _wave(x: np.ndarray, quarter: int) -> np.ndarray:
+    """Sine, or cosine a quarter turn later, with the steps of Eigen (MPL 2.0), which ONNX Runtime uses: a few values differ from numpy's in the last digit."""
+    a = np.abs(x)
+    turns = np.rint(a * np.float32(0.636619746685028076171875))
+    for part in (-1.57079601287841796875, -3.1391647326017846353352069854736328125e-07, -5.390302529957764765544681040410068817436695098876953125e-15):
+        a = _fma(turns, part, a)
+    step, b = turns.astype(np.int32) + quarter, a * a
+    c, s = np.float32(2.4372266125283204019069671630859375e-05), np.float32(-0.0001959234114083702898469196984621021442770957946777344)
+    for n in (-0.00138865201734006404876708984375, 0.041666619479656219482421875, -0.5, 1):
+        c = _fma(c, b, n)
+    for n in (0.0083326873655616851693794799871284340042620897293090820, -0.1666666203982298255503735617821803316473960876464843750):
+        s = _fma(s, b, n)
+    out = np.where(step & 1, c, _fma(s * b, a, a))
+    return np.where((step & 2 != 0) ^ (np.signbit(x) & (quarter == 0)), -out, out)
 
 
 def _div(m, a, b):
@@ -191,12 +215,12 @@ def _unsqueeze(m, a, axes=None, **o):
 def _scatter(m, a, at, value, axis=0):
     out = np.array(a)
     np.put_along_axis(out, np.array(at), np.array(value), axis)
-    return mx.array(out) if out.dtype == np.float32 else out
+    return mx.array(out) if m is mx else out
 
 
 def _cast(m, a, to):
     a = np.array(a).astype(_TYPES[to])
-    return mx.array(a) if to == 1 and a.ndim else a
+    return mx.array(a) if m is mx and to == 1 else a
 
 
 def _softmax(m, a, axis=-1):
@@ -221,7 +245,8 @@ def _where(m, test, a, b):
 _OPS: dict[str, Callable] = {
     **{o: _pair(f) for o, f in {"Add": "add", "Sub": "subtract", "Mul": "multiply", "MatMul": "matmul", "Max": "maximum", "Equal": "equal",
                                 "GreaterOrEqual": "greater_equal", "LessOrEqual": "less_equal", "And": "logical_and"}.items()},
-    **{o: _one(f) for o, f in {"Sqrt": "sqrt", "Exp": "exp", "Log": "log", "Cos": "cos", "Sin": "sin", "Neg": "negative"}.items()},
+    **{o: _one(f) for o, f in {"Sqrt": "sqrt", "Exp": "exp", "Log": "log", "Neg": "negative"}.items()},
+    "Sin": lambda m, a: _wave(np.array(a), 0), "Cos": lambda m, a: _wave(np.array(a), 1),
     **{o: _reduce(f) for o, f in {"ReduceSum": "sum", "ReduceMean": "mean", "ReduceMax": "max", "ReduceMin": "min"}.items()},
     "Div": _div, "Pad": _pad, "Slice": _slice, "Conv": _conv, "Reshape": _reshape, "Unsqueeze": _unsqueeze, "ScatterElements": _scatter,
     "Cast": _cast, "Softmax": _softmax, "ArgMax": _argmax, "Sigmoid": _sigmoid, "Where": _where,

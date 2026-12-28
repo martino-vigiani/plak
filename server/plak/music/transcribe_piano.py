@@ -11,6 +11,8 @@ from dataclasses import dataclass
 import mlx.core as mx
 import numpy as np
 
+from .rfft import rfft
+
 RATE, HOP, WINDOW = 44_100, 1024, 4096
 STEP, SEGMENT = 8, 16                           # seconds: every segment overlaps the previous one by half
 PITCHES = (-64, -67, *range(21, 109))           # two pedals, then the 88 keys
@@ -59,7 +61,7 @@ class Transkun:
         """(channels, frames, samples) -> (frames, mel bands, windows). A few frames at a time, or the GPU holds 2 GB."""
         out = []
         for i in range(0, frames.shape[1], 128):
-            s = mx.abs(mx.fft.rfft(frames[:, i:i + 128, None] * self.windows)) ** 2 / WINDOW
+            s = mx.square(mx.abs(rfft(frames[:, i:i + 128, None] * self.windows))) / WINDOW
             mel = mx.mean(s, 0) @ self.mel
             out.append(((mx.log(mel + 1e-5) - math.log(1e-5)) / -math.log(1e-5)).swapaxes(-1, -2))
             mx.eval(out[-1])

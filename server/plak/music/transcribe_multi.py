@@ -12,6 +12,8 @@ from itertools import groupby
 import mlx.core as mx
 import numpy as np
 
+from .rfft import rfft
+
 RATE, SIZE = 16_000, 32_767                     # one segment = 2 s
 CHANNELS, LATENTS, HEADS = 13, 26, 8
 LAYERS, VOICES = 8, 6                           # the part that writes: layers and attention heads
@@ -26,7 +28,7 @@ class YourMT3:
         for k in [k for k in w if ".experts.0." in k]:
             w[k.replace("experts.0.", "experts.")] = mx.stack([w.pop(k.replace("experts.0.", f"experts.{i}.")).T for i in range(8)])
         self.w = {k: v.transpose(0, 2, 3, 1) if v.ndim == 4 else v for k, v in w.items()}
-        self.window = np.hanning(2049)[:-1]
+        self.window = np.array(self.w["spectrogram.stft.window"])
         mx.eval(self.w)
 
     def _linear(self, x: mx.array, p: str) -> mx.array:
@@ -41,13 +43,12 @@ class YourMT3:
         return (x - w[p + ".running_mean"]) / mx.sqrt(w[p + ".running_var"] + 1e-5) * w[p + ".weight"] + w[p + ".bias"]
 
     def _spectrum(self, x: np.ndarray) -> mx.array:
-        """(segments, samples) -> (segments, 110 times, 1024 frequencies), each segment between 0 and 1. In double precision on the
-        CPU: near silence the logarithm blows up the rounding of a GPU, enough to change a few notes."""
-        x = np.pad(x.astype(np.float64), ((0, 0), (1024, 1024)), mode="reflect")
+        """(segments, samples) -> (segments, 110 times, 1024 frequencies), each segment between 0 and 1. Rounded as the original, see rfft.py."""
+        x = np.pad(x.astype(np.float32), ((0, 0), (1024, 1024)), mode="reflect")
         cut = np.lib.stride_tricks.sliding_window_view(x, 2048, 1)[:, ::300]
-        s = np.log(np.abs(np.fft.rfft(cut * self.window))[..., 1:] + 1e-5)
+        s = mx.log(mx.abs(rfft(mx.array(cut * self.window)))[..., 1:] + 1e-5)
         low, high = s.min((1, 2), keepdims=True), s.max((1, 2), keepdims=True)
-        return mx.array(((s - low) / (high - low + 0.008)).astype(np.float32))
+        return (s - low) / (high - low + 0.008)
 
     def _attend(self, x: mx.array, turn: tuple[mx.array, mx.array], p: str, memory: mx.array | None = None) -> mx.array:
         y = self._norm(x, p + ".self.layernorm1")

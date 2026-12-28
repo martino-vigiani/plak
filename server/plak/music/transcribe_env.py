@@ -96,7 +96,7 @@ def _root() -> Path:
 @lru_cache(1)
 def signature() -> str:
     """Changes when the models change, or the way they are used: who remembers what was heard uses it as a version."""
-    code = sorted(HERE.glob("transcribe_*.py")) + [HERE / "onnx_mlx.py"]
+    code = sorted(HERE.glob("transcribe_*.py")) + [HERE / "onnx_mlx.py", HERE / "rfft.py"]
     return hashlib.sha256("".join(p.sha for p in PIECES).encode() + b"".join(f.read_bytes() for f in code)).hexdigest()[:16]
 
 

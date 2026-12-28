@@ -63,7 +63,7 @@ class Encoding:
 def dtw(x: np.ndarray) -> np.ndarray:
     """The cheapest path from corner to corner. Cells on one diagonal do not depend on each other: numpy does them together."""
     rows, columns = x.shape
-    cost = np.full((rows + 1, columns + 1), np.inf, np.float32)
+    cost = np.full((rows + 1, columns + 1), np.inf)     # in 64 bits like numba, where 32 would now and then move a word by 20 ms
     trace = np.full((rows + 1, columns + 1), -1, np.int8)
     cost[0, 0] = 0
     for d in range(2, rows + columns + 1):
