@@ -109,7 +109,7 @@ def remove(ident: str) -> int:
 
 
 def to_renew() -> list[Path]:
-    return [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and not fetching.settled(p)]
+    return [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and paths.ours(p) and not fetching.settled(p)]
 
 
 _gave_up = False
