@@ -21,7 +21,8 @@ import numpy as np
 
 from plak.core import paths
 from plak.core.errors import PlakError
-from plak.core.lang import t
+from plak.core.fetching import fetching
+from plak.core.lang import mark, t
 from plak.media.processo import scambio
 
 HERE = Path(__file__).resolve().parent
@@ -71,21 +72,22 @@ def prepare(progress: Progress = None, cancelled: Callable[[], bool] | None = No
     with _preparing:
         if ready():
             return
-        say = progress or (lambda *_: None)
-        root = _root()
-        root.mkdir(parents=True, exist_ok=True)
-        mark = root / "venv/plak-ok"
-        if not (mark.is_file() and mark.read_text() == _signature()):
-            say(0.0, t("Setting up transcription, first time only (about 1.8 GB)"))
-            uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
-            if uv is None:
-                raise TranscriptionError(t("Transcription needs “uv” (https://docs.astral.sh/uv)"))
-            for command in ([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")],
-                            [uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)]):
-                _install(command, cancelled)
-            mark.write_text(_signature())
-        if not _checkpoint().is_file():
-            _download(MT3_URL, _checkpoint(), MT3_SHA, say, cancelled)
+        with fetching("notes") as tell:
+            say = progress or (lambda *_: None)
+            root = _root()
+            root.mkdir(parents=True, exist_ok=True)
+            mark = root / "venv/plak-ok"
+            if not (mark.is_file() and mark.read_text() == _signature()):
+                say(0.0, t("Setting up transcription, first time only (about 1.8 GB)"))
+                uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
+                if uv is None:
+                    raise TranscriptionError(t("Transcription needs “uv” (https://docs.astral.sh/uv)"))
+                for command in ([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")],
+                                [uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)]):
+                    _install(command, cancelled)
+                mark.write_text(_signature())
+            if not _checkpoint().is_file():
+                _download(MT3_URL, _checkpoint(), MT3_SHA, mark("the transcription model"), say, cancelled, tell)
 
 
 def _install(command: list[str], cancelled: Callable[[], bool] | None) -> None:
@@ -105,20 +107,23 @@ def _install(command: list[str], cancelled: Callable[[], bool] | None) -> None:
             raise TranscriptionError(t("Could not set up transcription: {detail}", detail=(errors.read().strip().splitlines() or [t("uv error")])[-1][:200]))
 
 
-def _download(url: str, target: Path, sha: str, say: Callable[..., None], cancelled: Callable[[], bool] | None) -> None:
+def _download(url: str, target: Path, sha: str, what: str, say: Callable[..., None], cancelled: Callable[[], bool] | None, tell: Callable[[int, int], None]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
     digest = hashlib.sha256()
     try:
         with urllib.request.urlopen(url, timeout=20) as reply, open(part, "wb") as out:
-            total, got = int(reply.headers.get("Content-Length") or 0), 0
+            total, got, message = int(reply.headers.get("Content-Length") or 0), 0, None
             while block := reply.read(1 << 20):
                 if cancelled and cancelled():
                     raise TranscriptionError(t("Canceled"))
                 out.write(block)
                 digest.update(block)
                 got += len(block)
-                say(0.4 + 0.6 * (got / total if total else 0.5), t("Downloading the transcription model, first time only"))
+                tell(got, total)
+                if total and (message is None or got == total or got // 10_000_000 != (got - len(block)) // 10_000_000):
+                    message = t("Download: {what}, first time only: {done} of {total} MB", what=t(what), done=round(got / 1e6), total=round(total / 1e6))
+                say(0.4 + 0.6 * (got / total if total else 0.5), message)
         if digest.hexdigest() != sha:
             raise TranscriptionError(t("The downloaded model is corrupted: try again"))
         os.replace(part, target)

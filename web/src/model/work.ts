@@ -15,6 +15,7 @@ export const LOOKS: Record<string, Look> = {
   "attrezzo.codice": { title: t("Trying a program"), done: t("Program tried"), voices: [OTHER], from: 0 }, dissolve: { title: t("Blending the two beats"), done: t("Crossfade ready"), voices: [BASS, GUITAR], from: 0 },
   join: { title: t("Joining the two vocals"), done: t("Vocals joined"), voices: [VOICE], from: 0 }, "request.check": { title: t("Checking the request"), done: t("Request checked"), voices: [VOICE, BASS], from: 0 },
   "attrezzo.prova": { title: t("Testing a tool"), done: t("Tool tested"), voices: [OTHER], from: 0 },
+  "models.get": { title: t("Downloading a model"), done: t("Model ready"), voices: [OTHER], from: 0 },
   seam: { title: t("Listening to the transition again"), done: t("Transition checked"), voices: [VOICE, BASS], from: 0 },
 };
 export const active = (j: Job): boolean => j.status === "running" || j.status === "queued";

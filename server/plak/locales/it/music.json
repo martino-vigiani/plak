@@ -262,7 +262,6 @@
  "Transcription needs “uv” (https://docs.astral.sh/uv)": "Per trascrivere serve «uv» (https://docs.astral.sh/uv)",
  "Could not set up transcription: {detail}": "Preparazione dei trascrittori non riuscita: {detail}",
  "uv error": "errore di uv",
- "Downloading the transcription model, first time only": "Download del modello che trascrive, solo la prima volta",
  "The downloaded model is corrupted: try again": "Il modello scaricato è rovinato: riprova",
  "Model not downloaded: {error}": "Modello non scaricato: {error}",
  "Transcription failed: {detail}": "Trascrizione non riuscita: {detail}",
@@ -339,5 +338,7 @@
  "The model produced invalid values": "Il modello ha prodotto valori non validi",
  "{name}: the downloaded file does not match the expected one. Run setup.sh again.": "{name}: il file scaricato non corrisponde a quello atteso. Rilanciare setup.sh.",
  "Model already in place": "Modello già pronto",
- "Downloading the model: 10 GB, 6 remain afterwards": "Download del modello: 10 GB, poi ne restano 6"
+ "Downloading the model: 10 GB, 6 remain afterwards": "Download del modello: 10 GB, poi ne restano 6",
+ "the transcription model": "il modello che trascrive",
+ "the lyrics model": "il modello che legge il testo"
 }

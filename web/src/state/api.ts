@@ -40,7 +40,12 @@ export interface Ask { id: string; projectId: string; question: string; start: n
 /** Un piccolo programma di Claude: di serie, o fatto su misura e provato. */
 export interface Tool { nome: string; serie: boolean; descrizione: string; prova: { ok: boolean; messaggio: string } | null }
 /** Una funzione che a Claude è mancata mentre lavorava. */
-export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "fatta" } // it
+export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "mandata" | "fatta" } // it
+
+/** Bytes on disk, item by item, and what can go without losing anything. */
+export interface Disk { voci: Record<string, number>; liberabili: Record<string, number>; liberi: number } // it
+/** A model: `got` of `total` bytes while it arrives (0: not known yet), or where an interrupted download stopped. */
+export interface Model { id: string; name: string; what: string; state: "ready" | "arriving" | "missing"; size: number; download: number; got: number; total: number; removable: boolean; manual: boolean }
 
 export type Hands = "both" | "right" | "left";
 /** Pagine in SVG; `notes` e `bars` dicono quando suona ogni segno (id o numero, inizio, fine). */
@@ -81,6 +86,12 @@ export const api = {
   tools: () => call<Tool[]>("GET", "/attrezzi"), // it
   dropTool: (name: string) => call<unknown>("DELETE", `/attrezzi/${encodeURIComponent(name)}`), // it
   keepTool: (name: string) => call<Tool>("POST", `/attrezzi/${encodeURIComponent(name)}/restore`), // it
+  toolCode: (name: string) => call<{ codice: string }>("GET", `/attrezzi/${encodeURIComponent(name)}`).then((x) => x.codice), // it
+  disk: () => call<Disk>("GET", "/disk"),
+  cleanDisk: () => call<unknown>("POST", "/disk/clean"),
+  emptyTrash: () => call<unknown>("DELETE", "/disk/trash"),
+  models: () => call<Model[]>("GET", "/models"),
+  dropModel: (id: string) => call<unknown>("DELETE", `/models/${id}`),
   ideas: () => call<Idea[]>("GET", "/proposte"),
   markIdea: (id: string, stato: Idea["stato"]) => call<Idea>("PATCH", `/proposte/${id}`, { stato }),
   dropIdea: (id: string) => call<unknown>("DELETE", `/proposte/${id}`),

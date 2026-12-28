@@ -22,6 +22,7 @@ You don't need to know how to use a studio. You say what you want to hear and Cl
 - **Reads the lyrics**: ask where a line is sung, or cut right on a word.
 - **Shows sheet music**: right and left hand for the piano, to print or open in MuseScore.
 - **Keeps versions**: try an idea in a variant, the original stays as it was. Save the sounds and moments you like and use them in other songs.
+- **Builds its own tools**: when something is missing Claude writes it, tests it and keeps it. The good ones can be proposed here as an issue, only if you send them.
 - **Exports** the whole song or the single tracks, in WAV, FLAC, MP3 or M4A.
 
 ## Install
@@ -79,6 +80,7 @@ The models that split and analyze the song run on the Mac's GPU with [MLX](https
 
 - The interface is in English or Italian: `···` → Language. Claude answers in the language you write in.
 - The chat uses your own Claude subscription. The audio stays on your Mac.
+- `···` → Disk space shows what Plak takes, how far the downloads are, and lets you remove the models.
 - To drive it from Claude Code too: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Use it with music you have the rights to.
 

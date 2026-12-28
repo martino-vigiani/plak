@@ -22,6 +22,7 @@ Non serve saper usare uno studio. Si dice che cosa si vuole sentire e Claude lo 
 - **Legge il testo**: si può chiedere dove viene cantata una frase, o tagliare proprio su una parola.
 - **Mostra lo spartito**: mano destra e sinistra per il pianoforte, da stampare o aprire in MuseScore.
 - **Tiene le versioni**: un'idea si prova in una variante e l'originale resta com'era. I suoni e i momenti che piacciono si salvano e si riusano in altre canzoni.
+- **Si costruisce gli attrezzi**: se manca qualcosa Claude lo scrive, lo prova e lo tiene. Quelli riusciti si possono proporre qui con una issue, che parte solo se la invia chi lo usa.
 - **Esporta** il brano intero o le singole tracce, in WAV, FLAC, MP3 o M4A.
 
 ## Installare
@@ -79,6 +80,7 @@ I modelli che dividono e analizzano la canzone girano sulla GPU del Mac con [MLX
 
 - L'interfaccia parte in inglese: per averla in italiano, `···` → Language, oppure `plak language it`. Claude risponde nella lingua in cui gli si scrive.
 - La chat usa il proprio abbonamento Claude. L'audio resta sul Mac.
+- `···` → Spazio su disco mostra quanto occupa Plak, a che punto sono i download, e permette di togliere i modelli.
 - Per usarlo anche da Claude Code: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Va usato con musica di cui si hanno i diritti.
 

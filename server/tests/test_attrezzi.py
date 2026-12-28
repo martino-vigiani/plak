@@ -431,6 +431,7 @@ def test_proposte(home):
     assert b["id"] == a["id"] and b["volte"] == 2 and b["esempio"] == "poi"
     proposte.aggiungi("Riverbero al contrario", dati)
     assert [p["volte"] for p in proposte.elenco()] == [2, 1]
+    assert proposte.segna(a["id"], "mandata")["stato"] == "mandata"      # opened on GitHub: still to be done
     assert proposte.segna(a["id"], "fatta")["stato"] == "fatta" and proposte.elenco()[-1]["id"] == a["id"]
     assert proposte.aggiungi("Taglio a tempo di rima", dati)["stato"] == "nuova"
     proposte.togli(a["id"])

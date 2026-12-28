@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from plak.core import lang, ram
+from plak.core.fetching import fetching
 from plak.core.harmony import transpose_key
 
 from . import weights
@@ -65,13 +66,14 @@ def prepara(progress: Progress | None = None, cancelled: Cancelled | None = None
     dest = convertito()
     if dest.exists():
         return
-    weights.scarica_tutti(weights.ANALISI, lang.mark("the analysis models"), progress, cancelled)
-    if progress:
-        progress(1.0, lang.t("Preparing the models, first time only"))
-    dest.parent.mkdir(exist_ok=True)
-    _processo.chiama("converti", {"cartella": str(weights.cartella()), "dest": str(dest)}, None, cancelled)
-    for p in weights.ANALISI:
-        (weights.cartella() / p.file).unlink(missing_ok=True)
+    with fetching("analysis") as tell:
+        weights.scarica_tutti(weights.ANALISI, lang.mark("the analysis models"), progress, cancelled, tell)
+        if progress:
+            progress(1.0, lang.t("Preparing the models, first time only"))
+        dest.parent.mkdir(exist_ok=True)
+        _processo.chiama("converti", {"cartella": str(weights.cartella()), "dest": str(dest)}, None, cancelled)
+        for p in weights.ANALISI:
+            (weights.cartella() / p.file).unlink(missing_ok=True)
 
 
 # --- traduzione ------------------------------------------------------------------------------------

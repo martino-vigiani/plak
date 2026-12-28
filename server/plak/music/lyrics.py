@@ -23,7 +23,8 @@ import numpy as np
 
 from plak.core import paths, ram
 from plak.core.errors import PlakError
-from plak.core.lang import t
+from plak.core.fetching import fetching
+from plak.core.lang import mark, t
 from plak.core.models import SAMPLE_RATE, Project
 from plak.media.processo import scambio
 
@@ -62,20 +63,21 @@ def prepare(progress: Callable[..., None] | None = None, cancelled: Callable[[],
     with _preparing:
         if ready():
             return
-        say, root = progress or (lambda *_: None), _root()
-        (root / "whisper").mkdir(parents=True, exist_ok=True)
-        mark, sign = root / "venv/plak-ok", hashlib.sha256(LOCK.read_bytes()).hexdigest()
-        if not (mark.is_file() and mark.read_text() == sign):
-            say(0.0, t("Setting up the lyrics reader, first time only (about 4 GB)"))
-            uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
-            if uv is None:
-                raise LyricsError(t("Reading lyrics needs “uv” (https://docs.astral.sh/uv)"))
-            _install([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")], cancelled)
-            _install([uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)], cancelled)
-            mark.write_text(sign)
-        (root / "whisper/config.json").write_text(json.dumps(CONFIG))
-        if not (root / "whisper/weights.npz").is_file():
-            _download(_HUB + "weights.npz", root / "whisper/weights.npz", WEIGHTS_SHA, say, cancelled)
+        with fetching("lyrics") as tell:
+            say, root = progress or (lambda *_: None), _root()
+            (root / "whisper").mkdir(parents=True, exist_ok=True)
+            mark, sign = root / "venv/plak-ok", hashlib.sha256(LOCK.read_bytes()).hexdigest()
+            if not (mark.is_file() and mark.read_text() == sign):
+                say(0.0, t("Setting up the lyrics reader, first time only (about 4 GB)"))
+                uv = shutil.which("uv") or next((str(p) for p in (Path.home() / ".local/bin/uv", Path("/opt/homebrew/bin/uv")) if p.exists()), None)
+                if uv is None:
+                    raise LyricsError(t("Reading lyrics needs “uv” (https://docs.astral.sh/uv)"))
+                _install([uv, "venv", "-q", "--clear", "--python", "3.12", str(root / "venv")], cancelled)
+                _install([uv, "pip", "install", "-q", "--no-deps", "--python", str(_python()), "-r", str(LOCK)], cancelled)
+                mark.write_text(sign)
+            (root / "whisper/config.json").write_text(json.dumps(CONFIG))
+            if not (root / "whisper/weights.npz").is_file():
+                _download(_HUB + "weights.npz", root / "whisper/weights.npz", WEIGHTS_SHA, mark("the lyrics model"), say, cancelled, tell)
 
 
 def spans(mono: np.ndarray, rate: int = RATE) -> list[tuple[float, float]]:

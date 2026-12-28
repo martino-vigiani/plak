@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from plak.core import lang, ram
+from plak.core.fetching import fetching
 
 from . import strumenti, weights
 from .processo import Processo, scambio
@@ -89,12 +90,13 @@ def prepara(model: str, progress: Progress | None = None, cancelled: Cancelled |
     if dest.exists():
         return
     peso = MODELLI[model]
-    weights.scarica_tutti((peso,), QUALE[model], progress, cancelled)
-    ckpt = weights.cartella() / peso.file
-    if progress:
-        progress(1.0, lang.t("Preparing the model, first time only"))
-    _processo.chiama("converti", {"origine": str(ckpt), "dest": str(dest), "model": model}, None, cancelled)
-    ckpt.unlink(missing_ok=True)
+    with fetching(model) as tell:
+        weights.scarica_tutti((peso,), QUALE[model], progress, cancelled, tell)
+        ckpt = weights.cartella() / peso.file
+        if progress:
+            progress(1.0, lang.t("Preparing the model, first time only"))
+        _processo.chiama("converti", {"origine": str(ckpt), "dest": str(dest), "model": model}, None, cancelled)
+        ckpt.unlink(missing_ok=True)
 
 
 def solo_presenti(voci: dict[str, np.ndarray], mix: np.ndarray, resto: str = "other") -> dict[str, np.ndarray]:

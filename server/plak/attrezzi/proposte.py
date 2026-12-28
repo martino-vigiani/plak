@@ -17,7 +17,7 @@ from . import scaffale
 
 CAMPI = ("cosa", "mancava", "come", "esempio", "attrezzo")  # it
 INGLESI = dict(zip(("what", "missing", "how", "example", "tool"), CAMPI))     # gli stessi campi, coi nomi che usa Claude
-STATI = ("nuova", "vista", "fatta")  # it
+STATI = ("nuova", "vista", "mandata", "fatta")  # “mandata”: the user has opened it on GitHub as an issue  # it
 QUANTE = 200
 _uno = threading.RLock()
 # Lettere, segni e spazi che non si vedono pur non essendo di «controllo» (Default_Ignorable_Code_Point, più il braille vuoto): possono portare un testo nascosto.

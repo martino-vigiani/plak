@@ -18,6 +18,7 @@ const Studio = piece(() => import("./studio/Studio.tsx"));
 const Commands = piece(() => import("./studio/Commands.tsx"));
 const Shortcuts = piece(() => import("./studio/Shortcuts.tsx"));
 const Tools = piece(() => import("./studio/Tools.tsx"));
+const Space = piece(() => import("./studio/Space.tsx"));
 const Sheet = piece(() => import("./studio/Sheet.tsx"));
 
 const night = matchMedia("(prefers-color-scheme: dark)");
@@ -62,6 +63,8 @@ export function App() {
         {dialog === "shortcuts" && <Shortcuts />}
         {dialog === "attrezzi" && // it
           <Tools />}
+        {dialog === "ideas" && <Tools ideas />}
+        {dialog === "space" && <Space />}
         {dialog === "sheet" && <Sheet />}
         {dialog === "look" && <Look />}
       </Suspense></Guard>

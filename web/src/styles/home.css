@@ -142,16 +142,34 @@ li > .roads:last-child { padding-bottom: 0; }
 .kit .what p { color: var(--ink-2); text-wrap: pretty; }
 .kit .gone { color: var(--ink-2); }
 .kit .gone .cut { flex: 1; }
-.kit .ideas { position: relative; }
-.kit .ideas > li:not(.gone) { flex-direction: column; align-items: stretch; gap: 10px; padding: 16px 0; }
-.kit .ideas b { font-size: 15px; }
-.kit .ideas .what p { margin-top: 4px; white-space: pre-line; }
-.kit .ideas [data-done] b { color: var(--ink-2); }
+.kit .wishes { position: relative; }
+.kit .wishes > li:not(.gone) { flex-direction: column; align-items: stretch; gap: 10px; padding: 16px 0; }
+.kit .wishes b { font-size: 15px; }
+.kit .wishes .what p { margin-top: 4px; white-space: pre-line; }
+.kit .wishes [data-done] b { color: var(--ink-2); }
 .kit .acts { display: flex; gap: 4px; }
 .kit .copy { min-width: 84px; }
 .kit .none { display: grid; justify-items: start; gap: 12px; padding: 12px 0 4px; }
 .kit .none p { max-width: 52ch; font-size: 15px; color: var(--ink-2); text-wrap: pretty; }
 .kit .note { padding-bottom: 12px; }
+/* spazio su disco */
+.space .tbody { margin-top: 12px; }
+.space .total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--ink-2); }
+.space .total b { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.space .stack { display: flex; gap: 2px; height: 10px; margin: 10px 0 8px; border-radius: 5px; overflow: hidden; }
+.space .stack i { flex: 0 1 0; min-width: 3px; }
+.space [data-part] { background: var(--faint); }
+.space [data-part="models"] { background: var(--ink); }
+.space [data-part="projects"] { background: light-dark(#4a4a4a, #bdbdbd); }
+.space [data-part="instruments"] { background: light-dark(#858585, #8a8a8a); }
+.space [data-part="exports"] { background: light-dark(#a3a3a3, #6d6d6d); }
+.space [data-part="trash"] { background: light-dark(#bdbdbd, #555555); }
+.space .key { flex: none; align-self: flex-start; width: 8px; height: 8px; margin: 6px 4px 0 0; border-radius: 50%; }
+.space .size { flex: none; min-width: 64px; text-align: right; }
+.space .lead { margin-top: 4px; color: var(--ink-2); text-wrap: pretty; }
+.space .load { height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.space .load i { display: block; height: 100%; border-radius: 2px; background: var(--ink); transform-origin: 0 50%; transition: transform 900ms linear; }
+@media (prefers-reduced-motion: reduce) { .space .load i { transition: none; } }
 .keys dd kbd { color: var(--ink); font-weight: 500; }
 
 @media (max-width: 760px) {

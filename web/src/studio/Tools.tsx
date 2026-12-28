@@ -1,7 +1,8 @@
-import { Globe, GlobeOff, Trash2, X } from "lucide-react";
+import { ExternalLink, Globe, GlobeOff, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NET } from "../chat/tags.tsx";
 import { plural, t } from "../i18n.ts";
+import { ideaIssue, toolIssue } from "../model/issue.ts";
 import { api, type Idea, type Tool } from "../state/api.ts";
 import { get, oops, toast, useStore, switchWeb } from "../state/store.ts";
 import { focusChat } from "../ui/focus.ts";
@@ -11,9 +12,9 @@ import { cx, Icon, IconButton, Seg } from "../ui/ui.tsx";
 
 
 /** Gli attrezzi che Claude si costruisce, e le funzioni che propone di aggiungere davvero. */
-export default function Tools() {
-  const { ref, onClose } = useModal("attrezzi"); // it
-  const [tab, setTab] = useState<"tools" | "ideas">("tools");
+export default function Tools({ ideas: first }: { ideas?: boolean }) {
+  const { ref, onClose } = useModal(first ? "ideas" : "attrezzi"); // it
+  const [tab, setTab] = useState<"tools" | "ideas">(first ? "ideas" : "tools");
   const [tools, setTools] = useState<Tool[] | null>(null), [ideas, setIdeas] = useState<Idea[] | null>(null), [error, setError] = useState("");
   // Un avviso «Annulla» starebbe sotto alla finestra: chi si toglie resta al suo posto, con «Annulla» accanto, finché non si chiude.
   const [gone, setGone] = useState<string[]>([]), out = useRef(gone);
@@ -62,6 +63,7 @@ function Shelf({ tools, gone, ask, drop, keep }: { tools: Tool[]; gone: string[]
         <b>{x.nome}{!x.serie && !x.prova?.ok && <small>{t(x.prova ? "Not working yet" : "Untested")}</small>}</b>
         <p>{x.descrizione || x.prova?.messaggio}</p>
       </div>
+      {!x.serie && x.prova?.ok && <IconButton small quiet icon={ExternalLink} label={t("Propose {name} for Plak, on GitHub", { name: x.nome })} onClick={() => void send(x.nome, (code) => toolIssue(x, code))} />}
       {!x.serie && <IconButton small quiet icon={Trash2} label={t("Delete {name}", { name: x.nome })} onClick={() => drop(x)} />}
       <button type="button" className="btn line" aria-label={t("Use {name}", { name: x.nome })} onClick={() => ask(t("Use the “{name}” tool on this song.", { name: x.nome }))}>{t("Use")}</button>
     </li>
@@ -92,13 +94,13 @@ function Shelf({ tools, gone, ask, drop, keep }: { tools: Tool[]; gone: string[]
 function Ideas({ ideas, gone, mark, drop, keep }: { ideas: Idea[]; gone: string[]; mark: (i: Idea, s: Idea["stato"]) => void; drop: (i: Idea) => void; keep: (i: Idea) => void }) {
   const list = useRef<HTMLUListElement>(null), sorted = [...ideas].sort((a, b) => Number(a.stato === "fatta") - Number(b.stato === "fatta")); // it
   useFlow(list, sorted.map((i) => i.id).join());
-  if (!ideas.length) return <div className="none"><p>{t("When Claude is missing a real feature, it describes it here: what it was doing, what was missing, how it should work. Copy it and give it to Claude Code.")}</p></div>;
+  if (!ideas.length) return <div className="none"><p>{t("When Claude is missing a real feature, it describes it here: what it was doing, what was missing, how it should work. To have it added, open an issue: GitHub shows it already written, and it is sent only from there.")}</p></div>;
   return (
-    <ul ref={list} className="ideas">
+    <ul ref={list} className="wishes">
       {sorted.map((i) => gone.includes(i.id) ? <Gone key={i.id} flow={i.id} text={t("“{name}” removed", { name: i.titolo })} undo={() => keep(i)} /> : (
         <li key={i.id} data-flow={i.id} data-done={i.stato === "fatta" ? "" : undefined /* it */}>
           <div className="what">
-            <b>{i.titolo}{(i.stato !== "vista" || i.volte > 1) && <small>{[i.stato === "nuova" ? t("New##idea") : i.stato === "fatta" ? t("Done##idea") : "", // it
+            <b>{i.titolo}{(i.stato !== "vista" || i.volte > 1) && <small>{[i.stato === "nuova" ? t("New##idea") : i.stato === "mandata" ? t("Opened on GitHub") : i.stato === "fatta" ? t("Done##idea") : "", // it
               i.volte > 1 ? t("Asked {n} times", { n: i.volte }) : ""].filter(Boolean).join(" · ")}</small>}</b>
             {i.cosa && <p>{i.cosa}</p>}
             <p>{i.mancava}</p>
@@ -107,6 +109,8 @@ function Ideas({ ideas, gone, mark, drop, keep }: { ideas: Idea[]; gone: string[
             {i.attrezzo && <p>{t("For now it gets by with “{name}”", { name: i.attrezzo })}</p>}
           </div>
           <div className="acts">
+            {i.stato !== "fatta" && // it
+              <button type="button" className="btn line" onClick={() => void send(i.attrezzo, (code) => ideaIssue(i, code)).then((ok) => { if (ok) mark(i, "mandata"); }) /* it */}>{t("Open an issue")}</button>}
             <Copy idea={i} />
             <button type="button" className="btn" onClick={() => mark(i, i.stato === "fatta" ? "vista" : "fatta") /* it */}>{t(i.stato === "fatta" ? "Not done" : "Done##idea") /* it */}</button>
             <button type="button" className="btn" onClick={() => drop(i)}>{t("Remove")}</button>
@@ -115,6 +119,17 @@ function Ideas({ ideas, gone, mark, drop, keep }: { ideas: Idea[]; gone: string[
       ))}
     </ul>
   );
+}
+
+/** Nothing leaves by itself: GitHub opens with the issue written, and it is sent from there. The code is copied first: once the other page is in front the browser refuses. */
+async function send(tool: string, write: (code: string) => { url: string; paste: string }): Promise<boolean> {
+  try {
+    const { url, paste } = write(tool ? await api.toolCode(tool).catch(() => "") : "");
+    if (paste) await navigator.clipboard.writeText(paste).catch(() => toast(t("Couldn’t copy the tool’s code"), { tone: "error" }));
+    const page = window.open(url, "_blank");
+    if (page) page.opener = null; else location.assign(url);
+    return true;
+  } catch (e) { oops(e); return false; }
 }
 
 function Gone({ text, undo, flow }: { text: string; undo: () => void; flow?: string }) {

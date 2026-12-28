@@ -329,13 +329,14 @@ dialog.look .ico { position: absolute; top: 8px; right: 8px; background: var(--r
 .steps.all .note { height: auto; min-height: 26px; padding-block: 3px; line-height: 20px; }
 .steps.all .note .cut { white-space: normal; overflow: visible; }
 .did b { font-weight: 500; }
+.did .link { font: inherit; color: inherit; text-align: left; }
 .did small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .did svg { flex: none; }
 .fold { width: fit-content; max-width: 100%; text-align: left; }
 .fold svg { transition: rotate 220ms var(--ease); }
 .fold[aria-expanded="true"] svg { rotate: 90deg; }
 
-@media (hover: hover) { :is(.fold, a.stone):hover { color: var(--ink); } }
+@media (hover: hover) { :is(.fold, a.stone, .did .link):hover { color: var(--ink); } }
 .talk .stone { color: var(--ink); text-decoration: none; }
 @starting-style { .talk .live .steps .did { opacity: 0; height: 0; } }
 .talk .live .steps .did.done:not(.away) .lucide-check path { stroke-dasharray: 24; animation: draw 280ms var(--ease) both; }

@@ -15,7 +15,7 @@ from .studio import pending, studio
 GUIDA = Path(__file__).resolve().parent / "TOOLS.md"
 # I campi di una proposta: come li dice Claude e come li vuole `/api/proposte`.
 FIELDS = {"what": "cosa", "missing": "mancava", "how": "come", "example": "esempio", "tool": "attrezzo"}  # it
-STATES = {"nuova": "new", "vista": "seen", "fatta": "done"}  # it
+STATES = {"nuova": "new", "vista": "seen", "mandata": "opened on GitHub by the user", "fatta": "done"}  # it
 
 
 @tool("custom_tools", destructive=True)
@@ -25,7 +25,7 @@ async def attrezzi(ctx: Context, action: Literal["list", "read", "create", "test
 
     run: runs it on the project with `params`. list: all of them, one line each; with `name` explains the parameters of that one: read it before “run”.
     read: the code of `name`, to change it; without a name, the guide to writing one, to read before “create”. create: saves `code` and tests it; without code goes back to the last version that worked. test: runs its test. delete. suggestions: the ones already left.
-    suggest: if Plak lacks a feature, leaves it written for the owner: `name` = title, `params` = {what, missing, how, example, tool}."""
+    suggest: if Plak lacks a feature, leaves it written: `name` = title, `params` = {what, missing, how, example, tool}. Only the user can send it to Plak's authors, as a public GitHub issue: no names of people or projects."""
     await anyio.to_thread.run_sync(studio.demone.ensure)
     if action in ("create", "test"):
         def prepare() -> tuple[dict[str, Any], bool]:
@@ -67,7 +67,7 @@ def _now(action: str, name: str, params: dict[str, Any] | None) -> str:
         data = {FIELDS.get(k, k): v for k, v in (params or {}).items()}
         p = studio.demone.post("/api/proposte", {"titolo": name, "dati": data})
         return (f"Suggestion {fmt.quote(p['titolo'], 120)} " + ("saved" if p["volte"] == 1 else f"already there: now asked {p['volte']} times")
-                + ". The user sees it among the steps and in Tools, Suggestions tab: no need to mention it in your answer.")
+                + ". The user sees it among the steps and in Tools, Ideas tab, and can open it on GitHub from there: no need to mention it in your answer.")
     every = studio.demone.get("/api/proposte")
     return "\n".join(f"- {fmt.quote(p['titolo'], 120)} · {STATES.get(p['stato'], p['stato'])}" + (f" · asked {p['volte']} times" if p["volte"] > 1 else "") + f": {fmt.clean(p['come'], 200)}"
                      for p in every[:40]) or "No suggestions."

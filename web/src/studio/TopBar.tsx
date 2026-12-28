@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, ChevronLeft, CircleHelp, CornerDownRight, Download, GitBranch, GitBranchPlus, History, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, Repeat, Search, SkipBack, Undo2, Volume2, Wrench, AudioLines } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, CircleHelp, CornerDownRight, Download, GitBranch, GitBranchPlus, HardDrive, History, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, Repeat, Search, SkipBack, Undo2, Volume2, Wrench, AudioLines } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { player } from "../audio/player.ts";
 import { plural, t } from "../i18n.ts";
@@ -29,6 +29,7 @@ export function TopBar({ narrow }: { narrow: boolean }) {
     { label: t("History and variants"), icon: History, run: () => set({ panel: "history", track: null }) },
     "-",
     { label: t("Tools"), icon: Wrench, run: () => set({ dialog: "attrezzi" }) }, // it
+    { label: t("Disk space"), icon: HardDrive, run: () => set({ dialog: "space" }) },
     { label: t("Search commands"), icon: Search, keys: "⌘K", run: () => set({ dialog: "commands" }) },
     { label: t("Shortcuts"), icon: CircleHelp, keys: "?", run: () => set({ dialog: "shortcuts" }) },
     ...(bell ? [{ label: t("Notify me when Claude is done"), hint: t(bell.denied ? "The browser blocked the permission" : "If you’re in another window"), icon: Bell, checked: bell.on, disabled: bell.denied, run: () => setAlerts(!bell.on) }] : []),

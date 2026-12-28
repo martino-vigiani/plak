@@ -155,7 +155,7 @@ def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: C
     return dest
 
 
-def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: Cancelled | None = None) -> None:
+def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: Cancelled | None = None, tell: Callable[[int, int], None] | None = None) -> None:
     """«Download: il modello di separazione, solo la prima volta: 320 di 700 MB». `cosa` passa da `t`."""
     da_fare = [p for p in pesi if not presente(p)]
     if not da_fare:
@@ -166,6 +166,8 @@ def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: 
 
     def arrivati(n: int) -> None:
         nonlocal detto
+        if tell:
+            tell(fatti + n, totale)
         mega = int((fatti + n) / 1e6)
         if progress and (mega // 10 != detto // 10 or fatti + n == totale):
             detto = mega

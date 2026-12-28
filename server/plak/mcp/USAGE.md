@@ -106,7 +106,8 @@ A 4-minute song: two or three minutes to import it, separate it and recognize th
 
 ## Disk space
 
-Plak cleans up by itself: work files disappear as soon as they are done with, the rest when nobody is working. A deleted project stays 7 days in the trash, a saved item or a custom tool 30, then they are gone. In words: “how much space does Plak take?”, “clean up”: Claude removes only what can be made again (with `get_status`, `disk`), never projects, undoable changes, saved items or exports.
+Plak cleans up by itself: work files disappear as soon as they are done with, the rest when nobody is working. A deleted project stays 7 days in the trash, a saved item or a custom tool 30, then they are gone. From the three dots at the top, “Disk space” shows what takes room and lets you free it: work files, trash (emptying it is final) and models, one by one. A removed model downloads again the first time it is needed. There you can also download a model ahead of time and see how far a download is, wherever it started; if stopped, the separation and analysis ones resume from there.
+In words: “how much space does Plak take?”, “clean up”: Claude removes only what can be made again (with `get_status`, `disk`), never projects, undoable changes, saved items or exports.
 
 ## Limits
 
@@ -123,7 +124,7 @@ When a spot has to be decided by ear Claude plays a few seconds of it and asks: 
 - **Images**: paste them, drag them in or choose them with “+”.
 - **Steps**: what Claude does, and says while doing it, sits in a line that opens with the little arrow; below it stays the answer. A fork or a song born there opens with a click.
 - **Points in the answers**: words on a grey background with ▸ are pieces of the song. A click moves the timeline there and plays them, also with only some tracks; another click stops them. You can ask “where is…” or “let me hear only the vocals in the chorus”. Mute and solo stay as they are.
-- **Custom tools**: small programs Claude writes for itself, tests and reuses when Plak lacks a feature. Ask in words (“make yourself a tool that…”). From the three dots at the top, “Tools” shows its own, the built-in ones and the suggestions for new features. They do not touch files, the network or other apps.
+- **Custom tools**: small programs Claude writes for itself, tests and reuses when Plak lacks a feature. Ask in words (“make yourself a tool that…”). From the three dots at the top, “Tools” shows its own, the built-in ones and, under “Ideas”, the suggestions for new features. “Open an issue” (or the arrow next to a custom tool) opens GitHub with the proposal already written, code included, so it can be added to Plak for everyone: only the user can send it, after reading it there, and the issue is public. They do not touch files, the network or other apps.
 - **Programs on the fly**: when no tool is enough, Claude writes one for that time only, tries it on a copy of the project and then applies it. A single step to undo, as always.
 - **The request under check**: for precise requests Claude notes what you should hear before starting and at the end checks it again on the result, point by point. You can ask: “check again that it is what I asked for”.
 - **Claude quotas**: the small circle at the bottom right. The ring is what is left of the week, the number what is left of the 5 hours; a click opens the details, with when they reset and how much this project has used, variants included (an estimate). It updates when Claude works in Plak. An account without the 5-hour limit shows only the week.

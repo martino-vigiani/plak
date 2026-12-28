@@ -73,7 +73,7 @@ def _spazio(libera: bool) -> str:
     if not libera:
         n = sum(d["liberabili"].values())
         lines.append(f"{_byte(n)} can be freed without losing anything: disk “clean”." if n >= 1e6 else "There is nothing to remove.")
-        lines.append("The trash empties itself after 7 days; before that, as with projects, only the user deletes it.")
+        lines.append("The trash empties itself after 7 days; before that, as with projects and models, only the user deletes it, from the three dots, “Disk space”.")
     return "\n".join(lines)
 
 

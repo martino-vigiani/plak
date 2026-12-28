@@ -1,7 +1,7 @@
 import { Check, ChevronRight, CircleAlert, GitBranch, Globe, Lightbulb } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { language, plural, t } from "../i18n.ts";
-import { useStore, type ChatMessage, type ChatPart, type ChatStep } from "../state/store.ts";
+import { set, useStore, type ChatMessage, type ChatPart, type ChatStep } from "../state/store.ts";
 import { cx, Icon } from "../ui/ui.tsx";
 
 /** The server’s sentences say what it is doing («Leggo le note», "Reading the notes"); here they come after «per», "to". */
@@ -60,7 +60,7 @@ function Words({ row }: { row: Row }) {
   const label = many ? row.label.replace(QUOTES, t("{n} tracks", { n: what.size })) : row.label;
   const [, first = "", rest = ""] = /^(\S+)(.*)$/s.exec(label) ?? [], verb = VERBS[first], times = n > (many ? what.size : 1) && <small>×{n}</small>;
   const asked = idea(label);
-  if (asked) return <><span className="cut">{asked} <b>{label.slice(asked.length + 1)}</b></span>{times}</>;
+  if (asked) return <><button type="button" className="cut link" data-tip={t("See the idea")} onClick={() => set({ dialog: "ideas" })}>{asked} <b>{label.slice(asked.length + 1)}</b></button>{times}</>;
   if (RUNS.test(label)) return <><span className="cut">{first} <b>{used(label)}</b></span>{times}</>;       // un attrezzo, col suo nome
   if (!name || name === "wait_for_job" || (!verb && name !== "edit_project")) return <><span className="cut">{label}</span>{times}</>;
   return <><span className="cut">{t("Using##step")} <b>{name}</b>{verb ? ` ${t("to##step")} ${verb}${rest}` : `: ${label.charAt(0).toLowerCase()}${label.slice(1)}`}</span>{times}</>;
@@ -86,7 +86,7 @@ export function Steps({ steps, live, took, say, onToggle }: { steps: (ChatStep |
       )}
       {/* La fila cresce solo in fondo: il posto fa da chiave, e il primo passo prende quello di «Ci penso». */}
       {list.map((r, i) => "note" in r ? <p key={i} className={cx("did note", i < from && "away")} aria-hidden={i < from || undefined}><span className="cut">{say(r.note.replace(/\s+/g, " "))}</span></p> : (
-        <p key={i} className={cx("did", r.state, i < from && "away")} aria-hidden={i < from || undefined}>
+        <p key={i} className={cx("did", r.state, i < from && "away")} aria-hidden={i < from || undefined} inert={i < from}>
           {r.state === "run" ? <i className="pulse" /> : <Icon icon={r.bad === r.n ? CircleAlert : WEB.has(r.name) ? Globe : idea(r.label) ? Lightbulb : Check} size={14} />}<Words row={r} />{r.bad > 0 && <small>{r.n === 1 ? t("failed##step") : plural(r.bad, "{n} failed##one", "{n} failed##many")}</small>}
         </p>
       ))}

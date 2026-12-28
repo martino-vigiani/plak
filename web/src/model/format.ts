@@ -12,6 +12,9 @@ const f0 = nf(0), f1 = nf(1), f2 = nf(2);
 export const num = (v: number, digits: 0 | 1 | 2 = 1): string => (digits === 0 ? f0 : digits === 1 ? f1 : f2).format(v).replace("-", "−");
 export const signed = (v: number, digits: 0 | 1 | 2 = 1): string => (v > 0.049 ? "+" : "") + num(Math.abs(v) < 0.05 ? 0 : v, digits);
 
+/** Sizes as macOS writes them. */
+export const bytes = (n: number): string => (n >= 1e9 ? `${num(n / 1e9)} GB` : `${num(n / 1e6, 0)} MB`);
+
 const NOTES = language === "it"
   ? ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"] // it
   : ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];

@@ -100,7 +100,7 @@ export function Home() {
 }
 
 export const More = () => (
-  <IconButton icon={MoreHorizontal} label={t("More")} menu onClick={(e) => openMenu(e.currentTarget, t("More"), [{ label: t("Search commands"), keys: "⌘K", run: () => set({ dialog: "commands" }) }, { label: t("Shortcuts"), keys: "?", run: () => set({ dialog: "shortcuts" }) }, "-", { title: t("Appearance") }, ...themeMenu(), "-", { title: t("Language") }, ...languageMenu()])} />
+  <IconButton icon={MoreHorizontal} label={t("More")} menu onClick={(e) => openMenu(e.currentTarget, t("More"), [{ label: t("Disk space"), run: () => set({ dialog: "space" }) }, { label: t("Search commands"), keys: "⌘K", run: () => set({ dialog: "commands" }) }, { label: t("Shortcuts"), keys: "?", run: () => set({ dialog: "shortcuts" }) }, "-", { title: t("Appearance") }, ...themeMenu(), "-", { title: t("Language") }, ...languageMenu()])} />
 );
 
 /** Aspetta che il progetto sia sullo schermo; rinuncia se non si apre o se intanto si va altrove. */

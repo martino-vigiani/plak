@@ -48,6 +48,7 @@ MODULES = {
     "neural": "plak.neural.handlers",
     "instruments": "plak.instruments.catalog",
     "attrezzi": "plak.attrezzi.handlers",
+    "models": "plak.downloads",
 }
 
 
@@ -608,6 +609,28 @@ def disk(request: Request):
 def clean_disk(request: Request):
     """La pulizia chiesta da qualcuno: le stesse regole, con una scorta di rese più piccola."""
     return {"liberati": request.app.state.pulizia.fai(tieni=pulizia.RESE_POCHE, occupato=request.app.state.jobs.busy())}
+
+
+@api.delete("/disk/trash")
+def empty_trash():
+    """Only from the dashboard, after the user has confirmed: Claude has no tool that gets here."""
+    return {"freed": pulizia.svuota(store)}
+
+
+@api.get("/models")
+def list_models():
+    from . import downloads
+
+    return downloads.listing()
+
+
+@api.delete("/models/{model}")
+def remove_model(request: Request, model: str):
+    from . import downloads
+
+    if request.app.state.jobs.busy():
+        raise PlakError(lang.t("Plak is working and may need this model: try again when it is done"))
+    return {"freed": downloads.remove(model)}
 
 
 @api.get("/health")

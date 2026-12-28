@@ -67,7 +67,7 @@ export interface State {
   /** Cresce quando le quote di Claude sono cambiate. */
   quotaAt: number;
 
-  dialog: "commands" | "shortcuts" | "attrezzi" | "export" | "sheet" | "look" | null; // it
+  dialog: "commands" | "shortcuts" | "attrezzi" | "ideas" | "space" | "export" | "sheet" | "look" | null; // it
   /** la traccia di cui si vede lo spartito, o il lavoro che ne sta ricavando le note */
   sheet: string | null;
   theme: Theme;

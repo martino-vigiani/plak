@@ -18,7 +18,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -207,6 +207,20 @@ def giro(store: Store | None = None, *, tieni: int = RESE, occupato: bool = Fals
     return out
 
 
+def svuota(store: Store) -> int:
+    """The trash emptied by the user, without waiting for its days: projects, saved items and tools. Bytes freed."""
+    conto, byte = _Conto(), 0
+    for r in REGOLE:
+        if r.voce == "cestino":     # it
+            for (path,) in _scelti(replace(r, eta=float("-inf")), _adesso(), _aperti()):
+                try:
+                    quanti = conto.via(_dentro(path))
+                except OSError:
+                    continue
+                byte += quanti if files.remove(path, paths.home() / r.dove) else 0
+    return byte
+
+
 def rese() -> None:
     """Solo la cache delle rese: dopo tante modifiche a mano, senza che finisca nessun lavoro."""
     for quali in _rese(RESE, _adesso(), _aperti(), _Conto()):
@@ -240,7 +254,7 @@ def spazio(store: Store, *, occupato: bool = False) -> dict[str, Any]:
         ("progetti", "projects"), ("salvati", "salvati"), ("cestino dei progetti", "projects/.trash"), ("esportazioni", "exports"),     # it
         ("rese non usate", "cache/renders"), ("altre cache", "cache"), ("conversazioni e registri", "agent"), ("registri", "logs"), ("attrezzi", "attrezzi"))}   # it
     voci["conversazioni e registri"] += voci.pop("registri")    # it
-    voci |= {"modelli": _fermi(paths.models_dir()), "strumenti": _fermi(paths.instruments_dir())}     # it
+    voci |= {"modelli": fermi(paths.models_dir()), "strumenti": fermi(paths.instruments_dir())}     # it
     return {"voci": voci, "liberabili": giro(store, tieni=RESE_POCHE, occupato=occupato, conta=True), "liberi": shutil.disk_usage(casa).free}   # nomi dei campi JSON: # it
 
 
@@ -260,11 +274,16 @@ def _quanto(cartella: Path, visti: set[int]) -> int:
     return tot
 
 
-def _fermi(cartella: Path) -> int:
+def fermi(cartella: Path) -> int:
     return _contati(cartella, cartella.stat().st_mtime)
 
 
-@lru_cache(8)
+def cambiati() -> None:
+    """A model has arrived or gone: the sizes are counted again."""
+    _contati.cache_clear()
+
+
+@lru_cache(32)
 def _contati(cartella: Path, _: float) -> int:
     """Modelli e strumenti: centomila file che non cambiano quasi mai, si contano una volta."""
     return _quanto(cartella, set())
