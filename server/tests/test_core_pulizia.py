@@ -213,9 +213,9 @@ def test_closed_project_is_read_again_only_if_it_changed(store, monkeypatch):
     closed(store)
     pulizia.giro(store)
     assert lost in names(store, p.id)       # appena scritto: si tornerà a guardarlo
-    aged(store.asset_folder(p.id) / f"{lost}.f32", 5 * ORA)
+    aged(store.asset_folder(p.id) / f"{lost}.flac", 5 * ORA)
     pulizia.giro(store)
-    assert not (store.asset_folder(p.id) / f"{lost}.f32").exists()
+    assert not (store.asset_folder(p.id) / f"{lost}.flac").exists()
 
 
 def test_a_project_behind_its_journal_is_left_alone(store):
@@ -247,12 +247,12 @@ def test_renders_in_use_do_not_count(store, fake):
     made = [RESA + str(i) for i in range(4)]
     for i, name in enumerate(made):
         assets.write_asset(renders_dir(), name, sine())
-        aged(renders_dir() / f"{name}.f32", (i + 2) * ORA)
-    aged(renders_dir() / f"{used}.f32", 90 * GIORNO)
-    size = (renders_dir() / f"{made[0]}.f32").stat().st_blocks * 512
+        aged(renders_dir() / f"{name}.flac", (i + 2) * ORA)
+    aged(renders_dir() / f"{used}.flac", 90 * GIORNO)
+    size = (renders_dir() / f"{made[0]}.flac").stat().st_blocks * 512
     pulizia.giro(store, tieni=2 * size)
     assert {f.stem for f in renders_dir().iterdir()} == {used, *made[:2]}
-    aged(renders_dir() / f"{made[0]}.f32", 60)
+    aged(renders_dir() / f"{made[0]}.flac", 60)
     pulizia.giro(store, tieni=0)
     assert {f.stem for f in renders_dir().iterdir()} == {used, made[0]}     # di pochi minuti fa: resta
 
@@ -397,12 +397,12 @@ def test_no_timer_until_something_ends(store, monkeypatch):
         assert p._timer is None                                             # niente timer, niente risvegli
         events.publish({"type": "job", "job": {"status": "done"}})
         time.sleep(0.3)
-        assert made == [] and p._timer is None                              # occupato: ci pensa chi finisce dopo
+        assert made == []                                                   # occupato: ci pensa chi finisce dopo
         busy[0] = False
         for _ in range(5):
             events.publish({"type": "agent", "event": {"kind": "done"}})
         time.sleep(0.3)
-        assert made == [1] and p._timer is None                             # cinque fini vicine, un giro solo
+        assert made == [1] and p._timer.interval == pulizia.GIORNO          # cinque fini vicine, un giro solo; il prossimo domani
     finally:
         p.ferma()
     events.publish({"type": "job", "job": {"status": "done"}})
@@ -415,7 +415,7 @@ def test_disk_over_http(client, home):
     client.post(f"/api/projects/{pid}/duplicate")
     old = aged(put(home / "cache/export-job_0123456789/mix.wav", size=200_000).parent, 5 * ORA)
     d = client.get("/api/disk").json()
-    assert d["voci"]["progetti"] >= 384_000 and d["liberi"] > 0
+    assert d["voci"]["progetti"] >= 30_000 and d["liberi"] > 0
     assert d["liberabili"] == {"file di lavoro": pytest.approx(200_000, rel=0.1)} and old.exists()
     assert client.post("/api/disk/clean").json()["liberati"] == d["liberabili"] and not old.exists()
     assert client.get("/api/disk").json()["liberabili"] == {}
@@ -538,7 +538,7 @@ def test_every_name_plak_makes_is_recognised(home):
         (cache / name).mkdir()
     made = [Path(tempfile.mkdtemp(prefix=f"{who}-", dir=cache)) for who in ("attrezzo", "neural", "trascrivi", "parole") for _ in range(20)]
     made += [cache / "export-{}".format(Job(type="export").id), cache / f"export-{secrets.token_hex(8)}.wav", cache / "media-tmp" / uuid.uuid4().hex, cache / "uploads" / f"{time.time_ns():x}",
-             paths.projects_dir() / new_id(HIDDEN.rstrip("_")), files.temp_name(renders_dir() / f"{RESA}.f32"), files.temp_name(home / "jobs.jsonl")]
+             paths.projects_dir() / new_id(HIDDEN.rstrip("_")), files.temp_name(renders_dir() / f"{RESA}.flac"), files.temp_name(home / "jobs.jsonl")]
     for _ in range(20):
         fd, name = tempfile.mkstemp(suffix=".dylib", dir=cache / "instruments")
         os.close(fd)
@@ -590,7 +590,7 @@ def test_the_number_told_counts_shared_audio_once_everyone_lets_it_go(store, fak
     before, told = used(), pulizia.giro(store, tieni=0, conta=True)
     assert before == used()
     done = pulizia.giro(store, tieni=0)
-    assert told == done and sum(told.values()) == before - used() > 3_000_000
+    assert told == done and sum(told.values()) == before - used() > 200_000
 
 
 def test_closing_in_the_middle_of_a_delete_does_not_skip_the_days_in_the_trash(store, monkeypatch):

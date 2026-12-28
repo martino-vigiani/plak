@@ -25,13 +25,15 @@ from typing import Any
 
 import _posixshmem
 
-from . import assets, events, files, paths
+from . import assets, compact, events, files, paths
 from .store import HIDDEN, Store, renders_dir
 
 log = logging.getLogger("plak.pulizia")
 ORA, GIORNO, MB = 3600, 86400, 1 << 20
-RESE = 3 << 30          # rese che nessun progetto usa: rifarne 66 MB costa 13-20 s di un core e altri 66 MB scritti, un giorno intenso ne lascia 2 GB
-RESE_POCHE = 1 << 30    # quante ne restano quando la pulizia la chiede qualcuno
+RESE = 1 << 30          # renders no project uses, in FLAC: 3 hours of audio. They only spare «undo» a wait: 0.3 s for notes, 10 s for a stretched song…
+RESE_POCHE = 256 << 20  # …and this many stay when someone asks for the cleanup
+QUOTA = 20              # on a small disk, at most a twentieth of what is free
+FERMO = 3 * GIORNO      # nobody has opened it since then: its played notes go, and come back by themselves at the next opening
 QUIETE = 120            # secondi di calma dopo un lavoro o una risposta di Claude…
 RIPOSO = 900            # …e almeno tanti fra un giro e l'altro
 ACCESA = time.time(), time.clock_gettime(time.CLOCK_MONOTONIC)      # il secondo conta anche il sonno del Mac, e nessuno lo sposta
@@ -152,17 +154,17 @@ def _rese(tieni: int, ora: float, aperti: set[str], conto: _Conto) -> Iterator[l
     folder, sole = renders_dir(), []
     if not _vero(folder / "x"):
         return
-    for path in folder.glob("*.f32"):
+    for path in [p for s in assets.AUDIO for p in folder.glob(f"*{s}")]:
         try:
             if conto.restano(s := path.lstat()) == 1:
                 sole.append((s.st_mtime, s.st_blocks * 512, path))
         except OSError:
             continue
-    tenuti = 0
+    tieni, tenuti = min(tieni, shutil.disk_usage(folder).free // QUOTA), 0
     for quando, byte, path in sorted(sole, reverse=True):
         tenuti += byte
-        if tenuti > tieni and ora - quando >= ORA and not _in_uso(path, aperti):
-            yield [path.with_suffix(s) for s in (".json", ".peaks", ".f32")]
+        if ora - quando >= (ORA if tenuti > tieni else FERMO) and not _in_uso(path, aperti):
+            yield [path.with_suffix(s) for s in (".json", ".peaks", *assets.AUDIO)]
 
 
 def _comune() -> None:
@@ -201,6 +203,8 @@ def giro(store: Store | None = None, *, tieni: int = RESE, occupato: bool = Fals
     orfani = store.sweep_closed(ora, dry=conta) if store and not occupato else []
     if byte := conto.via(orfani):
         out["audio che nessun progetto usa più"] = byte     # it
+    if store and not occupato and (byte := conto.via(store.rest(ora, FERMO, dry=conta))):
+        out["rese dei progetti fermi"] = byte     # it
     via("rese non usate", "cache/renders", _rese(tieni, ora, aperti, conto))     # it
     if out and not conta:
         log.info("cleanup: %s", ", ".join(f"{voce} {byte / MB:.1f} MB" for voce, byte in out.items()))
@@ -292,11 +296,13 @@ def _contati(cartella: Path, _: float) -> int:
 # --- quando ---------------------------------------------------------------------------------------
 
 class Pulizia:
-    """Il giro a demone fermo. Lo mettono in moto la fine di un lavoro e quella di una risposta di Claude; se non succede niente non
-    c'è nessun timer, quindi nessun risveglio."""
+    """Il giro a demone fermo. Lo mettono in moto la fine di un lavoro e quella di una risposta di Claude; se non succede niente se ne
+    fa uno al giorno, per ciò che invecchia. After it, the audio still in the old format is converted (`compact`)."""
 
-    def __init__(self, store: Store, occupato: Callable[[], bool]):
-        self.store, self.occupato = store, occupato
+    def __init__(self, store: Store, occupato: Callable[[], bool], suona: Callable[[], bool] = lambda: False):
+        self.store, self.occupato, self.suona = store, occupato, suona
+        self._fermo = False         # Plak is closing
+        self._resta = True          # there may be audio to convert
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
         self._ultimo = -1e9
@@ -311,7 +317,10 @@ class Pulizia:
         with self._lock:
             if self._timer:
                 self._timer.cancel()
-            attesa = max(QUIETE, self._ultimo + RIPOSO - time.monotonic())
+            self._arma(QUIETE if self._resta else max(QUIETE, self._ultimo + RIPOSO - time.monotonic()))
+
+    def _arma(self, attesa: float) -> None:
+        if not self._fermo:
             self._timer = threading.Timer(attesa, self._passa)
             self._timer.daemon = True
             self._timer.start()
@@ -319,8 +328,25 @@ class Pulizia:
     def _passa(self) -> None:
         with self._lock:
             self._timer = None
+        fatto = False
         if not self.occupato():     # se no ci ripensa chi sta lavorando, quando finisce
-            self.fai()
+            if fatto := time.monotonic() - self._ultimo >= RIPOSO:
+                self.fai()
+            self.compatta()
+        with self._lock:
+            if self._timer is None:
+                self._arma(QUIETE if self._resta else GIORNO if fatto else RIPOSO)
+
+    def compatta(self) -> None:
+        try:
+            _, self._resta = compact.run(lambda: self._fermo or self.occupato() or self.suona())
+        except Exception:
+            log.exception("audio not converted")
+
+    def avvia(self) -> None:
+        """At startup: a cleanup right away, the conversion once the user has had time to open the project."""
+        self.fai()
+        self.fra_poco()
 
     def fai(self, **come: Any) -> dict[str, int]:
         self._ultimo = time.monotonic()
@@ -333,5 +359,7 @@ class Pulizia:
     def ferma(self) -> None:
         self._smetti()
         with self._lock:
+            self._fermo = True
             if self._timer:
                 self._timer.cancel()
+                self._timer = None

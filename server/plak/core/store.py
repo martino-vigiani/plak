@@ -87,6 +87,7 @@ class Store:
         self._timer: threading.Timer | None = None
         self._due = 0.0
         self._swept: dict[str, tuple[int, int]] = {}    # com'erano i progetti chiusi già guardati
+        self.watched: Callable[[], str | None] = lambda: None       # the project on the screen right now, even if nobody touches it
 
     # --- lettura ---------------------------------------------------------------
 
@@ -365,12 +366,13 @@ class Store:
             raise NotFound(lang.t("Project “{id}” does not exist", id=project_id))
         return folder / "assets"
 
-    def asset_path(self, project_id: str, asset_id: str, suffix: str = ".f32") -> Path:
-        """Il file dell'asset. Le rese tolte dal progetto si trovano ancora nella cache."""
+    def asset_path(self, project_id: str, asset_id: str, suffix: str = ".json") -> Path:
+        """Un file dell'asset; l'audio si apre da lì (`assets.Sound`, `parent`). Le rese tolte dal progetto si trovano ancora nella cache.
+        A render put aside with its project (`rest`) still has its waveform."""
         if not _ID.match(asset_id):
             raise NotFound(lang.t("Audio “{id}” does not exist", id=asset_id))
         for folder in (self.asset_folder(project_id), renders_dir()):
-            if assets.exists(folder, asset_id):
+            if assets.exists(folder, asset_id) or suffix == ".peaks" and (folder / (asset_id + suffix)).exists():
                 return folder / (asset_id + suffix)
         raise NotFound(lang.t("Audio “{id}” does not exist in project “{project}”", id=asset_id, project=project_id))
 
@@ -382,7 +384,7 @@ class Store:
         return info
 
     def read_asset(self, project_id: str, asset_id: str, start: int = 0, frames: int | None = None) -> np.ndarray:
-        """PCM in sola lettura, `start` e `frames` in frame. È un memmap: costa solo ciò che si legge."""
+        """PCM in sola lettura, `start` e `frames` in frame: si legge e si tiene in memoria solo quel tratto."""
         return assets.read_pcm(self.asset_path(project_id, asset_id).parent, asset_id, start, frames)
 
     def _asset_duration(self, e: _Entry, asset_id: str) -> float | None:
@@ -409,6 +411,12 @@ class Store:
     def pending(self, project_id: str) -> list[str]:
         with self._open(project_id) as e:
             return [c.id for t in e.project.tracks for c in t.clips if c.render_status == "pending"]
+
+    def awaited(self, project_id: str) -> set[str]:
+        """The renders on their way. A project left alone for days gives its own back when it is opened, which is what happens here."""
+        with self._open(project_id) as e:
+            return {i for t in e.project.tracks for c in t.clips if c.render_status == "pending"
+                    for i in (c.render_asset_id, self._spec_id(e, t, c)) if i}
 
     def render_errors(self, project_id: str) -> dict[str, str]:
         with self._open(project_id) as e:
@@ -483,7 +491,8 @@ class Store:
                 assets.link(renders_dir(), folder, asset_id)
             except FileNotFoundError:
                 return False    # tolta dalla cache in questo istante: si rifà
-            os.utime(folder / f"{asset_id}.f32")  # usata adesso: per ultima fuori dalla cache
+            if used := assets.audio_path(folder, asset_id):
+                os.utime(used)      # usata adesso: per ultima fuori dalla cache
             return True
         return False
 
@@ -603,6 +612,7 @@ class Store:
             try:
                 if not any(c.render_status == "pending" for t in entry.project.tracks for c in t.clips):
                     self._save(entry)
+                    _opened(entry.folder)
                     entry.dead = True
                     del self._entries[key]
             finally:
@@ -640,6 +650,7 @@ class Store:
             _align(folder)
         if self.renderer and missing:
             self.renderer.request(project.id, missing)
+        _opened(folder)
         return entry
 
     def _sweep(self, e: _Entry) -> None:
@@ -669,6 +680,55 @@ class Store:
                 except (OSError, ValidationError):
                     continue
         return gone
+
+
+    def rest(self, now: float, age: float, dry: bool = False) -> list[os.stat_result]:
+        """Puts aside the played notes of the projects nobody has opened for `age` seconds, and of the saved items of that age: opening
+        the project makes them again, bit for bit, in a few seconds. The waveforms stay, so meanwhile everything looks as it was.
+        Stretched or transposed audio stays too: it takes 10 s per song, for 25 MB a project. Returns what the files were like."""
+        gone: list[os.stat_result] = []
+        saved = paths.home() / "salvati"
+        for base, state in ((paths.projects_dir(), "project.json"), (saved, "salvato.json")):
+            if base.is_symlink() or not base.is_dir():
+                continue
+            for folder in base.iterdir():
+                if folder.is_symlink() or folder.name.startswith((HIDDEN, ".")) or folder.name == self.watched():
+                    continue
+                with self._lock:        # nessuno lo carica mentre si guarda
+                    try:
+                        if now - folder.stat().st_mtime < age or str(folder) in self._entries or _ahead(folder):
+                            continue
+                        here = {p.stem for p in (folder / "assets").glob("ast_r*") if p.suffix in assets.AUDIO}
+                        if not here:
+                            continue
+                        data = json.loads((folder / state).read_bytes())
+                        project = Project.model_validate(data if state == "project.json" else data["project"])
+                        for asset_id in here & _remade(project):
+                            for path in (folder / "assets" / (asset_id + s) for s in assets.AUDIO):
+                                if path.exists():
+                                    s = path.lstat()
+                                    if dry or files.remove(path, base):
+                                        gone.append(s)
+                    except (OSError, ValueError, KeyError):
+                        continue        # rovinato: non può dire che cosa si rifà
+        return gone
+
+
+def _remade(project: Project) -> set[str]:
+    """The played notes that come out identical today: the recipe gives the same id, and the instrument is there."""
+    from plak.instruments import catalog
+
+    out = set()
+    for track in project.tracks:
+        if track.kind == "midi" and track.instrument and catalog.installato(track.instrument):
+            out |= {c.render_asset_id for c in track.clips if (spec := spec_for(track, c)) and spec.asset_id == c.render_asset_id}
+    return out
+
+
+def _opened(folder: Path) -> None:
+    """The date of the folder says when the project was last in use, even if nothing changed."""
+    with suppress(OSError):
+        os.utime(folder)
 
 
 def _orphans(folder: Path, reachable: set[str], now: float, dry: bool = False) -> tuple[list[os.stat_result], bool]:

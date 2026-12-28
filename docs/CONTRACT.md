@@ -40,7 +40,8 @@ Each one writes ONLY in its own folder (plus its own tests in `server/tests/test
 ## Audio
 
 float32, 48 kHz, stereo, `np.ndarray` of shape `(frames, 2)`. Models that want 44.1 kHz resample on their own with soxr VHQ and return exactly the same number of frames.
-Assets on disk: `assets/<assetId>.f32` (bare interleaved PCM) + `<assetId>.json` (`Asset`) + `<assetId>.peaks`.
+Assets on disk: `assets/<assetId>.flac` + `<assetId>.json` (`Asset`) + `<assetId>.peaks`. The FLAC is 24 bit and holds the audio divided by 2^e, with e in its comment (`plak:e=1`), so nothing over full scale is clipped and quiet tracks keep their precision (error at most 138 dB under the peak). Until December 2026 they were `<assetId>.f32` (bare interleaved float32): both are read, and `core/compact.py` converts the old ones in quiet moments. Read them only with `core.assets`: `read_pcm` (a stretch, or all of it, in memory), `Shelf` (many small reads, as the engine does), `Sound` (one open file); nobody writes decoded audio to disk.
+**Idle projects.** After 3 days without being opened (`pulizia.FERMO`; the date of the project folder says when), a project gives up its played notes, which come back bit for bit in a few seconds at the next opening. Until then the clip is `pending` with its old `renderAssetId`: `peaks` answers as always, `pcm` answers 503 and the player keeps that track silent until the `project` event. Code that needs the sound calls `handlers.settle` first.
 The separated tracks summed must give back the original mix (the residual goes into `other`).
 Melodic instruments get a name only if the 53-instrument network and the macOS recognizer agree (`media/strumenti.py`); otherwise they stay in `other`. <!-- it -->
 
@@ -57,7 +58,7 @@ store.apply(project_id, ops: list[dict], *, label: str, author: "utente"|"claude
 store.undo(project_id) / store.redo(project_id) -> Project
 store.history(project_id) -> list[{revision,label,author,time}]
 store.add_asset(project_id, audio: np.ndarray) -> Asset      # writes, computes peaks, lufs, peak
-store.read_asset(project_id, asset_id, start=0, frames=None) -> np.ndarray  # memmap
+store.read_asset(project_id, asset_id, start=0, frames=None) -> np.ndarray  # only that stretch is read
 ```
 `apply` is atomic: all the ops or none, a single undo entry, one WS event. Errors: `OpError` with a message in the user's language. `label` is read by the user (through `t()`); the `author` values are stored as they are (`utente` = user, `sistema` = system).
 
@@ -119,7 +120,7 @@ Synchronous handlers in a thread. Each module registers its own in `<module>/han
 
 `GET/POST /api/projects` · `GET/DELETE /api/projects/{id}` · `POST /api/projects/{id}/duplicate` · `POST /api/projects/{id}/ops {ops,label,author}` · `POST …/undo` `…/redo` · `GET …/history`
 `POST /api/projects/{id}/fork {name?,revision?,move?,author?}` → the variant (201) · `GET …/tree` → `[{id,name,parent,updated,steps:[history entries]}]`, root first
-`GET /api/projects/{id}/assets/{assetId}/pcm` (HTTP Range, `no-store`: the page keeps its own chunks, Chrome makes no copies) · `GET …/peaks`
+`GET /api/projects/{id}/assets/{assetId}/pcm` (bare float32 whatever is on disk, HTTP Range, `no-store`: the page keeps its own chunks, Chrome makes no copies) · `GET …/peaks`
 `POST /api/jobs {type,projectId?,params}` · `GET /api/jobs` · `GET /api/jobs/{id}` · `DELETE /api/jobs/{id}`
 `POST /api/upload` (multipart → `{path}`) · `GET /api/exports/{file}` · `POST /api/exports/{file}/reveal` (shows it in the Finder)
 `GET /api/instruments` · `GET /api/instruments/{id}/preview?pitch=60&phrase=0|1` (wav, cached)
@@ -135,7 +136,7 @@ In `InstrumentInfo`, `name`, `familyName`, parameter `label`s and `optionLabels`
 `GET /api/proposte` · `POST /api/proposte {titolo, dati:{cosa,mancava,come,esempio?,attrezzo?}}` (a duplicate raises `volte`) · `PATCH /api/proposte/{id} {stato:"nuova"|"vista"|"mandata"|"fatta"}` · `DELETE /api/proposte/{id}` <!-- it -->
 `GET /api/projects/{id}/tracks/{trackId}/sheet?hands=both|right|left&small=` → `{title,hands,pages:[svg],notes:[[id,start,end]],bars:[[number,start,end]]}` · `…/sheet.musicxml` (download)
 `POST /api/agent/message {projectId,text,model?,effort?:"low"|"medium"|"high"|"xhigh"|"max",web?:bool,images?,tags?:[{kind:"traccia"|"punto"|"progetto"|"salvato"|"attrezzo",id,name}]}` (`tags`: what the text writes as `@name`; the kinds are track, marker, project, saved, custom tool; for a part of the song the id is `start-end` in seconds; only those that exist count, and they come back in the history; `web:false` takes the network tools away from Claude) · `POST /api/agent/cancel` · `POST /api/agent/reset` · `GET /api/agent/history?projectId=` <!-- it -->
-`GET /api/disk` → `{voci:{name:bytes}, liberabili:{item:bytes}, liberi}` · `POST /api/disk/clean` → `{liberati:{item:bytes}}`. What gets cleaned, when and how much is kept lives only in `core/pulizia.py`: whoever writes a new file in `cache/` adds its rule there · `DELETE /api/disk/trash` → `{freed}`, only after the user has confirmed <!-- it -->
+`GET /api/disk` → `{voci:{name:bytes}, liberabili:{item:bytes}, liberi}` · `POST /api/disk/clean` → `{liberati:{item:bytes}}`. What gets cleaned, when and how much is kept lives only in `core/pulizia.py`: whoever writes a new file in `cache/` adds its rule there · after each cleanup the audio still in the old format is converted, stopping as soon as Plak works or plays · `DELETE /api/disk/trash` → `{freed}`, only after the user has confirmed <!-- it -->
 
 `GET /api/models` → `[{id,name,what,state:"ready"|"arriving"|"missing",size,download,got,total,removable,manual}]` (bytes) · `DELETE /api/models/{id}` → `{freed}`, refused while a job runs or if the models are outside Plak's folder · job `models.get {model}`. The list is in `plak/downloads.py`; whoever downloads a model wraps it in `core/fetching.py`, so its progress is seen whoever started it.
 `GET /api/health` → `{ok,version,language,capabilities:{separation,neural,instruments,agent}}`

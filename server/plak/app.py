@@ -25,7 +25,7 @@ from starlette.exceptions import HTTPException
 
 from .attrezzi import proposte, scaffale
 from .core import handlers as core_handlers
-from .core import files, jobs, lang, paths, pulizia, saved
+from .core import assets, files, jobs, lang, paths, pulizia, saved
 from .core.asks import Asks
 from .core.errors import NotFound, PlakError, detail_of, readable, unavailable
 from .core.guard import LocalOnly
@@ -34,7 +34,7 @@ from .core.lang import mark
 from .core.mixdown import clean_name
 from .core.renderer import Renderer
 from .core.store import store
-from .core.web import NoStore, dashboard, immutable
+from .core.web import NoStore, dashboard, immutable, sound
 from .core.workers import workers
 
 log = logging.getLogger("plak.app")
@@ -227,8 +227,14 @@ def history(project_id: str):
 
 @api.get("/projects/{project_id}/assets/{asset_id}/pcm")
 def pcm(project_id: str, asset_id: str, request: Request):
-    path = store.asset_path(project_id, asset_id)
-    return immutable(request, path, asset_id, "application/octet-stream")
+    """The bare float32 the engine reads. On disk it is FLAC: only the range asked for is decoded."""
+    try:
+        path = store.asset_path(project_id, asset_id)
+    except NotFound:
+        if asset_id in store.awaited(project_id):
+            return JSONResponse({"error": lang.t("The tracks are not ready yet: rendering is taking too long")}, 503)
+        raise
+    return sound(request, assets.Sound(path.parent, asset_id), asset_id)
 
 
 @api.get("/projects/{project_id}/assets/{asset_id}/peaks")
@@ -276,6 +282,7 @@ def listen(project_id: str, body: ListenBody):
 @api.get("/projects/{project_id}/piece")
 def piece(project_id: str, start: FiniteFloat, end: FiniteFloat):
     """Un tratto breve del mix in wav: si fa sentire anche se sullo schermo c'è un altro progetto."""
+    core_handlers.settle(store, project_id, timeout=300)
     project = store.get(project_id)
     end = min(end, project.duration)
     if not 0 <= start < end or end - start > 30:
@@ -716,8 +723,11 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         store.renderer = renderer or Renderer(store)
         app.state.jobs = jobs.JobManager(store)
         store.busy = app.state.jobs.busy
-        app.state.pulizia = pulizia.Pulizia(store, lambda: app.state.jobs.busy() or _answering())
-        threading.Thread(target=app.state.pulizia.fai, name="pulizia", daemon=True).start()
+        hub = app.state.hub
+        store.watched = lambda: hub.ui.get("projectId") if hub.clients else None
+        app.state.pulizia = pulizia.Pulizia(store, lambda: app.state.jobs.busy() or _answering() or store.renderer is not None and store.renderer.busy(),
+                                            lambda: bool(hub.clients) and bool(hub.ui.get("playing")))
+        threading.Thread(target=app.state.pulizia.avvia, name="pulizia", daemon=True).start()
         try:
             yield
         finally:

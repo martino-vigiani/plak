@@ -101,6 +101,10 @@ class Renderer:
                 self._cond.wait(min(left, 0.2 if cancelled else left))
         return True
 
+    def busy(self) -> bool:
+        with self._cond:
+            return bool(self._wanted or self._running)
+
     def close(self) -> None:
         with self._cond:
             self._closed = True
