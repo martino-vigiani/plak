@@ -104,7 +104,7 @@ def test_tempi_a_parole():
     assert grid.span("bars 2-3", "") == grid.span("bars 2–3", "") == grid.span("battute 2 a 3", "") == (2, 6)
     with pytest.raises(ToolError, match="Several markers"):
         grid.time("segnaposto")
-    with pytest.raises(ToolError, match="1\\) «qui la rima»"):
+    with pytest.raises(ToolError, match="1\\) “qui la rima”"):
         grid.time("segnaposto 9")
     with pytest.raises(ToolError, match="chorus"):
         grid.time("ponte")
@@ -115,10 +115,10 @@ def test_tempi_a_parole():
 def test_li_vede_nel_progetto_e_nello_schermo():
     p = song()
     text = project_view(p, verses=VERSES)
-    assert f"1) «qui la rima» 0:13.21 (bar 7.3.5), end of “…segno sul dito” {p['markers'][0]['id']}" in text
+    assert f"1) “qui la rima” 0:13.21 (bar 7.3.5), end of “…segno sul dito” {p['markers'][0]['id']}" in text
     assert "0:20.00→0:24.00 (bar 11→13)" in text and "[added by you]" in text
     line = context.render({"projectId": p["id"], "playhead": 13}, p, VERSES)
-    assert "1) «qui la rima» 0:13.21" in line and "end of “…segno sul dito”" in line
+    assert "1) “qui la rima” 0:13.21" in line and "end of “…segno sul dito”" in line
     assert line.count("</dashboard>") == 1 and "‹la›" in line
     assert "Markers" not in context.render({}, {**p, "markers": []})
 
@@ -126,7 +126,7 @@ def test_li_vede_nel_progetto_e_nello_schermo():
 def test_nello_schermo_i_piu_vicini():
     p = do(Project(name="x"), *(put(i * 10, text=f"n{i}") for i in range(20))).json_dict()
     line = context.render({"projectId": p["id"], "playhead": 100}, p)
-    assert "«n10»" in line and "«n2»" not in line and "11) «n10»" in line and "14 more" in line
+    assert "“n10”" in line and "“n2”" not in line and "11) “n10”" in line and "14 more" in line
 
 
 def test_stamp():

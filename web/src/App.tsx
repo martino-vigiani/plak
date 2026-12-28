@@ -44,7 +44,7 @@ export function App() {
     night.addEventListener("change", apply);
     return () => night.removeEventListener("change", apply);
   }, [theme]);
-  useEffect(() => { document.title = over ? `${t(over.ok ? "✓ Finished" : "Stopped##claude")} · ${over.name || "Plak"}` : name ? `${playing ? "▶ " : ""}${name}` : place === "projects" ? t("My Projects") : "Plak"; }, [name, playing, place, over]);
+  useEffect(() => { document.title = over ? `${t(over.ok ? "✓ Done" : "Stopped##claude")} · ${over.name || "Plak"}` : name ? `${playing ? "▶ " : ""}${name}` : place === "projects" ? t("My Projects") : "Plak"; }, [name, playing, place, over]);
   const badge = over ? (over.ok ? "done" : "error") : claude ? "work" : null;
   useEffect(() => setBadge(badge), [badge]);
   useEffect(() => {

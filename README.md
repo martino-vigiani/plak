@@ -44,7 +44,7 @@ Everything can be undone, including what Claude does. Press `?` in the app for t
 
 ## Good to know
 
-- The interface is in Italian, and so are Claude's answers.
+- The interface is in English or Italian: `···` → Language. Claude answers in the language you write in.
 - The chat uses your own Claude subscription. The audio stays on your Mac.
 - To drive it from Claude Code too: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Use it with music you have the rights to.

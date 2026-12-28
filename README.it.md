@@ -40,10 +40,11 @@ Per esempio:
 
 <img src="docs/images/details.png" alt="Spartito e note" width="100%">
 
-Si annulla tutto, anche ciò che fa Claude. Con `?` si vedono le scorciatoie. Il resto è nel [manuale](server/plak/mcp/USO.md).
+Si annulla tutto, anche ciò che fa Claude. Con `?` si vedono le scorciatoie. Il resto è nel [manuale](server/plak/mcp/USAGE.md), in inglese.
 
 ## Da sapere
 
+- L'interfaccia parte in inglese: per averla in italiano, `···` → Language, oppure `plak language it`. Claude risponde nella lingua in cui gli si scrive.
 - La chat usa il proprio abbonamento Claude. L'audio resta sul Mac.
 - Per usarlo anche da Claude Code: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Va usato con musica di cui si hanno i diritti.

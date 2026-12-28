@@ -21,6 +21,10 @@ log = logging.getLogger("plak.mcp")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 
+# Le chat di prima del passaggio all'inglese contengono chiamate con questi nomi: chi li riusa va corretto, non ignorato.
+FORMER = {"progetto", "traccia", "da", "a", "cerca", "strumento", "famiglia", "accordi", "azione", "immagini", "confronta_con", "punto", "secondi", "argomento", "parte", "spazio", "quanti", "rifai"}  # it
+
+
 class ToolError(Exception):
     """Un errore previsto: il testo lo legge Claude."""
 
@@ -59,7 +63,8 @@ class Tool:
 
         if not isinstance(given, dict):
             raise ToolError("Arguments go in an object.")
-        if self.strict and (extra := given.keys() - self.args.model_fields):     # ignorato, farebbe un'altra cosa: tutto il brano invece di un tratto
+        extra = given.keys() - self.args.model_fields
+        if extra and (self.strict or extra & FORMER):     # ignorato, farebbe un'altra cosa: tutto il brano invece di un tratto
             raise ToolError(f"Unknown arguments: {', '.join(sorted(extra))}. Available: {', '.join(self.args.model_fields)}.")
         try:
             checked = self.args.model_validate({k: v if k in self.texts else _opened(v) for k, v in given.items()})

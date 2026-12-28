@@ -150,7 +150,7 @@ textarea.field { height: auto; padding: 9px 12px; resize: none; line-height: 1.4
 [popover] { margin: 0; inset: auto; border: 0; color: inherit; }
 .menu {
   position: fixed; min-width: 212px; max-width: 320px; padding: 5px; border-radius: var(--r); background: var(--raised); box-shadow: var(--shadow);
-  overflow: auto; max-height: min(480px, calc(100dvh - 16px)); opacity: 0; transform: scale(0.97);
+  overflow: auto; max-height: min(600px, calc(100dvh - 16px)); opacity: 0; transform: scale(0.97);
   transition: opacity 110ms ease, transform 130ms var(--ease), display 130ms, overlay 130ms; transition-behavior: allow-discrete;
 }
 .menu:popover-open { opacity: 1; transform: none; }
