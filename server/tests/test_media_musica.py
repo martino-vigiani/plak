@@ -84,15 +84,17 @@ def test_models_are_prepared_once_and_the_originals_go(tmp_path, monkeypatch):
 
     def call(what, args, *_):
         made.append(what)
-        analysis.convertito().write_bytes(b"pesi")
+        f = analysis.convertito()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"pesi")
 
     monkeypatch.setattr(weights, "scarica_tutti", download)
     monkeypatch.setattr(analysis._processo, "chiama", call)
-    assert analysis.da_scaricare() > 2000
+    assert analysis.da_scaricare() > 900
     analysis.prepara()
     analysis.prepara()
     assert made == ["converti"] and analysis.da_scaricare() == 0
-    assert not [p for p in weights.ANALISI if (weights.cartella() / p.file).exists()]
+    assert not [p for p in weights.ANALISI_8 if (weights.cartella() / p.file).exists()]
 
 
 def test_key_is_written_like_its_chords():

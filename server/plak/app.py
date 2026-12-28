@@ -716,8 +716,14 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         store.renderer = renderer or Renderer(store)
         app.state.jobs = jobs.JobManager(store)
         store.busy = app.state.jobs.busy
-        app.state.pulizia = pulizia.Pulizia(store, lambda: app.state.jobs.busy() or _answering())
+        from . import downloads
+
+        busy = lambda: app.state.jobs.busy() or _answering()  # noqa: E731
+        renew = lambda: downloads.renew(lambda: busy() or bool(app.state.hub.clients and app.state.hub.ui.get("playing")))  # noqa: E731
+        app.state.pulizia = pulizia.Pulizia(store, busy, renew)
         threading.Thread(target=app.state.pulizia.fai, name="pulizia", daemon=True).start()
+        if downloads.to_renew():
+            app.state.pulizia.fra_poco()
         try:
             yield
         finally:

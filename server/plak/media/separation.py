@@ -16,14 +16,17 @@ from pathlib import Path
 import numpy as np
 
 from plak.core import lang, ram
-from plak.core.fetching import fetching
+from plak.core.fetching import compact, fetching
 
 from . import strumenti, weights
 from .processo import Processo, scambio
 
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
 DRUM_STEMS = ("kick", "snare", "toms", "hihat", "cymbals")
-MODELLI = {"6stem": weights.ROFORMER_SW, "drums": weights.DRUMSEP, "mega": weights.MEGA}
+# Where each model can come from, the lightest download first.
+FONTI = {"6stem": (*weights.ROFORMER_SW_16, weights.ROFORMER_SW), "drums": (weights.DRUMSEP_16, weights.DRUMSEP), "mega": (weights.MEGA,)}
+MODELLI = {n: f[0] for n, f in FONTI.items()}
+_NOMI = {"6stem": weights.ROFORMER_SW.sha256, "drums": weights.DRUMSEP.sha256, "mega": weights.MEGA_SHA}
 QUALE = {"6stem": lang.mark("the separation model"), "drums": lang.mark("the drum model"), "mega": lang.mark("the instrument recognition model")}
 MUTO_LUFS = -50.0      # sotto questo livello una traccia è solo perdite…
 SOTTO_IL_MIX = 30.0   # …purché stia almeno 30 dB sotto il brano (un brano piano ha tracce piane)
@@ -80,23 +83,27 @@ def riconosci(voci: dict[str, np.ndarray], progress: Progress | None = None, can
 
 
 def convertito(model: str) -> Path:
-    p = MODELLI[model]
-    return (weights.cartella() / p.file).with_name(f"{p.sha256[:12]}-f16.safetensors")
+    return (weights.cartella() / MODELLI[model].file).with_name(f"{_NOMI[model][:12]}-f16.safetensors")
 
 
 def prepara(model: str, progress: Progress | None = None, cancelled: Cancelled | None = None) -> None:
-    """Scarica (con sha256) e converte in safetensors, una volta sola. Il .ckpt poi non serve più."""
+    """Scarica (con sha256) e converte in safetensors, una volta sola. Il file scaricato poi non serve più."""
     dest = convertito(model)
     if dest.exists():
         return
-    peso = MODELLI[model]
+    fonti = tuple((p,) for p in FONTI[model])
     with fetching(model) as tell:
-        weights.scarica_tutti((peso,), QUALE[model], progress, cancelled, tell)
-        ckpt = weights.cartella() / peso.file
+        peso, = weights.scarica_una(fonti, QUALE[model], progress, cancelled, tell)
+        arrivato = weights.cartella() / peso.file
         if progress:
             progress(1.0, lang.t("Preparing the model, first time only"))
-        _processo.chiama("converti", {"origine": str(ckpt), "dest": str(dest), "model": model}, None, cancelled)
-        ckpt.unlink(missing_ok=True)
+        if arrivato.suffix == ".safetensors":       # it is already what the network reads
+            arrivato.rename(dest)
+        else:
+            _processo.chiama("converti", {"origine": str(arrivato), "dest": str(dest), "model": model}, None, cancelled)
+        if model == "mega":     # half of its weights are zeros; the others would not shrink
+            compact(dest)
+        weights.butta(*fonti)
 
 
 def solo_presenti(voci: dict[str, np.ndarray], mix: np.ndarray, resto: str = "other") -> dict[str, np.ndarray]:

@@ -10,26 +10,36 @@ import soxr
 
 from plak.core import lang
 
+from . import weights
 from .musica import accordi, beat, forma, reti
-from .servizio import Contesto, condivisa, servi
+from .servizio import Contesto, condivisa, salva, servi
 
 FINESTRA = 300 * 24_000   # l'encoder guarda al massimo cinque minuti alla volta, come in addestramento
 
 
-def converti(ctx: Contesto, cartella: str, dest: str) -> dict:
-    """Undici file, 2,9 GB, diventano uno da 1,4: solo ciò che serve, nella precisione in cui si usa."""
-    d = Path(cartella)
-    ss, ts = d / "sheetsage2-refined", d / "tsumugi-chords"
-    teste = {"beat": "beat-v7u", "melodia": "melody-m4", "massima": "chord-detail-c3", "sezioni": "section-s3", "tonalita": "key-k10"}
-    pesi = reti.converti(mx.load(str(ss / "sheetsage2/model.safetensors")),
-                         {n: mx.load(str(ss / f"heads/{f}.safetensors")) for n, f in teste.items()} | {"accordi": mx.load(str(ts / "chord-model.safetensors"))})  # it
-    for f in ("semi_tables.npz", "chord_lm.npz"):
-        with np.load(ts / f) as z:
-            pesi |= {f"conta.{k}": mx.array(z[k].astype(np.float32)) for k in z.files}
-    tmp = Path(dest).with_suffix(".parte.safetensors")
-    mx.save_safetensors(str(tmp), pesi)
-    tmp.rename(dest)
+def converti(ctx: Contesto, fonte: str, cartella: str, dest: str) -> dict:
+    """One file of 0.8 GB with only what is needed. `fonte`: "q8" or "f32", the downloads in `cartella`; "f16", the file of an earlier version, which is `cartella` itself."""
+    if fonte == "f16":
+        pesi = mx.load(cartella)
+    else:
+        d = Path(cartella)
+        ss, ts = d / "sheetsage2-refined", d / "tsumugi-chords"
+        teste = {"beat": "beat-v7u", "melodia": "melody-m4", "massima": "chord-detail-c3", "sezioni": "section-s3", "tonalita": "key-k10"}
+        pesi = reti.converti({} if fonte == "q8" else mx.load(str(ss / "sheetsage2/model.safetensors")),
+                             {n: mx.load(str(ss / f"heads/{f}.safetensors")) for n, f in teste.items()} | {"accordi": mx.load(str(ts / "chord-model.safetensors"))})  # it
+        if fonte == "q8":
+            pesi |= reti.da_mlx(ss / "encoder-q8.tratti", weights.ENCODER_8.tratti)
+        for f in ("semi_tables.npz", "chord_lm.npz"):
+            with np.load(ts / f) as z:
+                pesi |= {f"conta.{k}": mx.array(z[k].astype(np.float32)) for k in z.files}
+    salva(reti.stringi(pesi), Path(dest))
+    mx.clear_cache()
     return {}
+
+
+def _leggi(pesi: str) -> reti.Pesi:
+    """The heads work in 32 bits, though they are kept in 16."""
+    return {k: v.astype(mx.float32) if v.dtype == mx.float16 and not k.startswith("encoder.") else v for k, v in mx.load(pesi).items()}
 
 
 def _ascolta(ctx: Contesto, w: reti.Pesi, mono: np.ndarray) -> dict[str, np.ndarray]:
@@ -71,10 +81,10 @@ def _ascolta(ctx: Contesto, w: reti.Pesi, mono: np.ndarray) -> dict[str, np.ndar
 def analizza(ctx: Contesto, audio: str, frame: int, pesi: str) -> dict:
     """`audio`: nome della memoria comune, float32 stereo a 48 kHz, interlacciato. Restituisce i dati grezzi dei modelli, in secondi."""
     ctx.avanza(0.02, lang.t("Tempo and key"))
-    w = mx.load(pesi)
+    w = _leggi(pesi)
     x = np.frombuffer(condivisa(audio, frame * 8), np.float32).reshape(-1, 2)
     f = _ascolta(ctx, {k: v for k, v in w.items() if not k.startswith(("accordi.", "conta."))}, soxr.resample(x.mean(1), 48_000, 24_000, "HQ").astype(np.float32))  # it
-    w = {k: v for k, v in mx.load(pesi).items() if not k.startswith("encoder.")}   # l'encoder ha finito: la sua memoria torna al Mac
+    w = {k: v for k, v in _leggi(pesi).items() if not k.startswith("encoder.")}   # l'encoder ha finito: la sua memoria torna al Mac
     mx.clear_cache()
     ctx.avanza(0.62, lang.t("Tempo and key"))
     out = beat.segui(f) | {"keys": [], "sections": [], "chords": []}

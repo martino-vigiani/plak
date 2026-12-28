@@ -1,6 +1,7 @@
 """Processo che tiene in memoria i modelli di separazione (MLX). Si avvia da separation.py."""
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -13,8 +14,8 @@ import soxr
 
 from plak.core import lang
 
-from . import ckpt, nets, strumenti
-from .servizio import Contesto, condivisa, servi
+from . import ckpt, nets, strumenti, weights
+from .servizio import Contesto, condivisa, salva, servi
 
 _modelli: dict[str, object] = {}
 # Sovrapposizione di un quarto: su 4 brani MUSDB la metà dà +0,03 dB in media (voce) e costa il 50% di tempo in più.
@@ -28,12 +29,14 @@ _TIPI = {
 
 
 def converti(ctx: Contesto, origine: str, dest: str, model: str = "") -> dict:
-    stato = ckpt.leggi(Path(origine))
-    if model == "mega":
-        stato = nets.Mega.solo_queste(stato)
-    tmp = Path(dest).with_suffix(".parte.safetensors")
-    mx.save_safetensors(str(tmp), {n: mx.array(v.astype(np.float16) if v.dtype == np.float32 else v) for n, v in stato.items()})
-    tmp.rename(dest)
+    """From what was downloaded to the file the networks read, in 16 bits. `origine`: a PyTorch file, whole or in stretches, or Intel's."""
+    if origine.endswith(".bin"):
+        dati = np.memmap(origine, "<f2", "r")
+        stato = {n: dati[o // 2:o // 2 + math.prod(forma)].reshape(forma) for n, (o, forma) in weights.sorgenti("drums").items()}
+    else:
+        f = weights.Ritaglio(Path(origine), weights.MEGA.tratti) if origine.endswith(".tratti") else Path(origine)
+        stato = ckpt.leggi(f, nets.Mega.solo_queste if model == "mega" else lambda s: s)
+    salva({n: mx.array(v.astype(np.float16) if v.dtype == np.float32 else v) for n, v in stato.items()}, Path(dest))
     return {}
 
 

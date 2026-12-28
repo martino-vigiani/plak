@@ -12,6 +12,7 @@ import queue
 import sys
 import threading
 import traceback
+from pathlib import Path
 
 import _posixshmem
 
@@ -29,6 +30,24 @@ def condivisa(nome: str, byte: int, crea: bool = False) -> mmap.mmap:
         return mmap.mmap(fd, byte)
     finally:
         os.close(fd)
+
+
+def salva(pesi: dict, dest: Path) -> None:
+    """Weights in a file that has its name only when it is complete, on the disk, and reads back the same."""
+    import mlx.core as mx
+
+    tmp = dest.with_suffix(".parte.safetensors")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mx.save_safetensors(str(tmp), pesi)
+        with open(tmp, "rb") as f:
+            os.fsync(f.fileno())
+        scritti = mx.load(str(tmp))
+        if scritti.keys() != pesi.keys() or not all(mx.array_equal(v, scritti[k], equal_nan=True).item() for k, v in pesi.items()):
+            raise OSError("the weights on the disk are not the ones that were written")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class Fermato(Exception):

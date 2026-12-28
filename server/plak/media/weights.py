@@ -4,8 +4,11 @@ Un file che non corrisponde al suo sha256 viene cancellato e non si carica mai.
 """
 from __future__ import annotations
 
+import bisect
 import fcntl
 import hashlib
+import io
+import json
 import shutil
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -27,13 +30,18 @@ class ErroreModello(PlakError):
     """Message for the user, already in their language."""
 
 
+class Sparito(ErroreModello):
+    """The file is no longer at that address: another source may still have it."""
+
+
 @dataclass(frozen=True)
 class Peso:
     file: str      # percorso relativo a models/media
     url: str
     sha256: str
-    size: int
+    size: int      # bytes to download
     licenza: str
+    tratti: tuple[tuple[int, int], ...] = ()   # only these stretches of the file (from, to), one after the other; `sha256` and `size` are theirs
 
 
 def _hf(repo: str, rev: str, file: str) -> str:
@@ -54,6 +62,18 @@ def _tsu(file: str, sha: str, size: int) -> Peso:
     return Peso(f"tsumugi-chords/{file}", _hf(*_TSU, file), sha, size, _NC)
 
 
+# Which stretches of the larger files are needed, and where each tensor is in a file that does not say it.
+_SORGENTI = json.loads(Path(__file__).with_name("sorgenti.json").read_text())
+
+
+def sorgenti(nome: str):
+    return _SORGENTI[nome]
+
+
+def _tratti(nome: str) -> tuple[tuple[int, int], ...]:
+    return tuple(map(tuple, _SORGENTI[nome]))
+
+
 ROFORMER_SW = Peso(
     "bs-roformer-sw/BS-Rofo-SW-Fixed.ckpt", _hf(*_SW, "BS-Rofo-SW-Fixed.ckpt"),
     "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e", 699_412_152, "not declared")
@@ -63,14 +83,23 @@ DRUMSEP = Peso(
     _hf("xavriley/source_separation_mirror", "da6dc5af5458a296e04cbf52b97babced90eb908", "drumsep_5stems_mdx23c_jarredou.ckpt"),
     "1f8e636fb674b88a52c8399fde9a4ebe2b72b065ca07eed4e03ab1c9f0bfb2e0", 437_648_758, "CC BY-NC-SA 4.0 (according to Intel, which redistributes it)")
 
-# 53 strumenti, di ZFTurbo (MVSep Mega v1). Il codice con cui è pubblicato è MIT; per i pesi non c'è una licenza a parte.
+# 53 instruments, by ZFTurbo (MVSep Mega v1). The code it is published with is MIT; there is no separate license for the weights.
+# Of the 53 heads only 13 are used: the others (1 GB) are not even downloaded.
 MEGA = Peso(
-    "mega53/mvsep_mega_53_v1.ckpt",
+    "mega53/mvsep_mega_53_v1.tratti",
     _hf("oulianov/mvsep_mega_53", "911881e9f5c306e3f4f021fc6c4f61890ef32955", "mvsep_mega_model_bs_roformer_53_stems_v1.ckpt"),
-    "c62820893bbf86d4e734f966bd142d9157cfc8bb8e79e9d8f9ea553f3ff3519f", 1_368_919_887, "MIT (the repository)")
+    "63cc60d509b097678682aaa96d7955e64521b46720c785f0c34991f93f1b566d", 396_348_759, "MIT (the repository)", _tratti("mega"))
+MEGA_SHA = "c62820893bbf86d4e734f966bd142d9157cfc8bb8e79e9d8f9ea553f3ff3519f"     # of the whole file: it names the converted one
 
-ANALISI = (
-    _ss2("sheetsage2/model.safetensors", "68ea331558421117c5cdffe7f26c80ed1296fca3780508b7262810915e90ff26", 2_708_194_940),
+# The same weights already rounded to 16 bits by others: checked tensor by tensor, they are the bytes the conversion gives. Half the download.
+# If one disappears, the next is tried; the original comes last.
+_SW_16 = "6c8303a829575d03f21562ea185be7b6b23e922052883dec1b9518ca00a920fc", 349_521_144, "not declared"
+ROFORMER_SW_16 = tuple(Peso("bs-roformer-sw/bs_roformer_sw.safetensors", _hf(*r, "bs_roformer_sw.safetensors"), *_SW_16) for r in (
+    ("MrSimmo/BS_Roformer_SW-MLX", "13edef2e713151522e4049e92f011e0543c45d53"), ("lumabeat/bs-roformer-sw", "24f22b26c5adbbef20883f38854e8cefeee0f790")))
+DRUMSEP_16 = Peso("drumsep-mdx23c/mdx23c_fwd.bin", _hf("Intel/drumsep_mdx23c_jarredou_openvino", "b32597607f3289ed95fcb68e7b85786a451feb73", "mdx23c_fwd.bin"),
+                  "682f8616845a9f31bb21df38198df2d36ef79e96182d0ac7671d332afc80270e", 218_753_348, "CC BY-NC-SA 4.0")
+
+_TESTE = (
     _ss2("heads/beat-v7u.safetensors", "52e60b821924a3100ffd523c12d5851dd445f1f92356da4ed6c969daf5f3ab07", 7_974_664),
     _ss2("heads/melody-m4.safetensors", "0e5ddc07e8322a23667db266d35527a86ff28210d553503fe8cbcc71a9fa65ef", 8_100_640),
     _ss2("heads/section-s3.safetensors", "41d5d2aecc223f84f049ce841805910dad8ea287eeeeb78aacdcad28bcfc6bb4", 18_082_956),
@@ -80,6 +109,11 @@ ANALISI = (
     _tsu("chord_lm.npz", "a801c54a78401a464d8546ae5ffade6d59fcf9f51f3e2c83d939e9ebdf34ab0f", 929_808),
     _tsu("semi_tables.npz", "c3d3fc2f38d79b617d27cc77f876792900b33f00d5e1741dd67f895450d3c1b9", 2_156),
 )
+# The encoder in 32 bits, and the same one in 8 bits: the original comes last here too.
+ENCODER = _ss2("sheetsage2/model.safetensors", "68ea331558421117c5cdffe7f26c80ed1296fca3780508b7262810915e90ff26", 2_708_194_940)
+ENCODER_8 = Peso("sheetsage2-refined/encoder-q8.tratti", _hf("VincentGOURBIN/sheetsage2-mlx-q8", "aaea443793fe72ac5f0cffa1f85055c9debaaac4", "model.safetensors"),
+                 "f0711ffd19dcf2647bb9bcb7e15576f72e195f717501f88a231c1a09c399d71c", 826_933_665, _NC, _tratti("encoder"))
+ANALISI, ANALISI_8 = (ENCODER, *_TESTE), (ENCODER_8, *_TESTE)
 
 
 def cartella() -> Path:
@@ -115,6 +149,80 @@ def mancano(pesi) -> int:
     return sum(p.size for p in pesi if not presente(p))
 
 
+class Ritaglio(io.RawIOBase):
+    """A file of which only some stretches were kept, read as if it were whole. What was not kept cannot be read."""
+
+    def __init__(self, path: Path, tratti: tuple[tuple[int, int], ...]):
+        self._f, self._tratti, self._qui = open(path, "rb"), tratti, 0
+        self._inizi = [a for a, _ in tratti]
+        self._posti = [sum(b - a for a, b in tratti[:i]) for i in range(len(tratti))]
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._qui
+
+    def seek(self, dove: int, da: int = io.SEEK_SET) -> int:
+        self._qui = dove + (0 if da == io.SEEK_SET else self._qui if da == io.SEEK_CUR else self._tratti[-1][1])
+        return self._qui
+
+    def readinto(self, dentro) -> int:
+        i = bisect.bisect_right(self._inizi, self._qui) - 1
+        if self._qui >= self._tratti[-1][1]:
+            return 0
+        if i < 0 or self._qui >= self._tratti[i][1]:
+            raise ValueError(f"byte {self._qui} was not downloaded")
+        self._f.seek(self._posti[i] + self._qui - self._inizi[i])
+        n = self._f.readinto(memoryview(dentro)[:self._tratti[i][1] - self._qui])
+        self._qui += n
+        return n
+
+    def close(self) -> None:
+        self._f.close()
+        super().close()
+
+
+def _arriva(p: Peso, part: Path, arrivati: Callable[[int], None] | None, cancelled: Cancelled | None) -> None:
+    """Writes what `part` lacks. Many short requests go through one connection, to the address the first one was sent on to."""
+    import httpx
+
+    done, url = part.stat().st_size if part.exists() else 0, p.url
+    with httpx.Client(follow_redirects=True, timeout=10) as client:
+        inizio = 0                      # where the stretch begins inside `part`
+        for a, b in p.tratti or ((0, p.size),):
+            fine = inizio + b - a
+            while done < fine:
+                salta = done - inizio
+                headers = {"Range": f"bytes={a + salta}-{b - 1 if p.tratti else ''}"} if salta or p.tratti else {}
+                with client.stream("GET", url, headers=headers) as r:
+                    if r.is_client_error and url != p.url:      # the second address expires
+                        url = p.url
+                        continue
+                    if r.status_code in (401, 403, 404, 410, 451):
+                        raise Sparito(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped."))
+                    r.raise_for_status()
+                    if headers and r.status_code != 206:
+                        if p.tratti:
+                            raise httpx.RemoteProtocolError("ranges are not supported")
+                        done = 0
+                    url = str(r.url) if p.tratti else url
+                    with open(part, "ab" if done else "wb") as f:
+                        for block in r.iter_bytes(1 << 20):
+                            if cancelled and cancelled():
+                                raise Annullato()
+                            f.write(block)
+                            done += len(block)
+                            if arrivati:
+                                arrivati(done)
+                        if done < fine:
+                            raise httpx.RemoteProtocolError("the answer stopped early")
+            inizio = fine
+
+
 def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: Cancelled | None = None) -> Path:
     """Scarica, verifica lo sha256 e solo allora dà al file il suo nome. Riprende da dov'era rimasto."""
     dest = cartella() / p.file
@@ -127,25 +235,10 @@ def scarica(p: Peso, arrivati: Callable[[int], None] | None = None, cancelled: C
         if presente(p):
             return dest
         part = dest.with_name(dest.name + ".part")
-        done = part.stat().st_size if part.exists() else 0
-        if done > p.size:
+        if part.exists() and part.stat().st_size > p.size:
             part.unlink()
-            done = 0
         try:
-            if done < p.size:
-                headers = {"Range": f"bytes={done}-"} if done else {}
-                with httpx.stream("GET", p.url, headers=headers, follow_redirects=True, timeout=10) as r:
-                    r.raise_for_status()
-                    if done and r.status_code != 206:
-                        done = 0
-                    with open(part, "ab" if done else "wb") as f:
-                        for block in r.iter_bytes(1 << 20):
-                            if cancelled and cancelled():
-                                raise Annullato()
-                            f.write(block)
-                            done += len(block)
-                            if arrivati:
-                                arrivati(done)
+            _arriva(p, part, arrivati, cancelled)
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             raise ErroreModello(lang.t("The model cannot be downloaded: check the connection and try again. It resumes where it stopped.")) from e
         if sha256(part) != p.sha256:
@@ -177,3 +270,23 @@ def scarica_tutti(pesi, cosa: str, progress: Progress | None = None, cancelled: 
         arrivati(0)
         scarica(p, arrivati, cancelled)
         fatti += p.size
+
+
+def scarica_una(fonti: tuple[tuple[Peso, ...], ...], *come, **altro) -> tuple[Peso, ...]:
+    """The same model from several sources, the lightest first: goes to the next only if one no longer exists. Says which one it took."""
+    for fonte in fonti:
+        try:
+            scarica_tutti(fonte, *come, **altro)
+            return fonte
+        except Sparito:
+            if fonte is fonti[-1]:
+                raise
+    raise AssertionError("no source")
+
+
+def butta(*fonti: tuple[Peso, ...]) -> None:
+    """The downloads, whole or halfway, once the model is ready."""
+    for p in {p for fonte in fonti for p in fonte}:
+        f = cartella() / p.file
+        f.unlink(missing_ok=True)
+        f.with_name(f.name + ".part").unlink(missing_ok=True)

@@ -295,8 +295,9 @@ class Pulizia:
     """Il giro a demone fermo. Lo mettono in moto la fine di un lavoro e quella di una risposta di Claude; se non succede niente non
     c'è nessun timer, quindi nessun risveglio."""
 
-    def __init__(self, store: Store, occupato: Callable[[], bool]):
-        self.store, self.occupato = store, occupato
+    def __init__(self, store: Store, occupato: Callable[[], bool], dopo: Callable[[], bool] = lambda: False):
+        """`dopo`: other work for quiet moments, after the round. It says whether some is left, and then it is called again."""
+        self.store, self.occupato, self.dopo = store, occupato, dopo
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
         self._ultimo = -1e9
@@ -321,6 +322,8 @@ class Pulizia:
             self._timer = None
         if not self.occupato():     # se no ci ripensa chi sta lavorando, quando finisce
             self.fai()
+            if self.dopo():
+                self.fra_poco()
 
     def fai(self, **come: Any) -> dict[str, int]:
         self._ultimo = time.monotonic()
