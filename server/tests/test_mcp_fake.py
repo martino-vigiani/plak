@@ -437,6 +437,11 @@ def test_leggi_note(song):
     assert "audio" in bad("read_notes", track="drums")
 
 
+def test_i_nomi_italiani_di_prima_non_si_ignorano(song):
+    """Una chat cominciata prima del passaggio all'inglese li ha sotto gli occhi: leggere tutto il brano invece di un tratto sarebbe peggio."""
+    assert "Unknown arguments: da. Available:" in bad("read_notes", track="Basso", da="battuta 2")
+
+
 def test_errori_che_spiegano(song):
     assert "“Batteria”" in bad("mix_tracks", changes=[{"track": "tromba", "volume_db": 1}])
     assert "verse" in bad("edit_clips", track="basso", action="mute", start="ponte")
