@@ -77,6 +77,8 @@ class Translator:
         self.settings: dict[str, str] | None = None     # what this conversation has been told with the message
         self.compacted = False
         self.heard: Callable[[str], None] | None = None    # un messaggio arrivato a metà lavoro è stato letto
+        self.returned: Callable[[dict[str, Any], str], None] | None = None     # a tool has answered
+        self.draft = ""     # an answer sent back to be looked at again
         self._new_block = False
         self._streamed: set[str] = set()
         self._message_id = ""
@@ -149,6 +151,19 @@ class Translator:
         for item in self.tools:
             item["at"] = 0
         return before[0], [t for t in before[1] if t["ok"] is not None]
+
+    def again(self, why: str) -> None:
+        """What looked like the answer goes among the steps: the next one takes its place."""
+        self.draft, self.answer, self.finished, self._new_block = self.answer, "", False, True
+        item = {"id": f"again-{len(self.tools)}", "name": "", "label": why, "ok": True, "at": len(self.text), "args": {}}
+        self.tools.append(item)
+        self.emit({"kind": "tool", "id": item["id"], "name": item["name"], "label": why})
+        self.emit({"kind": "toolResult", "id": item["id"], "ok": True, "text": ""})
+
+    def settle(self) -> None:
+        """If the second answer didn't come, the first one was good."""
+        if self.draft and (self.error or not self.answer.strip()):
+            self.answer, self.error, self.finished = self.draft, None, True
 
     def _on_command_lifecycle(self, event: dict[str, Any]) -> None:
         if event.get("state") == "started" and self.heard:
@@ -228,6 +243,8 @@ class Translator:
                 # i nomi fra virgolette li sceglie chiunque: un id scritto in un titolo non conta
                 if ok and creating and (found := _PROJECT.search(_QUOTED.sub("", text))):
                     self.created_project = found.group(0)
+                if self.returned and ok:
+                    self.returned(item, text)
             made = self._made(item, text) if item and ok else None
             short = text.strip().split("\n")[0][:160]
             event = {"kind": "toolResult", "id": block.get("tool_use_id"), "ok": ok, "text": short}

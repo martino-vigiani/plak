@@ -133,8 +133,8 @@ def steps(rows: list[dict[str, Any]]) -> list[str]:
     crew: dict[str, str] = {}       # the helpers, by the call that started them
     last = 0.0
     for r in rows:
-        if r.get("type") == "steer":
-            out += [f"### {r['t']:.0f}s · the user adds", "", r.get("text") or "", ""]
+        if r.get("type") in ("steer", "again"):
+            out += [f"### {r['t']:.0f}s · {'Plak sends it back' if r['type'] == 'again' else 'the user adds'}", "", r.get("text") or "", ""]
             continue
         content = (r.get("message") or {}).get("content") if isinstance(r.get("message"), dict) else None
         if not isinstance(content, list):

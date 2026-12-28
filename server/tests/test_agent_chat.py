@@ -92,6 +92,10 @@ out({"type": "user", "message": {"content": [
 out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "text"}}})
 delta("Ora respira.")
 out({"type": "result", "subtype": "success", "is_error": False, "result": "Ora respira.", "session_id": sid})
+if scenario == "again":
+    said = json.loads(sys.stdin.readline())["message"]["content"][-1]["text"]
+    out({"type": "assistant", "message": {"id": "m9", "content": [{"type": "text", "text": "Second: " + said}]}})
+    out({"type": "result", "subtype": "success", "is_error": False, "session_id": sid})
 '''
 
 
@@ -701,6 +705,20 @@ def test_a_compacted_conversation_is_told_again(fake):
     data = {"sessionId": "s", "messages": [], "told": claude.settings(False)}
     make()[0]._close("prj_a", data, t, "haiku", False, 1)
     assert "told" not in data
+
+
+def test_an_answer_sent_back_is_not_the_final_one(fake, monkeypatch):
+    from plak.agent.review import Review
+
+    notes = iter(["look again"])
+    monkeypatch.setattr(Review, "note", lambda self, answer: next(notes, ""))
+    monkeypatch.setenv("FAKE_SCENARIO", "again")
+    chat, events = make()
+    run(talk(chat, "uno"))
+    assert [e["kind"] for e in events] == ["text", "tool", "toolResult", "text", "tool", "toolResult", "text", "done"]
+    assert events[-1]["answer"] == "Second: look again"
+    kept = chat.history("prj_a")["messages"]
+    assert [m["role"] for m in kept] == ["user", "assistant"] and kept[-1]["answer"] == events[-1]["answer"]      # the note is not something the user said
 
 
 def test_the_prompt_does_not_grow():

@@ -18,6 +18,7 @@ from ..core.lang import t
 from ..core.store import store as projects
 from . import claude, images, quota, store
 from .context import kit, quoted
+from .review import Review
 from .trace import Trace
 from .translate import MESSAGES, Translator, Unsafe
 
@@ -242,6 +243,7 @@ class Chat:
 
     def _close(self, project_id: str | None, data: dict[str, Any], translator: Translator, model: str,
                cancelled: bool, seconds: int) -> dict[str, Any]:
+        translator.settle()
         translator.flush()
         data["sessionId"] = translator.session_id or data.get("sessionId")
         if translator.session_id:
@@ -283,7 +285,14 @@ class Chat:
                     context: str, port: int, names: dict[str, str], effort: str, web: bool, auto: bool) -> Translator:
         translator = Translator(lambda event: self.emit(project_id, event), names, web)
         translator.heard = lambda message_id: self._heard(name, project_id, message_id, model)
-        self._current[name] = translator
+        self._current[name], review = translator, Review(project_id)
+
+        def returned(tool: dict[str, Any], text: str) -> None:
+            if made := translator.created_project:
+                review.move(made, tool["name"] in ("create_beat", "remix_songs"))
+            review.result(tool, text)
+
+        translator.returned = returned
         for w in self._waiting.get(name, []):
             w["sent"] = False       # si riparte con una sessione nuova
         binary = claude.executable()
@@ -328,9 +337,18 @@ class Chat:
                         continue
                     translator.feed(event)
                     if translator.finished:
-                        if translator.error or not any(w["sent"] for w in self._waiting.get(name, [])):
+                        if translator.error:
                             break
-                        translator.finished = False     # ne ha ancora uno da leggere: comincia un altro giro da solo
+                        if any(w["sent"] for w in self._waiting.get(name, [])):
+                            translator.finished = False     # ne ha ancora uno da leggere: comincia un altro giro da solo
+                        elif note := review.note(translator.answer):
+                            self._traces[name].event({"type": "again", "text": note})
+                            translator.again(t("Looking at it once more"))
+                            process.stdin.write(images.turn(note, []))
+                            with suppress(BrokenPipeError, ConnectionResetError):
+                                await process.stdin.drain()
+                        else:
+                            break
             process.stdin.close()
             try:
                 await asyncio.wait_for(process.wait(), 10)
