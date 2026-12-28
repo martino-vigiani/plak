@@ -5,6 +5,8 @@ forks, saved items and the render cache is one file with many names (hard links)
 
 Nothing is lost, wherever it stops: the FLAC is written next to the original under a temporary name, put on the disk, read back and
 compared; then it gets its name in every folder; only then do the old names go. Meanwhile both files are valid.
+
+It runs only where it is meant to (`allowed`): tests, trial servers and scripts never touch the songs of whoever uses this Mac.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ import ctypes
 import logging
 import os
 import shutil
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -23,12 +26,32 @@ from . import assets, files, paths
 log = logging.getLogger("plak.compact")
 QOS_BACKGROUND = 0x09           # efficiency cores, and disk access that gives way to everyone else
 ROOM = 64 << 20                 # disk space that is left alone
+PORT = 4888
+serving: int | None = None      # the port, in the process of the real daemon (`cli.serve`, which holds the lock of this home)
 _kept: set[tuple[int, int]] = set()     # (inode, size) of what could not be converted: not tried again until Plak restarts
 
 
-def folders() -> Iterator[Path]:
-    """Every folder with assets, renders first: it is where a half-written file is noticed soonest."""
+def allowed() -> bool:
+    """Whether this process may rework the audio of this home by itself. A temporary home: always, it is a test or a copy. Any other:
+    only the daemon started by `plak`, and for the usual home only on the usual port, so a trial server on real data does nothing."""
+    home = paths.home().resolve()
+    if any(home.is_relative_to(Path(t).resolve()) for t in (tempfile.gettempdir(), "/tmp")):
+        return True
+    usual = (Path.home() / "Library/Application Support/Plak").resolve()
+    return serving is not None and (serving == PORT or not (home == usual or usual.exists() and home.samefile(usual)))
+
+
+def _elsewhere() -> bool:
+    """Projects, saved items or renders are a link: what is behind it is not ours to rewrite."""
     home = paths.home()
+    return any((home / name).resolve() != home.resolve() / name for name in ("projects", "salvati", "cache", "cache/renders"))
+
+
+def folders() -> Iterator[Path]:
+    """Every folder with assets, renders first: it is where a half-written file is noticed soonest. None if one of them is a link."""
+    home = paths.home()
+    if _elsewhere():
+        return
     yield home / "cache/renders"
     for where in ("projects", "projects/.trash", "salvati", "salvati/.cestino"):
         base = home / where
@@ -59,6 +82,8 @@ def pending() -> list[list[Path]]:
 
 def convert(names: list[Path], stop: Callable[[], bool] = lambda: False) -> int:
     """One audio, under all its names. Returns the bytes freed; raises InterruptedError if it had to stop."""
+    if not allowed() or _elsewhere():
+        raise PermissionError("not on this home")
     first = names[0]
     old = first.stat()
     bare = np.memmap(first, np.float32, "r", shape=(old.st_size // 8, 2)) if old.st_size >= 8 else np.zeros((0, 2), np.float32)
@@ -113,7 +138,7 @@ def _same(flac: Path, bare: np.ndarray, stop: Callable[[], bool]) -> bool:
 
 def run(stop: Callable[[], bool] = lambda: False) -> tuple[int, bool]:
     """Converts what is left until `stop()`. Returns the bytes freed and whether to come back soon (no room is for another day)."""
-    todo = pending()
+    todo = pending() if allowed() else []
     if not todo:
         return 0, False
     _quietly()
@@ -147,8 +172,3 @@ def run(stop: Callable[[], bool] = lambda: False) -> tuple[int, bool]:
 def _quietly() -> None:
     with suppress(OSError, AttributeError):
         ctypes.CDLL(None).pthread_set_qos_class_self_np(QOS_BACKGROUND, 0)
-
-
-if __name__ == "__main__":      # python -m plak.core.compact: everything now, for whoever does not want to wait (with Plak closed)
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run()

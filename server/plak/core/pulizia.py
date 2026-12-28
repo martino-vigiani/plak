@@ -203,7 +203,7 @@ def giro(store: Store | None = None, *, tieni: int = RESE, occupato: bool = Fals
     orfani = store.sweep_closed(ora, dry=conta) if store and not occupato else []
     if byte := conto.via(orfani):
         out["audio che nessun progetto usa più"] = byte     # it
-    if store and not occupato and (byte := conto.via(store.rest(ora, FERMO, dry=conta))):
+    if store and not occupato and compact.allowed() and (byte := conto.via(store.rest(ora, FERMO, dry=conta))):
         out["rese dei progetti fermi"] = byte     # it
     via("rese non usate", "cache/renders", _rese(tieni, ora, aperti, conto))     # it
     if out and not conta:
@@ -329,6 +329,8 @@ class Pulizia:
         with self._lock:
             self._timer = None
         fatto = False
+        if not compact.allowed():
+            return
         if not self.occupato():     # se no ci ripensa chi sta lavorando, quando finisce
             if fatto := time.monotonic() - self._ultimo >= RIPOSO:
                 self.fai()
@@ -344,7 +346,10 @@ class Pulizia:
             log.exception("audio not converted")
 
     def avvia(self) -> None:
-        """At startup: a cleanup right away, the conversion once the user has had time to open the project."""
+        """At startup: a cleanup right away, the conversion once the user has had time to open the project. Nothing on its own in a
+        trial server that was pointed at real data (`compact.allowed`)."""
+        if not compact.allowed():
+            return
         self.fai()
         self.fra_poco()
 

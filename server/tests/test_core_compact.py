@@ -414,3 +414,77 @@ def test_the_conversion_waits_for_silence_and_then_finishes(store, monkeypatch):
         assert kinds(folder) == [".flac", ".flac"] and care._timer.interval == pulizia.RIPOSO        # nothing left: no hurry
     finally:
         care.ferma()
+
+
+# --- never on the songs of whoever uses this Mac -------------------------------------------------
+
+@pytest.fixture
+def lived_in(store, monkeypatch, tmp_path):
+    """A home that is not temporary, with an old audio in it: here the temporary folder is somewhere else."""
+    p = song(store)
+    voice, folder = clip(p, "voce").asset_id, store.asset_folder(p.id)
+    bare(folder, voice)
+    os.utime(folder.parent, (1, 1))
+    closed(store)
+    real = compact.Path
+    monkeypatch.setattr(compact.tempfile, "gettempdir", lambda: str(tmp_path / "altrove"))
+    monkeypatch.setattr(compact, "Path", type("P", (real,), {"home": classmethod(lambda c: real(tmp_path / "utente"))}))
+    return folder
+
+
+def usual(tmp_path, home):
+    """The usual place leads to this home."""
+    (tmp_path / "utente/Library/Application Support").mkdir(parents=True)
+    (tmp_path / "utente/Library/Application Support/Plak").symlink_to(home)
+
+
+@pytest.mark.parametrize("serving,where,yes", [(None, "usual", False), (4981, "usual", False), (4888, "usual", True), (None, "other", False), (4981, "other", True)])
+def test_only_the_real_daemon_works_on_a_real_home(store, lived_in, home, tmp_path, monkeypatch, serving, where, yes):
+    if where == "usual":
+        usual(tmp_path, home)
+    monkeypatch.setattr(compact, "serving", serving)
+    assert compact.allowed() is yes
+    if not yes:
+        with pytest.raises(PermissionError):
+            compact.convert(compact.pending()[0])
+    assert (compact.run()[0] > 0) is yes and kinds(lived_in) == ([".flac", ".flac"] if yes else [".f32", ".flac"])
+
+
+def test_a_trial_server_does_nothing_by_itself(store, lived_in, monkeypatch):
+    made = []
+    monkeypatch.setattr(pulizia, "giro", lambda *a, **k: made.append(1) or {})
+    monkeypatch.setattr(pulizia, "QUIETE", 0.01)
+    monkeypatch.setattr(store, "rest", lambda *a, **k: made.append(2) or [])
+    care = pulizia.Pulizia(store, lambda: False)
+    try:
+        care.avvia()
+        care.fra_poco()
+        time.sleep(0.2)
+        assert made == [] and kinds(lived_in) == [".f32", ".flac"]
+    finally:
+        care.ferma()
+
+
+@pytest.mark.parametrize("name", ["projects", "salvati", "cache", "cache/renders"])
+def test_nothing_is_converted_if_a_folder_is_a_link(store, home, tmp_path, name):
+    p = song(store)
+    keep = saved.save(p.id, "voce", store=store)["id"]
+    renders_dir()
+    for f in (store.asset_folder(p.id), saved.folder() / keep / "assets"):
+        assert f.is_dir()
+    bare(store.asset_folder(p.id), clip(p, "voce").asset_id)
+    names = compact.pending()[0]
+    (home / name).rename(tmp_path / "fuori")
+    (home / name).symlink_to(tmp_path / "fuori")
+    before = sorted((str(f), f.stat().st_ino) for f in tmp_path.rglob("*") if f.is_file())
+    assert compact.pending() == [] and compact.run() == (0, False)
+    with pytest.raises(PermissionError):
+        compact.convert(names)
+    assert sorted((str(f), f.stat().st_ino) for f in tmp_path.rglob("*") if f.is_file()) == before
+
+
+def test_the_tests_never_use_the_real_home():
+    from pathlib import Path
+
+    assert compact.allowed() and compact.serving is None
+    assert not paths.home().resolve().is_relative_to((Path.home() / "Library").resolve())

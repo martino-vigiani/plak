@@ -117,7 +117,9 @@ def serve() -> int:
     lock.flush()
 
     from .app import create_app
+    from .core import compact
 
+    compact.serving = port()        # with the lock: this is the daemon of this home, not a trial server
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s", handlers=_handlers())
     server = _server(create_app(port=port()))
     try:
