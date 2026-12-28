@@ -133,7 +133,7 @@ const opening = (tool: Tool, [a, b]: readonly [string, string]): Choice => {
 function around(p: Project): { stretches: Choice[]; moments: Choice[]; selected: boolean } {
   const { selection, loop, clips } = get(), at = (s: number) => s.toFixed(3), ends = (a: number, b: number) => `${clock(a)}–${clock(b)}`;
   const picked = p.tracks.flatMap((x) => x.clips.filter((c) => clips.includes(c.id)));
-  const area = selection ?? (picked.length ? { start: Math.min(...picked.map((c) => c.start)), end: Math.max(...picked.map((c) => c.start + c.duration)) } : null);
+  const area = selection ?? (picked.length ? { start: Math.min(...picked.map((c) => c.start)), end: Math.min(p.duration, Math.max(...picked.map((c) => c.start + c.duration))) } : null);
   const stretches: Choice[] = [], moments: Choice[] = [];
   const add = (a: number, b: number, name: string, group?: string) => { if (!stretches.some((s) => s.value === `${at(a)}-${at(b)}`)) stretches.push({ value: `${at(a)}-${at(b)}`, name, group }); };
   const point = (a: number, name: string, group?: string) => { if (!moments.some((m) => m.value === at(a))) moments.push({ value: at(a), name, group }); };
