@@ -222,7 +222,7 @@ class Run:
     @staticmethod
     def notes(track: dict[str, Any]) -> list[tuple[float, float, int, float]]:
         """(start, length, pitch, velocity) on the timeline; notes outside the clip or muted are left out."""
-        return sorted((c["start"] + n["start"] - c["offset"], n["duration"], n["pitch"], n["velocity"]) for c in track["clips"] if c["notes"] and not c["muted"]
+        return sorted((c["start"] + n["start"] - c["offset"], n["duration"], n["pitch"] + round(c.get("transpose") or 0), n["velocity"]) for c in track["clips"] if c["notes"] and not c["muted"]
                       for n in c["notes"] if c["offset"] <= n["start"] < c["offset"] + c["duration"])
 
     # --- points ---

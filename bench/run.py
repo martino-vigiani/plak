@@ -222,5 +222,6 @@ if __name__ == "__main__":
         from plak.core.store import store
 
         CASES[sys.argv[2]].prepare(store, sys.argv[4])
+        store.flush()       # changes reach project.json with a delay, and before.json is copied from it
     else:
         asyncio.run(main())

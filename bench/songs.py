@@ -140,6 +140,8 @@ def build(key: str, home: Path) -> str:
     from plak.music import lyrics
 
     data = SONGS[key]()
+    for other in data.pop("friends", []):       # songs that live in the same home
+        build(other, home)
     pid = f"prj_{key}"
     tracks, words, lines = data.pop("tracks"), data.pop("words", None), data.pop("lines", None)
     name, truth = data.pop("name"), data.pop("truth", {})
@@ -155,7 +157,15 @@ def build(key: str, home: Path) -> str:
                 lyrics.remember(asset, {"version": lyrics.VERSION, "language": "it", "words": words, "lines": lines})  # it
         ops.append({"op": "track.add", "track": tr})
     if ops:
+        if any(op["track"]["kind"] == "midi" for op in ops):    # played now, or the untouched song would be silent there
+            from plak.core.renderer import Renderer
+
+            store.renderer = Renderer(store)
         store.apply(pid, ops, label="Import", author="sistema", record=False)  # it
+        if store.renderer:
+            store.renderer.wait(pid)
+            store.renderer.close()
+            store.flush()       # the file on disk is written later on its own: without this it still says “pending”
     (home / f"{pid}.truth.json").write_text(json.dumps(truth))
     return pid
 
