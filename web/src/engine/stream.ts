@@ -154,8 +154,9 @@ export class PcmStream {
       } catch (e) {
         if (born !== this.epoch) { born = this.epoch; attempt = 0; }
         const wait = RETRIES[attempt];
-        if (wait === undefined || (e as { fatal?: boolean }).fatal) {
-          if (!asset.failed) this.failed(e instanceof Error ? e.message : String(e));
+        const { fatal, quiet } = e as { fatal?: boolean; quiet?: boolean };
+        if (wait === undefined || fatal) {
+          if (!asset.failed && !quiet) this.failed(e instanceof Error ? e.message : String(e));
           asset.failed = true;
           this.store(asset, unit, null);
           return;
@@ -180,6 +181,8 @@ export class PcmStream {
       if (total) asset.frames = Math.floor(total / BYTES);
       return { data: new Float32Array(0), frames: 0, heard: false };
     }
+    // a render being made again (the project had not been opened for days): silent until the project says it is ready, then `revive`
+    if (r.status === 503) throw Object.assign(new Error("Can’t read a track"), { fatal: true, quiet: true });
     if (!r.ok) throw Object.assign(new Error("Can’t read a track"), { fatal: r.status === 404 });
     let body = await r.arrayBuffer();
     if (r.status === 206) {

@@ -160,7 +160,7 @@ def test_un_insieme_tiene_i_suoi_pezzi(store, moment):
     assert saved.heard(made["id"]).stat().st_size > 1000
     # rifatto con lo stesso nome si aggiorna, e una traccia salvata a sé resta un'altra cosa
     again = saved.save_together(moment.id, {"trk_note000001": "sale"}, "il momento ASSURDO", TESTO, 8, 12, store=store)
-    assert again["id"] == made["id"] and len(again["pieces"]) == 1 and not list((saved.folder() / made["id"] / "assets").glob("*.f32"))
+    assert again["id"] == made["id"] and len(again["pieces"]) == 1 and not list((saved.folder() / made["id"] / "assets").glob("*.flac"))
     saved.save(moment.id, "trk_coro000001", store=store)
     assert len(saved.listing()) == 2
     store.delete(moment.id)

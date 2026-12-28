@@ -95,7 +95,10 @@ def save(project_id: str, track_id: str, name: str = "", note: str | None = None
 def save_together(project_id: str, pieces: dict[str, str], name: str, note: str, start: float, end: float, store=the_store) -> dict[str, Any]:
     """Salva un insieme: `pieces` sono le tracce che lo fanno, ognuna con ciò che fa lì. Con lo stesso nome, dallo stesso progetto, lo aggiorna."""
     from . import workers
+    from .handlers import settle
 
+    store.get_json(project_id)
+    settle(store, project_id)
     whole = store.get(project_id)
     end = min(end, whole.duration)
     if not name.strip() or not note.strip():

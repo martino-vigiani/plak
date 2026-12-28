@@ -34,8 +34,9 @@ def test_asset_measures(store):
     import pyloudnorm
     assert a.lufs == pytest.approx(pyloudnorm.Meter(SR).integrated_loudness(audio), abs=0.05)
     assert a.frames == len(audio) and a.peak_db == pytest.approx(20 * np.log10(np.abs(audio).max()), abs=0.01)
-    assert np.array_equal(store.read_asset(p.id, a.id), audio)
-    assert np.array_equal(store.read_asset(p.id, a.id, 1000, 50), audio[1000:1050])
+    back = store.read_asset(p.id, a.id)
+    assert back.dtype == np.float32 and np.abs(back - audio).max() <= 2 ** -24      # half a step of 24 bits
+    assert np.array_equal(store.read_asset(p.id, a.id, 1000, 50), back[1000:1050])
     assert len(store.read_asset(p.id, a.id, len(audio) - 5, 50)) == 5
 
 

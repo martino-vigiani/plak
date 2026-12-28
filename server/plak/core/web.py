@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import mimetypes
+import re
 from pathlib import Path
 
 from fastapi import Request, Response
 from starlette.datastructures import MutableHeaders
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, StreamingResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from . import assets
 from .lang import language
 
 mimetypes.add_type("application/wasm", ".wasm")
@@ -32,6 +34,29 @@ def immutable(request: Request, path: Path, tag: str, media_type: str) -> Respon
     if etag in (t.strip().removeprefix("W/") for t in known.split(",")):
         return Response(status_code=304, headers=headers)
     return PcmResponse(path, media_type=media_type, headers=headers)
+
+
+def sound(request: Request, audio: assets.Sound, tag: str) -> Response:
+    """The audio of an asset as bare float32, however it is kept on disk: same answers as `immutable`, one range at a time."""
+    etag, size = f'"{tag}"', audio.frames * 8
+    headers = {"ETag": etag, "Cache-Control": "no-store", "Accept-Ranges": "bytes"}
+    known = request.headers.get("if-none-match", "")
+    if etag in (t.strip().removeprefix("W/") for t in known.split(",")):
+        audio.close()
+        return Response(status_code=304, headers=headers)
+    asked = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", request.headers.get("range", ""))
+    first, last, status = 0, size, 200
+    if asked and any(asked.groups()) and request.headers.get("if-range", etag) == etag:
+        a, b = asked.groups()
+        first, last = (int(a), min(size, int(b) + 1) if b else size) if a else (max(0, size - int(b)), size)
+        if first >= last:
+            audio.close()
+            return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+        status, headers["Content-Range"] = 206, f"bytes {first}-{last - 1}/{size}"
+    kind = "application/octet-stream"
+    if last - first <= assets.BLOCK * 8:       # what the player asks for: decoded here, sent in one go
+        return Response(b"".join(assets.raw(audio, first, last)), status, headers, kind)
+    return StreamingResponse(assets.raw(audio, first, last), status, {**headers, "Content-Length": str(last - first)}, kind)
 
 
 class NoStore:

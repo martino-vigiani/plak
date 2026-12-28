@@ -16,7 +16,7 @@ import numpy as np
 
 from . import assets, lang, paths
 from .cover import fetch_cover
-from .errors import PlakError
+from .errors import NotFound, PlakError
 from .models import SAMPLE_RATE, Project
 from .store import store
 
@@ -37,17 +37,20 @@ def render(
     """L'audio che si sente tra `start` e `end`. Le clip ancora in resa suonano com'erano prima."""
     from . import engine_native
 
-    whole: dict[str, np.ndarray] = {}      # il motore legge a pezzi da 8192: ogni file si apre una volta sola per resa
-
-    def read_pcm(asset_id: str, first: int, frames: int) -> np.ndarray:
-        if asset_id not in whole:
-            whole[asset_id] = store.read_asset(project.id, asset_id)
-        return whole[asset_id][first:first + frames]
-
     end = project.duration if end is None else end
     if end <= start:
         raise ExportError(lang.t("There is no audio here: the end comes before the start") if end else lang.t("The project is empty"))
-    return engine_native.render(project, read_pcm, start, end, track_ids=track_ids, apply_master=apply_master, tail=tail, progress=progress)
+    with assets.Shelf(lambda asset_id: _where(project.id, asset_id)) as shelf:     # il motore legge a pezzi da 8192
+        return engine_native.render(project, shelf.read, start, end, track_ids=track_ids, apply_master=apply_master, tail=tail, progress=progress)
+
+
+def _where(project_id: str, asset_id: str) -> Path:
+    try:
+        return store.asset_path(project_id, asset_id).parent
+    except NotFound:        # a render put aside while the project was idle: it is being made again, with the same id
+        if store.renderer is None or asset_id not in store.awaited(project_id) or not store.renderer.wait(project_id):
+            raise
+        return store.asset_path(project_id, asset_id).parent
 
 
 def true_peak_db(audio: np.ndarray) -> float | None:
