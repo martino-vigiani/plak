@@ -13,10 +13,10 @@ if [ "$WHAT" != native ]; then
   cp target/wasm32-unknown-unknown/release/plak_engine.wasm "$OUT"
   # l'impronta entra nell'URL: niente wasm vecchio in cache con un worklet nuovo
   HASH=$(shasum -a 256 "$OUT" | cut -c1-12)
-  printf '/** Scritto da engine/build.sh. */\nexport const ENGINE_BUILD = "%s";\n' "$HASH" > ../web/src/engine/build.ts
-  echo "wasm: $(stat -f %z "$OUT") byte, $(gzip -9c "$OUT" | wc -c | tr -d ' ') compressi, $HASH"
+  printf '/** Written by engine/build.sh. */\nexport const ENGINE_BUILD = "%s";\n' "$HASH" > ../web/src/engine/build.ts
+  echo "wasm: $(stat -f %z "$OUT") bytes, $(gzip -9c "$OUT" | wc -c | tr -d ' ') compressed, $HASH"
 fi
 if [ "$WHAT" != wasm ]; then
   cargo build --release --lib
-  echo "nativo: $PWD/target/release/libplak_engine.dylib"
+  echo "native: $PWD/target/release/libplak_engine.dylib"
 fi

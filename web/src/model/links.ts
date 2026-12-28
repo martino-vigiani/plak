@@ -9,6 +9,9 @@ const T = String.raw`\d{1,3}:[0-5]\d(?:[.,]\d{1,3})?`;
 const WHOLE = new RegExp(`^plak:(?:(prj_[\\w-]+)/?)?(?:(${T})(?:\\s?[-–]\\s?(${T}))?)?(trk_[\\w-]+)?(?:\\?(solo|only|senza|without)=(.+))?$`); // it
 const seconds = (s: string): number => { const [m, x] = s.replace(",", ".").split(":"); return Number(m) * 60 + Number(x); };
 
+/** Una chat cominciata quando il programma si chiamava in un altro modo scrive ancora i rimandi con quel nome. */
+export const renamed = (s: string): string => s.replace(/\]\((?!https?:|plak:)[a-z]+:(?=prj_|trk_|\d)/g, "](plak:");
+
 export function parseLink(href: string): Link | null {
   const m = WHOLE.exec(href.trim());
   if (!m) return null;

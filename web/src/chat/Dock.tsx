@@ -2,7 +2,7 @@ import { ArrowUp, Check, ChevronDown, CircleAlert, CornerUpRight, Globe, GlobeOf
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
-import { cutTimes } from "../model/links.ts";
+import { cutTimes, renamed } from "../model/links.ts";
 import { useAsk } from "../state/ask.ts";
 import { cancel, edit, reset, send } from "../state/chat.ts";
 import { ours, refocused, seen, useFinish } from "../state/finish.ts";
@@ -261,7 +261,7 @@ function Prose({ text }: { text: string }) {
   return <>{out}</>;
 }
 const isKey = (s: string): boolean => /^(?:[⌘⇧⌥⌃←→↑↓⌫?/+−-]+ ?[A-Z0-9←→↑↓]?|[A-Z]|Space|Enter|Spazio|Invio|Esc|Tab)$/.test(s); // it
-const inline = (s: string): ReactNode[] => s.split(/(\u2063[^\u2063]+\u2063|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|plak:[^)\n]+)\)|\*\*[^*]+\*\*|`[^`]+`)/).map((x, i) => {
+const inline = (s: string): ReactNode[] => renamed(s).split(/(\u2063[^\u2063]+\u2063|\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|plak:[^)\n]+)\)|\*\*[^*]+\*\*|`[^`]+`)/).map((x, i) => {
   if (x.startsWith("\u2063") && x.length > 2) return <span key={i} className="tag">{x.slice(1, -1)}</span>;
   const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(x);      // solo pagine web; dove porta si legge passandoci sopra
   if (link) return <a key={i} href={link[2]} target="_blank" rel="noreferrer noopener" title={link[2]}>{link[1]}</a>;
