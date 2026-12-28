@@ -32,10 +32,10 @@ def family_name(item: dict[str, Any]) -> str:
 
 def in_family(item: dict[str, Any], wanted: str) -> bool:
     """La famiglia chiesta, in inglese o in italiano, anche a metà."""
-    from plak.instruments.catalog import family_id
+    from plak.instruments.catalog import FAMIGLIE_EN
 
     family = item.get("family", "")
-    return family == family_id(wanted) or any(fold(wanted) in fold(name) for name in (family, family_name(item)))
+    return any(fold(wanted) in fold(name) for name in (family, family_name(item), FAMIGLIE_EN.get(family, "")))
 
 
 def english(item: dict[str, Any]) -> str:

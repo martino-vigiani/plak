@@ -110,3 +110,11 @@ def test_ciclo_di_una_canna_si_salda():
     # una canna 10 dB sotto le vicine si riavvicina, le altre restano dov'erano
     g = pareggia({k: -30.0 - (10 if k == 48 else 0) for k in range(36, 61)})
     assert g[48] > 1.8 and abs(g[40] - 1) < .12
+
+
+def test_si_cerca_per_famiglia_in_due_lingue():
+    from plak.mcp.instruments import in_family
+
+    for wanted, family in (("organs", "Organi"), ("strings", "Archi"), ("archi", "Archi"), ("drums", "Batterie"), ("bass", "Bassi"), ("Bassi", "Bassi"), ("choir", "Voci"),
+                           ("Drum kits", "Batterie"), ("percussion", "Percussioni"), ("world", "Dal mondo"), ("keys", "Tastiere"), ("brass", "Ottoni")):
+        assert [f for f in sorted(FAMIGLIE) if in_family({"family": f}, wanted)] == [family], wanted
