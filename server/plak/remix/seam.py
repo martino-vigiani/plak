@@ -378,23 +378,21 @@ def _backing(p: Project, pieces: list[Piece], lo: float, hi: float, render: Rend
     """The whole backing that drops when a voice comes in: the first 4 bars against the bar before. Only where the backing was cut or its volume drawn: a verse
     quieter than the chorus before it, in the same recording, is how the song goes."""
     band = [t for t in audible(p) if not any(t is q.track for q in pieces)]
+    marks = [x for t in band for x in (*(x for c in t.clips if not c.muted for x in (c.start, c.start + c.duration)), *(k.time for k in t.automation.get("gainDb", [])))]
     bar, out = _bar(p), []
     for at, who in _entrances(p, pieces, lo, hi):
-        if at < bar or not band or out and at < out[-1]["end"]:
+        end = at + 4 * bar
+        if at < bar or not marks or max(marks) < end or out and at < out[-1]["end"]:     # past the last backing the song is ending
             continue
-        marks = [x for t in band for x in (*(x for c in t.clips if not c.muted for x in (c.start, c.start + c.duration)), *(k.time for k in t.automation.get("gainDb", [])))]
-        if not any(at - bar < x < at + 4 * bar for x in marks):
-            continue
-        end = min(p.duration, at + 4 * bar)
         level = _level(render(p, at - bar, end, track_ids=[t.id for t in band], apply_master=False), HOP * 10) ** 2
         size = max(1, round(bar * 10))
         bars = [10 * np.log10(np.mean(x) + 1e-10) for x in (level[i:i + size] for i in range(0, len(level), size)) if len(x) >= size / 2]
         if len(bars) < 2 or bars[0] < -45:
             continue
         low = [i for i, x in enumerate(bars[1:]) if bars[0] - x > DROP]
-        if low:
+        if low and any(abs(x - at - low[0] * bar) < bar for x in marks):
             deep, last = bars[0] - min(bars[1:]), low[-1] + 1
-            out.append(_fault("base", "grave" if deep > 9 or len(low) > 2 else "media", at + low[0] * bar, min(end, at + last * bar),
+            out.append(_fault("base", "grave" if deep > (6 if len(low) > 2 else 9) else "media", at + low[0] * bar, at + last * bar,
                               lang.t("when “{voice}” comes in the whole backing drops by {db} dB compared with the bar before", voice=who, db=round(deep)),
                               lang.t("start the drums and bass of the new part together with the voice, or let the old ones play on until they do")))
     return out
