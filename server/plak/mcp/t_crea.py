@@ -8,7 +8,7 @@ import anyio.to_thread
 
 from plak.core.lang import t
 
-from . import balance, fmt, instruments, tracks
+from . import balance, fmt, instruments, levels, tracks
 from .timeline import fold
 from .app import tool
 from .stdio import Context, ToolError
@@ -39,16 +39,16 @@ def strumenti(query: str = "", family: str = "") -> str:
     return instruments.lines(found[:24]) + more
 
 
-async def _job(ctx: Context, kind: str, params: dict[str, Any], pid: str) -> str:
+async def _job(ctx: Context, kind: str, params: dict[str, Any], pid: str, below: float | None = None) -> str:
     job = await anyio.to_thread.run_sync(studio.start_job, kind, params, pid)
     job = await studio.follow(ctx, job["id"])
     check(job)
     if job["status"] != "done":
         return pending(job)
-    return await anyio.to_thread.run_sync(_new_track, pid, job.get("result") or {})
+    return await anyio.to_thread.run_sync(_new_track, pid, job.get("result") or {}, below)
 
 
-def _new_track(pid: str, result: dict[str, Any]) -> str:
+def _new_track(pid: str, result: dict[str, Any], below: float | None = None) -> str:
     tracks_ = studio.project(pid)["tracks"]
     made = next((t for t in tracks_ if t["id"] == result.get("trackId")), tracks_[-1] if tracks_ else None)
     if not made:
@@ -57,8 +57,16 @@ def _new_track(pid: str, result: dict[str, Any]) -> str:
     what = f"{made.get('instrument')}, {notes} notes" if made["kind"] == "midi" else "audio"
     said = result.get("style")
     style = f", style {fmt.clean(next((k for k, v in STYLES.items() if v == said), said), 30)}" if said else ""
-    return (f"Done: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}), volume {fmt.db(made.get('gainDb') or 0)}.\n"
-            "Next: `listen_back`, then adjust with `mix_tracks`.")
+    return "\n".join([f"Done: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}).", *_heard(pid, made, below), "Next: `listen_back`."])
+
+
+def _heard(pid: str, made: dict[str, Any], below: float | None) -> list[str]:
+    """Where a part that was not written by hand came out: its level against the rest, and what is weak in its notes."""
+    if made["kind"] != "midi" or not made["clips"] or made.get("mute"):     # notes only taken down from a recording stay muted
+        return []
+    start, end = min(c["start"] for c in made["clips"]), max(c["start"] + c["duration"] for c in made["clips"])
+    item = next((i for i in instruments.catalog() if i["id"] == made.get("instrument")), None)
+    return [x for x in (levels.place(pid, made["id"], start, end, below, move=False), levels.remarks(pid, made["id"], start, end, item)) if x]
 
 
 def _span(project: dict[str, Any], start: str, end: str) -> dict[str, float]:
@@ -68,10 +76,10 @@ def _span(project: dict[str, Any], start: str, end: str) -> dict[str, float]:
 
 @tool("add_accompaniment")
 async def accompagna(ctx: Context, instrument: str, style: str = "", start: str = "", end: str = "",
-                     density: float = 0.5, octave: int = 0, project: str = "") -> str:
+                     density: float = 0.5, octave: int = 0, below: float | None = None, project: str = "") -> str:
     """Adds an instrument that accompanies the song on its own, following its chords, key and tempo: organ under the vocals, strings in the chorus, bass, arpeggios, drums. For notes you choose: `write_part`.
 
-    instrument: id or description. style: “pad”, “arpeggio”, “ballad”, “strum”…, depending on the instrument; empty = automatic. start/end: only a stretch. density 0-1. octave -2..2."""
+    instrument: id or description. style: “pad”, “arpeggio”, “ballad”, “strum”…, depending on the instrument; empty = automatic. start/end: only a stretch. density 0-1. octave -2..2. below: as in `write_part`; empty = right for the style."""
     def prepare() -> tuple[dict[str, Any], str]:
         found = studio.project(project)
         params: dict[str, Any] = {"instrument": instruments.resolve(instrument)["id"], **_span(found, start, end)}
@@ -84,22 +92,22 @@ async def accompagna(ctx: Context, instrument: str, style: str = "", start: str 
         return params, found["id"]
 
     params, pid = await anyio.to_thread.run_sync(prepare)
-    return await _job(ctx, "accompany", params, pid)
+    return await _job(ctx, "accompany", params, pid, below)
 
 
 @tool("convert_track")
 async def converti(ctx: Context, track: str, instrument: str = "", keep_original: bool = False,
-                   octave: int = 0, simplify: float = 0.0, start: str = "", end: str = "", project: str = "") -> str:
+                   octave: int = 0, simplify: float = 0.0, start: str = "", end: str = "", below: float | None = None, project: str = "") -> str:
     """Has a track played by another instrument (guitar → organ). If it is audio, transcribes its notes into a new track and mutes the original; without `instrument` it only extracts the notes. If it already has notes the change is immediate.
 
-    simplify 0-1: removes spurious notes and ornaments. octave -2..2. start/end apply only without `instrument`."""
+    simplify 0-1: removes spurious notes and ornaments. octave -2..2. start/end apply only without `instrument`. It takes the loudness of the original; `below`, as in `write_part`, sets another."""
     def prepare() -> tuple[str, dict[str, Any], str]:
         found = studio.project(project)
         source = tracks.find(found, track, studio.selected())
         if source["kind"] == "midi":     # le note ci sono già: si cambia chi le suona
             if not instrument:
                 raise ToolError(f"{fmt.quote(source['name'], 40)} already has its notes: read them with `read_notes`.")
-            return "", {"said": _swap(found, source, instruments.resolve(instrument), octave, keep_original)}, found["id"]
+            return "", {"said": _swap(found, source, instruments.resolve(instrument), octave, keep_original, below)}, found["id"]
         if not instrument:
             return "transcribe", {"trackId": source["id"], **_span(found, start, end)}, found["id"]
         params: dict[str, Any] = {"trackId": source["id"], "instrument": instruments.resolve(instrument)["id"],
@@ -113,10 +121,10 @@ async def converti(ctx: Context, track: str, instrument: str = "", keep_original
     kind, params, pid = await anyio.to_thread.run_sync(prepare)
     if not kind:
         return params["said"]
-    return await _job(ctx, kind, params, pid)
+    return await _job(ctx, kind, params, pid, below)
 
 
-def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], octave: int, keep: bool) -> str:
+def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], octave: int, keep: bool, below: float | None = None) -> str:
     """Un altro strumento suona le stesse note, all'ottava in cui gli stanno meglio (o a quella chiesta)."""
     low, high = item.get("low", 0), item.get("high", 127)
     drums = item["id"].startswith("drums.") and item["id"] != "drums.percussion"
@@ -144,8 +152,8 @@ def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], 
     level = "" if drums else balance.match(project["id"], target, name, heard.get(reference))
     moved = f", {'up' if octave > 0 else 'down'} {abs(octave)} octave{'' if abs(octave) == 1 else 's'}" if octave else ""
     left = f" {outside(octave)} notes stay outside its range and move by an octave." if outside(octave) else ""
-    return (f"Done: {fmt.quote(track['name'], 40)} is now played by {instruments.english(item)} ({item['id']}), same notes{moved}{level}.{left}\n"
-            "Next: `listen_back`.")
+    now = next(x for x in studio.project(project["id"])["tracks"] if x["id"] == target)
+    return "\n".join([f"Done: {fmt.quote(track['name'], 40)} is now played by {instruments.english(item)} ({item['id']}), same notes{moved}{level}.{left}", *_heard(project["id"], now, below), "Next: `listen_back`."])
 
 
 MODES = {"new": "text", "similar": "similar", "layer": "layer", "redo": "repaint", "continue": "extend",

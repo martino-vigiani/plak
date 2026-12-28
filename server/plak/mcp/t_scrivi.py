@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from plak.core.lang import t
 
-from . import balance, fmt, labels, slicing, tracks
+from . import balance, fmt, labels, levels, slicing, tracks
 from . import instruments as library
 from .app import tool
 from .stdio import ToolError
@@ -52,7 +52,7 @@ def _drum_track(project: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, track: str, bars: int,
-           mode: str, label: str, drums_only: bool, **options: Any) -> str:
+           mode: str, label: str, drums_only: bool, below: float | None, **options: Any) -> str:
     grid = Grid(project)
     target = tracks.find(project, track, studio.selected()) if track else None
     start, end = grid.span(at, "", studio.ui().get("playhead"))
@@ -81,6 +81,12 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
             raise ToolError("For a new track give `instrument` (search it with `find_instruments`).")
         item = library.resolve(DEFAULT_KIT)
 
+    if "@" not in text:     # a force written by hand is a choice, all at the default one is not
+        from plak.music import accents
+        from plak.music.notation import Clock
+
+        clock = Clock(float(project.get("bpm") or 120), project.get("beats") or None, project.get("downbeats") or None, tuple(project.get("timeSignature") or (4, 4)), at=start)
+        part.notes = accents.drums(part.notes, clock.beat) if drums else accents.pitched(part.notes, clock.beat, grid.beats_per_bar, item["id"] if item else target.get("instrument") or "")
     end = start + part.duration
     label_name = fmt.clean(label, 40, quotes=True)
     clip = {"name": label_name, "start": round(start, 6), "duration": part.duration,
@@ -104,11 +110,11 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
             for c in part.chords]}})
     history = (t("Added track {name}", name=name) if target is None else
                t("Added notes to {name}", name=name) if mode == "overlay" else t("Rewrote notes in {name}", name=name))
-    studio.apply(project["id"], ops, history)
-
-    after = studio.project(project["id"])
-    written = next((x for x in after["tracks"] if target and x["id"] == target["id"]), None) or next(
-        x for x in after["tracks"] if x["name"] == name)
+    with levels.turn:
+        after = studio.apply(project["id"], ops, history)
+        written = next((x for x in after["tracks"] if target and x["id"] == target["id"]), None) or next(
+            x for x in after["tracks"] if x["name"] == name)
+        level = levels.place(project["id"], written["id"], start, end, below, move=target is None)     # an existing track keeps the volume someone chose
     span = f"{grid.label(start)}→{grid.label(end)}"
     lines = [f"Written to {fmt.quote(written['name'], 40)} {written['id']} ({written.get('instrument')}): "
              f"{len(part.notes)} {'hits' if drums else 'notes'}, bars {span}."]
@@ -128,7 +134,9 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
         if others:
             lines.append("Also playing in the same stretch: "
                          + ", ".join(fmt.quote(x["name"], 40) for x in others) + " (check for doubles).")
-    lines.append(f"Next: `listen_back` bars {span}, then `mix_tracks`.")
+    known = item or next((x for x in library.catalog() if x["id"] == written.get("instrument")), None)
+    lines += [x for x in (level, levels.remarks(project["id"], written["id"], start, end, known)) if x]
+    lines.append(f"Next: `listen_back` bars {span}, once the parts that go together are written.")
     return "\n".join(lines)
 
 
@@ -136,31 +144,32 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
 def scrivi_parte(music: str, instrument: str = "", start: str = "", track: str = "", bars: int = 0,
                  style: str = "", octave: int = 0, swing: float = 50,
                  mode: Literal["replace", "overlay"] = "replace", name: str = "",
-                 project: str = "") -> str:
+                 below: float | None = None, project: str = "") -> str:
     """Writes notes or a chord progression played by an instrument: a melody, a bass line, a piano. To have it play on its own: `add_accompaniment`. Syntax: read_guide("notation").
 
     music: “C4:1 E4:.5 G4 | …” (durations in quarter notes), “Am7 | F | C | G”, or the “b9 1:C4/1” lines from `read_notes`.
     instrument: id or description, for a new track. track: writes into an existing one; in that stretch “replace” removes what was there.
     start: where it begins; “bars 9-16” repeats until they are filled. bars: repeats or cuts to N.
-    style (chords only): sustained, quarters, eighths, offbeat, stab, charleston, arpeggio, ballad, alberti, bass. octave -2..2. swing 50-75."""
+    style (chords only): sustained, quarters, eighths, offbeat, stab, charleston, arpeggio, ballad, alberti, bass. octave -2..2. swing 50-75.
+    below: how loud, in LU under everything else there, measured: 4 up front, 8 accompaniment, 11 bed. Empty: a new track gets the level of its kind, an existing one keeps its own."""
     return _write(music, project=studio.project(project), instrument=instrument, at=start, track=track, bars=bars,
-                  mode=mode, label=name, drums_only=False, style=CHORD_STYLES.get(style.strip().lower(), style),
+                  mode=mode, label=name, drums_only=False, below=below, style=CHORD_STYLES.get(style.strip().lower(), style),
                   octave=octave, swing=swing)
 
 
 @tool("write_drums")
 def scrivi_batteria(grid: str, start: str = "", bars: int = 0, track: str = "", kit: str = "",
                     swing: float = 50, mode: Literal["replace", "overlay"] = "replace",
-                    name: str = "", project: str = "") -> str:
+                    name: str = "", below: float | None = None, project: str = "") -> str:
     """Writes drums as a grid, one piece per line, 16 cells = 1 bar:
     kick: x.....x.x.......
     snare: ....x.......x...
     hat: x.x.x.x.x.x.x.x.
     x hit, X accent, g ghost, . rest, “|” separates bars.
 
-    Rewrites the drum track or creates it (with `name`, another one). “replace” redoes the whole stretch; to add a piece use “overlay”. start/bars as in `write_part`. kit: e.g. “drums.lofi”. swing 50-75."""
+    Rewrites the drum track or creates it (with `name`, another one). “replace” redoes the whole stretch; to add a piece use “overlay”. start/bars/below as in `write_part`. kit: e.g. “drums.lofi”. swing 50-75."""
     return _write(grid, project=studio.project(project), instrument=kit, at=start, track=track, bars=bars,
-                  mode=mode, label=name, drums_only=True, swing=swing)
+                  mode=mode, label=name, drums_only=True, below=below, swing=swing)
 
 
 def _wanted(elements: list[str] | None) -> set[str] | None:

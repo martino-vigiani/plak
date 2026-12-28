@@ -827,6 +827,44 @@ def test_un_altro_strumento_sulle_stesse_note(fake):
     assert track.instrument == "piano.grand" and track.gain_db == 0
 
 
+def test_a_new_part_is_set_where_it_belongs(fake):
+    """Not a fixed fader: measured against what plays there, by its kind or by `below`, and undone with the notes."""
+    project = fake.add("Parti", bpm=120, key="A minor")
+    fake.apply(project.id, [_notes_track("Voce", "vocals", "piano.grand"), _notes_track("Basso", "bass", "bass.electric.finger", 33)])
+    fake.hear = _loudness({"piano.grand": -15.0, "bass.electric.finger": -22.0, "organ.church.plenum": -9.0})
+    text = ok("write_part", instrument="organo", name="Organo", music="| Am | F | C | G |", project="Parti")
+    organ = fake.projects[project.id].tracks[-1]
+    assert organ.gain_db == -12 and "under everything else together" in text and "6 LU under the vocals" in text, text
+    text = ok("write_part", instrument="organo", name="Organo due", music="| Am | F | C | G |", below=2, project="Parti")
+    assert re.search(r": (1\.[89]|2|2\.[12]) LU under everything", text), text
+    # a track that was there keeps the volume someone chose, unless told otherwise
+    text = ok("write_part", track="Organo", music="| Am | F | C | G |", project="Parti")
+    assert "volume untouched" in text and fake.projects[project.id].tracks[2].gain_db == organ.gain_db
+    before = len(fake.projects[project.id].tracks)
+    ok("write_drums", grid="kick: x...x...x...x...", name="Cassa nuova", project="Parti")
+    assert len(fake.projects[project.id].tracks) == before + 1
+    ok("undo_changes", project=project.id)
+    assert len(fake.projects[project.id].tracks) == before
+
+
+def test_a_part_alone_or_unmeasured_keeps_its_volume(fake):
+    project = fake.add("Solo", bpm=120)
+    fake.hear = _loudness({})
+    text = ok("write_part", instrument="piano", music="C4:1 E4 G4 C5", project="Solo")
+    assert "Level" not in text and fake.projects[project.id].tracks[0].gain_db == 0
+    fake.apply(project.id, [_notes_track("Altro", "other", "organ.church.plenum")])
+    fake.hear = None         # a report without tracks
+    assert "Written" in ok("write_part", instrument="piano", name="Due", music="C4:1 E4 G4 C5", project="Solo")
+
+
+def test_the_critic_speaks_in_the_reply(fake):
+    fake.add("Stonato", bpm=120, key="C major")
+    good = ok("write_part", instrument="piano", music="C5:1 D5 E5:2 | F5:1 E5 D5:2 | E5:1 D5 C5:2 | D5:1 E5 C5:2", project="Stonato")
+    assert "Weak spots" not in good
+    text = ok("write_part", instrument="piano", name="Due", music="C5:1 D5 E5:2 | F5:1 E5 D#5:2 | E5:1 D5 C5:2 | D5:1 E5 C5:2", project="Stonato")
+    assert "Weak spots" in text and "bar 2.3" in text
+
+
 def test_le_etichette_sono_per_l_utente(fake, song):
     ok("mix_tracks", changes=[{"track": "Batteria", "change_db": -3}])
     ok("mix_tracks", changes=[{"track": "master", "change_db": 2}, {"track": "Basso", "pan": -0.4}])
