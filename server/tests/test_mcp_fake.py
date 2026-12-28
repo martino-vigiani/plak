@@ -975,3 +975,33 @@ def test_a_queue_is_called_a_queue():
     how = {"songs": ["A", "B"], "together": 0.02, "over": [0.0, 0.05], "sung": [True, True], "changes": 1, "turns": 2, "whole": 2, "bars": 25.0, "kind": "queue"}
     assert "ONE SONG AFTER THE OTHER" in mixed(how) and "1 sings over 2's backing for 0%" in mixed(how)
     assert "every 2 bars" in mixed({**how, "kind": "ping-pong", "bars": 2.0}) and "ONE SONG" not in mixed({**how, "kind": "remix"}) and mixed(None) == ""
+
+
+def test_edits_at_sung_words(fake, pair):
+    fake.lyrics[pair[0]] = [_verse("con uno che ti taglia un dito", 4), _verse("aspettano tutti che esco", 10)]
+    ok("read_lyrics", project=pair[0])
+    ok("edit_clips", track="voce", action="split", start="taglia un dito", end="after taglia un dito", project=pair[0])
+    clips = fake.projects[pair[0]].tracks[0].clips
+    assert sorted(round(c.start, 2) for c in clips) == [0, 5.97, 7.43]     # «ti» ends at 5.9 and «taglia» begins at 6; the line ends at 7.4
+    assert "It cuts a sung word in half: “taglia”" in ok("edit_clips", track="voce", action="mute", start="6.2", end="0:08", project=pair[0])
+    assert "cuts a sung" not in ok("edit_clips", track="voce", action="mute", start="taglia un dito", end="0:08", project=pair[0])
+    assert "2 times" in bad("edit_clips", track="voce", action="split", start="che", project=pair[0])
+    assert "isn't sung either" in bad("edit_clips", track="voce", action="split", start="zebra quadrata", project=pair[0])
+    assert "first `read_lyrics`" in bad("edit_clips", track="voce", action="split", start="mi sento", project=pair[1])
+
+
+def test_replies_say_what_is_heard(fake, song, monkeypatch):
+    bass = song.track("Basso").id
+    row = {"id": bass, "level": [-20.0, -17.0], "rest": [-5.0, -2.0], "tone": {}, "gaps": 0.0, "at": [2.0, 8.0]}
+    monkeypatch.setattr(Fake, "finish", lambda self, job: {"rows": [row]} if job["type"] == "change.heard" else {})
+    text = ok("mix_tracks", changes=[{"track": "basso", "change_db": 3, "start": "bars 2-3"}])
+    assert "“Basso” to the ear: +3.0 dB; now 2 dB below everything else (was 5 dB below)" in text and "listen_back" not in text, text
+    sent = [j for j in fake.jobs.values() if j["type"] == "change.heard"][-1]["params"]
+    assert sent["ids"] == [bass] and sent["start"] == 2 and sent["end"] == 6
+    row.update(level=[-20.0, -70.0])
+    assert "is silent there now" in ok("mix_tracks", changes=[{"track": "basso", "mute": True}])
+    row.update(level=[-20.0, -19.8], tone={"air": 3.0}, gaps=6.0)
+    assert "air +3 dB, the gaps between sounds 6 dB fuller" in ok("set_effect", track="basso", type="reverb", params={"mix": 0.3})
+    before = len(fake.jobs)
+    ok("mix_tracks", changes=[{"track": "basso", "pan": 0.2}])
+    assert len(fake.jobs) == before

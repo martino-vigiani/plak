@@ -1,6 +1,7 @@
 """Modifiche: operazioni grezze e le scorciatoie di tutti i giorni."""
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,6 +12,7 @@ from . import balance, fmt, labels, slicing, tracks
 from .app import tool
 from .stdio import ToolError
 from .studio import studio
+from .t_parole import heard, stamp
 from .view import effect as effect_text
 from .view import header
 
@@ -69,7 +71,7 @@ def modifica(operations: list[dict[str, Any]], label: str, project: str = "") ->
     after = studio.apply(song["id"], ops, label)
     count = "1 operation" if len(ops) == 1 else f"{len(ops)} operations"
     return (f"Done: {fmt.quote(label)} ({count}, revision {after['revision']}). "
-            f"{header(after)}\nNext step: `listen_back` to the part you touched (or `read_project` for the new ids).")
+            f"{header(after)}")
 
 
 class Regolazione(BaseModel):
@@ -97,6 +99,8 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
     clips = {x["id"]: x.get("clips") or [] for x in song["tracks"]}
     zones: list[str] = []
     zone_labels: list[str] = []
+    touched: list[str] = []
+    stretches: list[tuple[float | None, float | None]] = []
     empty: list[str] = []       # chi lì non ha niente si salta: le altre regolazioni valgono lo stesso
     lanes: dict[str, list[dict[str, float]]] = {}
     for item in changes or []:
@@ -106,13 +110,16 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
         if item.start or item.end:
             if track is None:
                 raise ToolError("A stretch is set on tracks, not on the master.")
-            zone, label, after, points = _zone(track, clips[track["id"]], lanes.get(track["id"]), item, now, *grid.span(item.start, item.end, head), grid)
+            stretch = grid.span(*_sung(song, grid, head, item.start, item.end), head)
+            zone, label, after, points = _zone(track, clips[track["id"]], lanes.get(track["id"]), item, now, *stretch, grid)
             if after is None:
                 empty.append(zone)
                 continue
             clips[track["id"]] = after
             if points:
                 lanes[track["id"]] = points
+            touched.append(track["id"])
+            stretches.append(stretch)
             zones.append(zone)
             zone_labels.append(label)
             continue
@@ -139,6 +146,8 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
             raise ToolError(f"There is nothing to change for {fmt.quote(item.track)}" +
                             (" (on the master only the volume)." if master else "."))
         named.append((None if master else track["name"], patch, now))
+        if "gainDb" in patch or "mute" in patch:
+            touched.append("master" if master else track["id"])
         if master:
             ops.append({"op": "master.update", "patch": patch})
             done.append("master: " + ", ".join(said))
@@ -154,15 +163,18 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
         raise ToolError("; ".join(empty) + ".")
     if not ops and lufs is None:
         raise ToolError("Give the changes, or `lufs` for the loudness of the whole song.")
+    ear = ""
     if ops:
         studio.apply(song["id"], ops, labels.join(([labels.mix(named)] if named else []) + zone_labels[:2]))
+        if touched:     # a name, a pan or a solo is not a level
+            ear = studio.heard(song, list(dict.fromkeys(touched)), *(stretch if len(set(stretches)) == 1 and not named else (0.0, None)))
     said = "Done. " + "; ".join(done) + "." if done else "Done."
     said += f" Skipped: {'; '.join(empty)}." if empty else ""
     if lufs is None:
-        return said + "\nCheck with `listen_back`."
+        return said + ear
     if not -40 <= lufs <= -6:
         raise ToolError("`lufs` goes from -40 to -6; for normal listening -14.")
-    return f"{said} {balance.reach(song['id'], lufs)[0]}"
+    return f"{said}{ear}\n{balance.reach(song['id'], lufs)[0]}"
 
 
 def _zone(track: dict[str, Any], clips: list[dict[str, Any]], points: list[dict[str, float]] | None, item: Regolazione, now: float,
@@ -268,7 +280,46 @@ def effetto(track: str, type: str, params: dict[str, float | str] | None = None,
     holder = next((x for x in after["tracks"] if x["id"] == target), after["master"])
     names = {x["id"]: x["name"] for x in after["tracks"]}
     chain_text = " | ".join(effect_text(f, names) for f in holder.get("effects") or []) or "none"
-    return f"Done. Effects on {where}: {chain_text}\nCheck with `listen_back`."
+    return f"Done. Effects on {where}: {chain_text}{studio.heard(song, [target])}"
+
+
+def _sung(song: dict[str, Any], grid: Any, head: float | None, *points: str) -> list[str]:
+    """Points written as sung words («cut a finger», «after cut a finger») become seconds, in the breath beside the word. The others stay as they are."""
+    out = []
+    for text in points:
+        plain = text.strip()
+        try:
+            if re.search(r"[^\W\d_]{2}", plain):
+                grid.span(plain, "", head)
+        except ToolError as exc:
+            after = re.match(r"(?:after|dopo)\s+", plain, re.I)  # it
+            words = plain[after.end() if after else 0:].strip("«»“”\"' ")
+            got = heard(song["id"], find=words)
+            if not got["known"]:
+                raise ToolError(f"{exc} If these are sung words, first `read_lyrics`.") from None
+            if not (hits := got.get("found") or []) or hits[0]["like"] < 0.6:
+                near = "; ".join(f"{stamp(h['start'])}-{stamp(h['end'])} {fmt.clean(h['text'], 80, quotes=True)}" for h in hits[:3])
+                raise ToolError(f"{exc} It isn't sung either" + (f"; closest: {near}." if near else ".")) from None
+            if len(same := [h for h in hits if h["like"] >= max(0.9, hits[0]["like"] - 0.02)]) > 1:
+                raise ToolError(f"{fmt.quote(words, 60)} is sung {len(same)} times: give the time of the right one: " + ", ".join(f"{stamp(h['start'])}-{stamp(h['end'])}" for h in same[:8]) + ".") from None
+            at, every = hits[0]["end" if after else "start"], [w for v in got["lines"] for w in v["words"]]
+            gap = min((w["start"] - at if after else at - w["end"] for w in every if (w["start"] > at - 0.02 if after else w["end"] < at + 0.02)), default=1.0)
+            plain = f"{max(0.0, at + (1 if after else -1) * min(0.03, max(0.0, gap / 2))):.3f}"
+        out.append(plain)
+    return out
+
+
+def _halved(song: dict[str, Any], chosen: list[dict[str, Any]], edges: list[float]) -> str:
+    """The sung words an edit cuts in two, if somebody has read the lyrics."""
+    voices = [x for x in chosen if x.get("role") == "vocals" and not x.get("mute")]
+    if not voices:
+        return ""
+    try:
+        words = [w for v in heard(song["id"])["lines"] if v.get("trackId") in {x["id"] for x in voices} | {None} for w in v["words"]]
+    except (ToolError, KeyError):
+        return ""
+    cut = [f"“{fmt.clean(w['text'], 30)}” ({stamp(w['start'])}-{stamp(w['end'])}) at {stamp(e)}" for e in edges for w in words if w["start"] + 0.04 < e < w["end"] - 0.04]
+    return f"\nIt cuts a sung word in half: {'; '.join(cut[:4])}. Unless they want that, undo and use the edge of the word." if cut else ""
 
 
 _PITCH = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11,
@@ -277,8 +328,6 @@ _PITCH = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11,
 
 def _key(text: str) -> tuple[int, bool]:
     """«A minor», «Am», «la minore», «F# maggiore» → (classe d'altezza, è minore)."""     # it
-    import re
-
     match = re.fullmatch(r"\s*(do|re|mi|fa|sol|la|si|[a-g])\s*(#|b|♯|♭|sharp|flat|diesis|bemolle)?\s*"     # it
                          r"(m|min|minor|minore|maj|major|maggiore)?\s*", text.lower())     # it
     if not match:
@@ -318,20 +367,21 @@ def tempo_e_tonalita(bpm: float = 0, key: str = "", semitones: int = 0, correct:
         raise ToolError("Give bpm, semitones or key (different from the current ones).")
     after = studio.apply(song["id"], ops, t("Fixed tempo and key") if correct else labels.tempo(song["bpm"], bpm if ops[0]["op"] == "project.setTempo" else 0, semitones))
     return (f"Done. Before: {fmt.num(song['bpm'])} bpm {song.get('key') or '?'}; now {header(after)}.\n"
-            "Audio clips are reprocessed in a few seconds; then `listen_back`.")
+            "Audio clips are reprocessed in a few seconds.")
 
 
 @tool("edit_clips")
 def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "unmute", "delete", "shorten"],
            start: str, end: str = "", to: str = "", times: int = 1, overlap: bool = False,
            project: str = "") -> str:
-    """Works on a piece of one track (or of “all”): cut, repeat, move, remove. To just turn it down or mute it, `mix_tracks` with start/end is enough.
+    """Works on a piece of one track (or of “all”): cut, repeat, move, remove. To turn it down: `mix_tracks`.
 
-    start/end: end=“bar 13” stops where bar 13 begins. A section or “bars 9-12” (12 included) in `start` is enough by itself.
+    start/end: end=“bar 13” stops where bar 13 begins. A section or “bars 9-12” (12 included) in `start` is enough by itself. Sung words are fine too: “cut a finger” = where they begin, “after cut a finger” = where they end.
     split: cuts at `start` (and at `end`). duplicate: copies the piece right after it or at `to`, `times` times. move: takes it to `to`. duplicate and move replace what is at the destination, unless overlap=true. delete: leaves the gap. shorten: takes the stretch out of the whole song and closes the gap, with grid, sections, chords, markers and automations (“remove the intro”)."""
     song = studio.project(project)
     head = studio.ui().get("playhead")
     grid = studio.grid(song)
+    start, end, to = _sung(song, grid, head, start, end, to)
     if action == "split":
         begin = grid.time(start, head)
         stop = grid.time(end, head) if end else None
@@ -348,7 +398,8 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
         done = studio.apply(song["id"], slicing.ripple(song, begin, stop),
                             labels.cut(action, [], t("bars {start}→{end}", start=grid.label(begin), end=grid.label(stop))))
         return (f"Removed bars {grid.label(begin)}→{grid.label(stop)} ({fmt.clock(begin)}–{fmt.clock(stop)}) and closed the gap: the song lasts {fmt.clock(done['duration'])} "
-                f"and the joint is at {fmt.clock(begin)}. Grid, sections and chords moved along.\nCheck with `listen_back`.")
+                f"and the joint is at {fmt.clock(begin)}. Grid, sections and chords moved along."
+                + _halved(song, song["tracks"], [begin, stop]))
     if whole:
         chosen = song["tracks"]
     else:
@@ -386,8 +437,8 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
         span, shown = f"bar {grid.label(begin)}", t("bar {bar}", bar=grid.label(begin))
     after_project = studio.apply(song["id"], ops, labels.cut(action, [x["name"] for x in chosen], shown))
     into = f" to bar {grid.label(target)}" + (f" ×{times}" if times > 1 else "") if action in ("duplicate", "move") else ""
-    return (f"Done: {action} {fmt.quote(who, 40)} {span}{into}. The song lasts {fmt.clock(after_project['duration'])}.\n"
-            "Check with `listen_back`; `read_project` for the new clips.")
+    return (f"Done: {action} {fmt.quote(who, 40)} {span}{into}. The song lasts {fmt.clock(after_project['duration'])}."
+            + _halved(song, chosen, [x for x in (begin, stop, target if action in ("duplicate", "move") and to else None) if x is not None]))
 
 
 def _groups(entries: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:

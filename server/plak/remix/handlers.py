@@ -10,7 +10,7 @@ from plak.core.jobs import JobContext, JobError, job
 from plak.core.models import SAMPLE_RATE, Clip, Project, new_id
 from plak.core.names import section_kind
 
-from . import moves  # noqa: F401  (registra i suoi lavori)
+from . import change, moves  # noqa: F401  (registra i suoi lavori)
 
 MODES = ("sovrapponi", "passaggio", "alterna", "intreccio", "idee", "prove")
 # i nomi inglesi di tipi e stili: si accettano anche quelli, e nei messaggi si scrivono nella lingua di chi legge

@@ -338,3 +338,22 @@ def test_voices_that_swap_all_the_time():
     line[-3:] = 0       # an aside of less than a bar
     assert [w for w, _ in _turns(line)] == [0, 1, 0, 1, 0, 1]
     assert _turns(np.repeat([0, -1, 0], 6 * SLOTS)) == [(0, 12.0)] and _turns(np.array([-1, -1])) == []
+
+
+def test_what_a_change_does_to_the_ear(store):
+    from plak.remix.change import heard_job
+
+    a = full(store, "Uno", "C major", [60, 64, 67, 72], bars=16)
+    keys, voice = (next(t.id for t in a.tracks if t.name == n) for n in ("Tasti", "Voce"))
+
+    def after(op, ids, **more):
+        since = store.get(a.id).revision
+        store.apply(a.id, [op], author="claude")
+        return heard_job(SimpleNamespace(store=store, project_id=a.id, cancelled=lambda: False), ids, since, **more)["rows"][0]
+    up = after({"op": "track.update", "trackId": keys, "patch": {"gainDb": 4.0}}, [keys])
+    assert up["level"][1] - up["level"][0] == pytest.approx(4, abs=0.2) and up["rest"][1] - up["rest"][0] == pytest.approx(4, abs=0.3) and not up["tone"]
+    wet = after({"op": "effect.add", "target": keys, "effect": {"type": "eq", "params": {"midGain": 0, "highGain": -12, "highFreq": 2000}}}, [keys], start=4.0, end=12.0)
+    assert all(4 <= x < 12 for x in wet["at"]) and wet["level"][1] <= wet["level"][0]
+    gone = after({"op": "track.update", "trackId": voice, "patch": {"mute": True}}, [voice])
+    assert gone["level"][1] == -70 and gone["level"][0] > -50
+    assert after({"op": "master.update", "patch": {"gainDb": -6}}, ["master"])["rest"] is None
