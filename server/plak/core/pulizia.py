@@ -303,6 +303,7 @@ class Pulizia:
         """`dopo`: other work for quiet moments, after the audio. It says whether some is left, and then it is called again."""
         self.store, self.occupato, self.suona, self.dopo = store, occupato, suona, dopo
         self._fermo = False         # Plak is closing
+        self.al_lavoro = False      # rewriting audio or models right now
         self._resta = True          # there may be audio to convert, or work for `dopo`
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
@@ -341,7 +342,7 @@ class Pulizia:
                 self._arma(QUIETE if self._resta else GIORNO if fatto else RIPOSO)
 
     def compatta(self) -> None:
-        resta = False
+        resta, self.al_lavoro = False, True
         try:
             _, resta = compact.run(lambda: self._fermo or self.occupato() or self.suona())
         except Exception:
@@ -350,6 +351,7 @@ class Pulizia:
             resta = self.dopo() or resta
         except Exception:
             log.exception("the work after the audio stopped")
+        self.al_lavoro = False
         self._resta = resta
 
     def avvia(self) -> None:

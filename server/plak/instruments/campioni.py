@@ -1,7 +1,6 @@
 """Lavorazione dei campioni: lettura, intonazione misurata, taglio, ricerca del ciclo, scrittura dei pacchi.
 
-Un pacco è `packs/<nome>.i16` (PCM a 16 bit, ogni campione portato al massimo) più `packs/<nome>.json` (indice).
-A runtime si apre con memmap: nessuna decodifica, la memoria la gestisce il sistema.
+Un pacco è `packs/<nome>.flacs` (campioni a 16 bit, ognuno portato al massimo, senza perdita: vedi `packfile`) più `packs/<nome>.json` (indice).
 """
 from __future__ import annotations
 
@@ -14,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+
+from . import packfile
 
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
 
@@ -249,8 +250,7 @@ class Pacco:
     def __init__(self, dir_: Path, nome: str):
         dir_.mkdir(parents=True, exist_ok=True)
         self.dir, self.nome = dir_, nome
-        self.tmp = dir_ / f".{nome}.i16.tmp"
-        self.f = self.tmp.open("wb")
+        self.file = packfile.Writer(dir_ / f"{nome}.flacs", dir_ / f".{nome}.flacs.tmp")
         self.pos = 0
         self.campioni: list[dict] = []
         self.chiavi: dict = {}
@@ -264,7 +264,7 @@ class Pacco:
             x = x[:, :1]
         p = float(np.abs(x).max()) or 1.0
         q = np.round(x / p * 32600).astype("<i2")
-        self.f.write(q.tobytes())
+        self.file.add(q)
         ls, le, xf = ciclo or (0, 0, 0)
         i = len(self.campioni)
         self.campioni.append({"pos": self.pos, "n": len(q), "ch": q.shape[1], "sr": sr, "g": round(p * 32768 / 32600, 7),
@@ -274,13 +274,16 @@ class Pacco:
             self.chiavi[chiave] = i
         return i
 
-    def chiudi(self) -> int:
-        self.f.close()
-        os.replace(self.tmp, self.dir / f"{self.nome}.i16")
+    def chiudi(self, **note) -> int:
+        """`note`: what the installer wants to remember of this pack. Between the two new names the old PCM, if any, still answers."""
+        indice = json.dumps({"versione": 1, **note, "campioni": self.campioni, "strumenti": self.strumenti}, separators=(",", ":")).encode()  # it
         t = self.dir / f".{self.nome}.json.tmp"
-        t.write_text(json.dumps({"versione": 1, "campioni": self.campioni, "strumenti": self.strumenti}, separators=(",", ":")))  # it
+        t.write_bytes(indice)
+        n = self.file.close(indice)
         os.replace(t, self.dir / f"{self.nome}.json")
-        return self.pos * 2
+        for vecchio in (self.dir / f"{self.nome}.i16", *self.dir.glob(f".{self.nome}.*.flacs.tmp")):    # also a conversion left halfway
+            vecchio.unlink(missing_ok=True)
+        return n
 
 
 def in_parallelo(f, cose):

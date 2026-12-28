@@ -95,10 +95,28 @@
   "nome": "Sonatina Symphonic Orchestra 4",
   "url": "https://github.com/peastman/sso.git",
   "commit": "825e240ee518103e11903c49f42983914ed713cc",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "*.sfz",
+   "/Sonatina Symphonic Orchestra/Samples/1st Violins/",
+   "/Sonatina Symphonic Orchestra/Samples/Bass Trombone/",
+   "/Sonatina Symphonic Orchestra/Samples/Bass/*sus*",
+   "/Sonatina Symphonic Orchestra/Samples/Basses/",
+   "/Sonatina Symphonic Orchestra/Samples/Celeste/",
+   "/Sonatina Symphonic Orchestra/Samples/Celli/",
+   "/Sonatina Symphonic Orchestra/Samples/Crotales/",
+   "/Sonatina Symphonic Orchestra/Samples/Horns/",
+   "/Sonatina Symphonic Orchestra/Samples/Trombones/*stc*",
+   "/Sonatina Symphonic Orchestra/Samples/Trumpets/*stc*",
+   "/Sonatina Symphonic Orchestra/Samples/Tuba/*stc*",
+   "/Sonatina Symphonic Orchestra/Samples/Viola/*sus*",
+   "/Sonatina Symphonic Orchestra/Samples/Violas/",
+   "/Sonatina Symphonic Orchestra/Samples-looped/",
+   "!*_non_vib_*"
+  ],
   "licenza": "CC Sampling Plus 1.0",
   "credito": "Mattias Westlund, Peter Eastman and contributors",
-  "sha256": "7ef975623ad6c0e5495e74dc6ad2de5a7a79de6a78d74ccdbdcbd909c6c91a32"
+  "sha256": "b4712061c5dfc310f0a7ab33f4fec2c5974e50e008af80a575c85ba9a560ba5d"
  },
  {
   "id": "vcsl",
@@ -108,35 +126,61 @@
   "commit": "dfcf4a4918771eee884b96ad4493de82ef84daf6",
   "percorsi": [
    "/LICENSE",
-   "/*/*/*.sfz",
-   "/Aerophones/Edge-blown Aerophones/Baroque Alto Recorder/",
+   "*.sfz",
+   "/Aerophones/Edge-blown Aerophones/Baroque Alto Recorder/SusVib/",
+   "/Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/SusVib/",
    "/Aerophones/Edge-blown Aerophones/Baroque Soprano Recorder/",
-   "/Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/",
-   "/Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/",
-   "/Aerophones/Edge-blown Aerophones/Ocarina, Typical/",
+   "/Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/SusVib/",
+   "/Aerophones/Edge-blown Aerophones/Ocarina, Typical/*/SusVib/",
    "/Aerophones/Edge-blown Aerophones/Renaissance Organ/",
-   "/Aerophones/Free Aerophones/Harmonica-Hohner-Super64/",
-   "/Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/",
+   "/Aerophones/Free Aerophones/Harmonica-Hohner-Super64/*/Normal/",
    "/Aerophones/Lip Aerophones/Didgeridoo/",
-   "/Aerophones/Reed Aerophones/Saxello/",
    "/Chordophones/Composite Chordophones/Folk Harp/",
    "/Chordophones/Composite Chordophones/Strumstick/",
-   "/Chordophones/Zithers/Dan Tranh/",
-   "/Chordophones/Zithers/Harpsichord, French/",
+   "/Chordophones/Zithers/Dan Tranh/Normal/",
    "/Chordophones/Zithers/Harpsichord, Flemish/",
-   "/Chordophones/Zithers/Psaltery, Bowed and Plucked/",
+   "/Chordophones/Zithers/Harpsichord, French/",
    "/Chordophones/Zithers/Upright Piano, Knight/",
-   "/Electrophones/TX81Z/FM Piano/",
-   "/Electrophones/TX81Z/Clavisynth/",
-   "/Idiophones/",
-   "!/Idiophones/Struck Idiophones/*/Legacy/",
-   "/Membranophones/",
-   "!/Membranophones/Struck Membranophones/Timpani 2/",
-   "!/Membranophones/Struck Membranophones/Bass Drum 3 - Legacy/"
+   "/Idiophones/Friction Idiophones/Wine Glasses/*/Slow/",
+   "/Idiophones/Plucked Idiophones/Kalimba, Kenya/",
+   "/Idiophones/Plucked Idiophones/Kalimba, Tanzania/",
+   "/Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/",
+   "/Idiophones/Struck Idiophones/Agogo Bells/",
+   "/Idiophones/Struck Idiophones/Balafon/Traditional Mallet/",
+   "/Idiophones/Struck Idiophones/Cabasa/",
+   "/Idiophones/Struck Idiophones/Cajon/",
+   "/Idiophones/Struck Idiophones/Claps/",
+   "/Idiophones/Struck Idiophones/Clash Cymbals 1/",
+   "/Idiophones/Struck Idiophones/Claves/",
+   "/Idiophones/Struck Idiophones/Cowbells/",
+   "/Idiophones/Struck Idiophones/Finger Cymbals/",
+   "/Idiophones/Struck Idiophones/Glockenspiel/",
+   "/Idiophones/Struck Idiophones/Gong 1/",
+   "/Idiophones/Struck Idiophones/Guiro/",
+   "/Idiophones/Struck Idiophones/Hand Chimes/",
+   "/Idiophones/Struck Idiophones/Marimba/",
+   "/Idiophones/Struck Idiophones/Shaker, Large/",
+   "/Idiophones/Struck Idiophones/Shaker, Small/",
+   "/Idiophones/Struck Idiophones/Sleigh Bells/",
+   "/Idiophones/Struck Idiophones/Suspended Cymbal 1/",
+   "/Idiophones/Struck Idiophones/Tambourine 1/",
+   "/Idiophones/Struck Idiophones/Triangles/",
+   "/Idiophones/Struck Idiophones/Tubular Bells 1/",
+   "/Idiophones/Struck Idiophones/Vibraphone/Bowed/",
+   "/Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/",
+   "/Idiophones/Struck Idiophones/Woodblock/",
+   "/Idiophones/Struck Idiophones/Xylophone/Medium Mallets/",
+   "/Membranophones/Struck Membranophones/Bass Drum 1/",
+   "/Membranophones/Struck Membranophones/Bongos/",
+   "/Membranophones/Struck Membranophones/Conga/",
+   "/Membranophones/Struck Membranophones/Darbuka/",
+   "/Membranophones/Struck Membranophones/Frame Drum/",
+   "/Membranophones/Struck Membranophones/Snare Drum, Modern 1/",
+   "/Membranophones/Struck Membranophones/Timpani 1/Hit/"
   ],
   "licenza": "CC0 1.0",
   "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
-  "sha256": "7b895df80242f29d040d19f2d50890d0d18f3d6dfced932895ec2bdfe30d32d7"
+  "sha256": "3bb2b6ff7f949e29142d039ac382a3e189ea4c1130edff82c2fd4e13618c10ce"
  },
  {
   "id": "vcsl-salterio",
@@ -146,12 +190,12 @@
   "commit": "dfcf4a4918771eee884b96ad4493de82ef84daf6",
   "percorsi": [
    "/LICENSE",
-   "/Chordophones/Zithers/*.sfz",
+   "/Chordophones/Zithers/Psaltery*.sfz",
    "/Chordophones/Zithers/Harpsichord, Italian/Psaltery, Bowed and Plucked/"
   ],
   "licenza": "CC0 1.0",
   "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
-  "sha256": "6d00e006772cb88c9b7b810524d6332875f3f71a8abd0497eda58f18b87d9e9e"
+  "sha256": "c4a1158a2dcb808dc55e8dd755b10114fc4afa635deb61103e6185f2bb57e4ba"
  },
  {
   "id": "sax",
@@ -170,10 +214,14 @@
   "nome": "aliexpress-erhu",
   "url": "https://github.com/sfzinstruments/aliexpress-erhu.git",
   "commit": "6615047b2fd06126877483e97b8bb4af9d00b080",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/sus/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "b029ae14aa291ae17f91751a387cb41538882af6af37001dd5a9e761aee1bb82"
+  "sha256": "82d7238a5870b6f16ab9f65ae8692612a5a2c8e4f88f382df37703f35fedbb00"
  },
  {
   "id": "cetra",
@@ -184,13 +232,11 @@
   "percorsi": [
    "/LICENSE",
    "/Programs/",
-   "/Samples/*finger*/",
-   "/Samples/*nail*/",
-   "!/Samples/*strum*/"
+   "/Samples/finger/"
   ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "176b431b9c803ebf2c84f41a71b50cedee182b93e37b88f467f40693c1c43ed3"
+  "sha256": "33dab07fa0aca178b94aa3702bf7f34f3bf7a2f0de50a8659f81b45133ab9172"
  },
  {
   "id": "zither",
@@ -198,10 +244,14 @@
   "nome": "hungarian_zither",
   "url": "https://github.com/sfzinstruments/hungarian_zither.git",
   "commit": "973d9445ba890661a4f4cd8e417d36134fb5f337",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/mel/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Versilian Studios LLC (Sam Gossner) and contributors",
-  "sha256": "b9fc3336f96fc67128c0d81cba62cb0c85c71f87b65aa16224953e9f8f2f4b6a"
+  "sha256": "5b03950207cf65445794740426bc0203a7cb73ab1709f46227a35246e9af62c9"
  },
  {
   "id": "tagelharpa",
@@ -209,10 +259,14 @@
   "nome": "Karoryfer.HorsePulse",
   "url": "https://github.com/sfzinstruments/Karoryfer.HorsePulse.git",
   "commit": "6f4749d54512d762098ca726a3cbd13444562904",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/f/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "6ab56339f28f89a5eb5257d8dc67661c5f96bd2b4eb6107555b775a73afd676a"
+  "sha256": "f81468c9eec7ac6db066a231b4cc3ee965496267932c351ec3ffed12f006e7a0"
  },
  {
   "id": "emily",
@@ -231,10 +285,14 @@
   "nome": "karoryfer.shinyguitar",
   "url": "https://github.com/sfzinstruments/karoryfer.shinyguitar.git",
   "commit": "57243cca85277dbcc120ce17c6178032f93c80f3",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/acoustic/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "4aa4f94bc64e14033dd001df236c44476e1354a1c488013a6e83f2f3b3d67f0f"
+  "sha256": "31df81e4a2356039c18ebb4ed4ce70ac66f1ab649600db1c6198e23d83de3bd9"
  },
  {
   "id": "growlybass",
@@ -253,10 +311,14 @@
   "nome": "karoryfer.sneakybass",
   "url": "https://github.com/sfzinstruments/karoryfer.sneakybass.git",
   "commit": "cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/pluck/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "44d018866bd2fbf0a8ce4a61a096d27ad027de05d74af1b00028836e2f8ba819"
+  "sha256": "f45f07970c7288270b9e022a278d2701627d5e35d5f4123cfb61597a772722ca"
  },
  {
   "id": "meatbass",
@@ -264,10 +326,14 @@
   "nome": "karoryfer.meatbass",
   "url": "https://github.com/sfzinstruments/karoryfer.meatbass.git",
   "commit": "ac9e859564bda286ab5ec672d00ff1aa2fef2895",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/pizz/"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Karoryfer Samples / D. Smolken",
-  "sha256": "432008d080d15cfe2e4be8ae039c68e4258d063e9f1ef15d42bc9032246ca31b"
+  "sha256": "636c24897587c9129975555fa4bcb5ee314a23d3e69f14ba0f1a6c3ba22f6197"
  },
  {
   "id": "rhodes",
@@ -275,10 +341,14 @@
   "nome": "jlearman.jRhodes3d",
   "url": "https://github.com/sfzinstruments/jlearman.jRhodes3d.git",
   "commit": "4508215a0ec6613a2af19d6f4dc7b329e0e7bba0",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/jRhodes3d-st-no-xfade.sfz",
+   "/jRhodes3d-st/"
+  ],
   "licenza": "CC-BY (campioni)",
   "credito": "Jeff Learman, jRhodes3d",
-  "sha256": "0d4f0b9c150bb4ff7efa6f5a295928e2e44e9aca66640a9137b243ed6fe6c301"
+  "sha256": "4d37eafd828ba3fd6b55865dcbcddf39d98725ba2af841fd0e6a5a74b7f67567"
  },
  {
   "id": "epiani",
@@ -319,10 +389,36 @@
   "nome": "virtuosity_drums",
   "url": "https://github.com/sfzinstruments/virtuosity_drums.git",
   "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE",
+   "/Programs/",
+   "/Samples/kickmic/",
+   "/Samples/oh/",
+   "/Samples/snaremic/",
+   "!snareoff/",
+   "!/Samples/*/snare/*_buzz*",
+   "!/Samples/*/snare/*_crossstick*",
+   "!/Samples/*/snare/*_flam*",
+   "!/Samples/*/snare/*_halfopen*",
+   "!/Samples/*/snare/*_muted*",
+   "!/Samples/*/snare/*_roll*",
+   "!/Samples/*/snare/*_stickshot2*",
+   "/Samples/perc/close/claves/Claves1*",
+   "/Samples/perc/close/conga/Conga_22*",
+   "/Samples/perc/close/cowbell/Cowbell1_Normal*",
+   "/Samples/perc/close/shaker/LShaker_Shake1U*",
+   "/Samples/perc/close/tambourine/Tamb1_Shake*",
+   "/Samples/perc/close/tumba/Tumba_24*",
+   "/Samples/perc/oh/claves/Claves1*",
+   "/Samples/perc/oh/conga/Conga_22*",
+   "/Samples/perc/oh/cowbell/Cowbell1_Normal*",
+   "/Samples/perc/oh/shaker/LShaker_Shake1U*",
+   "/Samples/perc/oh/tambourine/Tamb1_Shake*",
+   "/Samples/perc/oh/tumba/Tumba_24*"
+  ],
   "licenza": "CC0 1.0",
   "credito": "Versilian Studios e Karoryfer Samples, batterista Austin McMahon",
-  "sha256": "1840879155573a8853ab3519a31260a60a0b3ad0c962e35c15f3e58fca4fee31"
+  "sha256": "47c0ba94ab40180615a07015c3cf1f37c04c40aedc21bd275d02935936cfed85"
  },
  {
   "id": "batteria-rock",
@@ -330,10 +426,24 @@
   "nome": "WilkinsonAudio.NakedDrums",
   "url": "https://github.com/sfzinstruments/WilkinsonAudio.NakedDrums.git",
   "commit": "407732a548606ac715ad8f3fbac63d9f4df77c0d",
-  "percorsi": null,
+  "percorsi": [
+   "/LICENSE*",
+   "/Wilkinson Audio/Naked Drums/",
+   "!China_*",
+   "!*FarRooms_*",
+   "!*MidSide_*",
+   "!*MS_*",
+   "!*_six-*",
+   "!*_seven-*",
+   "!*_eight-*",
+   "!*_nine-*",
+   "!*_ten-*",
+   "!/Wilkinson Audio/Naked Drums/Samples/TopOne_*",
+   "/Wilkinson Audio/Naked Drums/Samples/TopOne_Black_D2_50_*"
+  ],
   "licenza": "CC-BY 4.0",
   "credito": "Wilkinson Audio",
-  "sha256": "0d1bfcbd17e0066184d8a841c9314bd31e5d21e20bf8adb9e58c86e8263e287b"
+  "sha256": "6cdb7ceb35587b8edfc61b70053123239f9712d9f2e893dc53abf8f02a8251ee"
  },
  {
   "id": "gtown",
@@ -341,10 +451,14 @@
   "nome": "GTownChurchSamplingProject",
   "url": "https://github.com/sfzinstruments/GTownChurchSamplingProject.git",
   "commit": "6a1454ad43c24a91b1a55ae053dd8b0e148969e4",
-  "percorsi": null,
+  "percorsi": [
+   "/README.md",
+   "/G-Town Church Sampling Project/Mandolin.sfz",
+   "/G-Town Church Sampling Project/samples/Mandolin/"
+  ],
   "licenza": "CC Sampling Plus 1.0",
   "credito": "Tobias Marberger, converted by S. Christian Collins",
-  "sha256": "c3a57a7404f8ce981d209fc176a25f487b7d0be745a1ffb1b844e4f1e88b8c50"
+  "sha256": "bf740ce28c53f4bed644d4f200b438d2a2529f8abaef4fd355969d9950c13e80"
  },
  {
   "id": "fp-electric-guitar-FSBS-clean",

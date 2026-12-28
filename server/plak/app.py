@@ -710,6 +710,10 @@ def _answering() -> bool:
     return bool(chat.active())
 
 
+def _playing(ui: dict[str, Any]) -> bool:
+    return bool(ui.get("playing") and ui["connected"])
+
+
 def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> FastAPI:
     port = port or int(os.environ.get("PLAK_PORT") or 4888)
 
@@ -724,16 +728,20 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         app.state.jobs = jobs.JobManager(store)
         store.busy = app.state.jobs.busy
         from . import downloads
+        from .instruments.conversion import Conversion
 
         hub = app.state.hub
         store.watched = lambda: hub.ui.get("projectId") if hub.clients else None
         busy = lambda: app.state.jobs.busy() or _answering() or store.renderer is not None and store.renderer.busy()  # noqa: E731
-        playing = lambda: bool(hub.clients) and bool(hub.ui.get("playing"))  # noqa: E731
-        app.state.pulizia = pulizia.Pulizia(store, busy, playing, lambda: downloads.renew(lambda: busy() or playing()))
+        playing = lambda: _playing(hub.get_ui())  # noqa: E731
+        # Two things are made smaller while Plak is quiet, the audio and the instrument samples: never both at once.
+        app.state.pulizia = pulizia.Pulizia(store, lambda: busy() or conversion.working, playing, lambda: downloads.renew(lambda: busy() or playing()))
+        conversion = Conversion(lambda: busy() or playing() or app.state.pulizia.al_lavoro)
         threading.Thread(target=app.state.pulizia.avvia, name="pulizia", daemon=True).start()
         try:
             yield
         finally:
+            conversion.stop()
             app.state.hub.stop()
             app.state.pulizia.ferma()
             app.state.jobs.shutdown()

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs Plak on a Mac with Apple Silicon. Safe to run again: it picks up where it left off.
 #   ./install.sh                 app and `plak` command
-#   ./install.sh --instruments   also the sampled instruments (about 6 GB)
+#   ./install.sh --instruments   also the sampled instruments (about 2.4 GB on disk, 8 GB to download)
 set -euo pipefail
 cd "$(dirname "$0")"
 here="$PWD"
@@ -41,7 +41,7 @@ ln -sfn "$here/scripts/plak" "$HOME/.local/bin/plak"
 echo "$HOME/.local/bin/plak"
 
 if [ "${1:-}" = --instruments ]; then
-  say "Instruments (about 6 GB)"
+  say "Instruments (about 2.4 GB on disk, 8 GB to download)"
   server/.venv/bin/python scripts/install-instruments.py
 fi
 

@@ -11,7 +11,7 @@ from scipy.signal import butter, sosfiltfilt
 
 from plak.core.lang import t
 from . import campioni as K
-from . import sfz
+from . import packfile, sfz
 from .nucleo import SR
 from .ricette import PACCHI
 
@@ -207,21 +207,16 @@ def da_kit(pacco: K.Pacco, sid: str, percorso: str, radice: Path, *, velocita=(1
     print(t("  {id:34s} {regions:5d} regions {hits:5d} hits  keys {keys}", id=sid, regions=len(fuori), hits=len(noti), keys=sorted({r["lo"] for r in fuori})), flush=True)
 
 
-def costruisci(src: Path, dest: Path, solo: set[str] | None = None) -> None:
-    packs = dest / "packs"
-    for nome, (fonti, lavoro) in PACCHI.items():
-        if solo and nome not in solo and not solo & set(fonti):
-            continue
-        manca = [f for f in fonti if not (src / f).exists()]
-        if manca:
-            print(t("  {name}: skipped, missing {files}", name=nome, files=", ".join(manca)))
-            continue
-        t0 = time.time()
-        p = K.Pacco(packs, nome)
+def costruisci(src: Path, nome: str, impronta: str) -> int:
+    """One pack from its sources, already in `src`. `impronta` says which ones: it stays in the index."""
+    t0 = time.time()
+    with packfile.only_one(wait=True):
+        p = K.Pacco(packfile.folder(), nome)
         try:
-            lavoro(p, src)
+            PACCHI[nome][1](p, src)
+            byte = p.chiudi(fonti=impronta)  # it
         except BaseException:
-            p.f.close()
-            p.tmp.unlink(missing_ok=True)
+            p.file.discard()
             raise
-        print(f"{nome}: {p.chiudi() / 1e6:.0f} MB in {time.time() - t0:.0f} s", flush=True)
+    print(f"{nome}: {byte / 1e6:.0f} MB in {time.time() - t0:.0f} s", flush=True)
+    return byte

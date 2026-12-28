@@ -104,6 +104,14 @@ def misura(s: catalog.Strumento) -> dict:
     return {**({"acc": acc} if acc else {}), "g": round(float(g), 5), "lo": lo, "hi": hi, "lufs": round(l + 20 * float(np.log10(g)), 2), "picco": round(picco * float(g), 3)}
 
 
+def da_tarare(pacchi_nuovi: set[str]) -> set[str]:
+    """The instruments of the packs just built, plus those never calibrated."""
+    p = instruments_dir() / "taratura.json"
+    note = json.loads(p.read_text())["strumenti"] if p.exists() else {}  # it
+    tutti = [catalog.strumento(i.id) for i in catalog.list_instruments()]
+    return {s.info.id for s in tutti if s.info.id not in note or (s.motore == "p" and s.dove[0] in pacchi_nuovi) or (s.motore == "o" and "organo" in pacchi_nuovi)}
+
+
 def tara(solo: set[str] | None = None, rifai: bool = True) -> dict[str, dict]:
     dest = instruments_dir() / "taratura.json"
     vecchia = json.loads(dest.read_text())["strumenti"] if dest.exists() else {}  # it
