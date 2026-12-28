@@ -71,8 +71,8 @@ def test_claude_never_writes_over_the_users_own(home):
 
 
 def test_alone_or_only_when_asked():
-    assert claude.AUTO in claude.system(True) and claude.ASKED not in claude.system(True)
-    assert claude.ASKED in claude.system(False, auto=False) and claude.AUTO not in claude.system(True, auto=False)
+    assert "helpers yours to start" in claude.system() and claude.news(claude.settings(True, True) | {"Interface": "English"}, None) == ""
+    assert "Helpers: only when the user asks" in claude.news(claude.settings(True, auto=False), None)
 
 
 def test_only_known_helpers_start(home):

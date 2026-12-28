@@ -74,6 +74,8 @@ class Translator:
         self.error: tuple[str, str] | None = None  # (codice, messaggio)
         self.finished = False
         self.stale_session = False
+        self.settings: dict[str, str] | None = None     # what this conversation has been told with the message
+        self.compacted = False
         self.heard: Callable[[str], None] | None = None    # un messaggio arrivato a metà lavoro è stato letto
         self._new_block = False
         self._streamed: set[str] = set()
@@ -153,6 +155,8 @@ class Translator:
             self.heard(str(event.get("command_uuid")))
 
     def _on_system(self, event: dict[str, Any]) -> None:
+        if event.get("subtype") == "compact_boundary":
+            self.compacted = True
         if event.get("subtype") != "init":
             return
         if extra := unsafe(event, self.web):

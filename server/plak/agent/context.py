@@ -22,6 +22,17 @@ MARKS = 6
 ALL_SAVED = "tutti"       # «@bookmarks» # it
 
 
+def silent(tracks: list[dict[str, Any]]) -> str:
+    """Why a part may not be heard, when it is because of the buttons: people ask it as “I hear nothing”."""
+    def those(found: list[dict[str, Any]]) -> str:
+        return ", ".join(f"“{quoted(x['name'], 40)}”" for x in found[:MARKS]) + (f" and {len(found) - MARKS} more" if len(found) > MARKS else "")
+
+    solo, off = [x for x in tracks if x.get("solo")], [x for x in tracks if x.get("mute")]
+    empty = [x for x in tracks if not x.get("mute") and sum(c["duration"] for c in x.get("clips", []) if c.get("muted")) > 0.8 * sum(c["duration"] for c in x.get("clips", []))]
+    parts = [f"{what} {those(found)}" for what, found in (("soloed (only this is heard):", solo), ("muted:", off), ("with nearly all its clips muted:", empty)) if found]
+    return f"Tracks {'; '.join(parts)}." if parts else ""
+
+
 def render(ui: dict[str, Any], project: dict[str, Any] | None, verses: list[dict[str, Any]] | None = None) -> str:
     if not project:
         return "<dashboard>No project open (start screen).</dashboard>"
@@ -43,6 +54,8 @@ def render(ui: dict[str, Any], project: dict[str, Any] | None, verses: list[dict
             parts.append(f"Loop from bar {grid.label(loop['start'])} to {grid.label(loop['end'])}.")
         if ui.get("playing"):
             parts.append("It is playing.")
+    if quiet := silent(project["tracks"]):
+        parts.append(quiet)
     if left := project.get("markers"):
         near = marks.nearest(left, float(ui.get("playhead") or 0) if here else 0.0, MARKS)
         more = f" ({len(left) - MARKS} more in `read_project`)" if len(left) > MARKS else ""

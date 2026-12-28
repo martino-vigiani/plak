@@ -26,7 +26,7 @@ with open(log, "a") as f:
 def out(event):
     print(json.dumps(event), flush=True)
 scenario = os.environ.get("FAKE_SCENARIO") or ("slow" if "LENTO" in text else "ok")
-tools = ["mcp__plak__mix_tracks", "mcp__plak__get_status", "WebSearch", "WebFetch"] + (["Bash"] if scenario == "unsafe" else [])
+tools = ["mcp__plak__mix_tracks", "mcp__plak__get_status"] + (["WebSearch", "WebFetch"] if "WebSearch" in args[args.index("--tools") + 1] else []) + (["Bash"] if scenario == "unsafe" else [])
 if scenario == "stale" and "--resume" in args:
     out({"type": "result", "subtype": "error_during_execution", "is_error": True,
          "errors": ["No conversation found with session ID: x"]})
@@ -149,7 +149,7 @@ def test_eventi_argomenti_e_storia(fake, monkeypatch):
     call = fake.calls()[0]
     args, env = call["args"], call["env"]
     assert "SEGRETO-123" not in " ".join(args)  # solo da stdin
-    assert call["stdin"] == "<dashboard>x</dashboard>\n\nabbassa il basso SEGRETO-123"
+    assert call["stdin"] == "<settings>Interface: Italian.</settings>\n\n<dashboard>x</dashboard>\n\nabbassa il basso SEGRETO-123"
     assert args[args.index("--tools") + 1] == "Agent,WebSearch,WebFetch"  # gli aiutanti e la rete, e nient'altro di suo
     assert args[args.index("--setting-sources") + 1] == ""
     assert args[args.index("--model") + 1] == "claude-haiku-5-5"
@@ -188,7 +188,7 @@ def test_immagini_allegate(fake):
     assert call["args"][call["args"].index("--input-format") + 1] == "stream-json"
     picture, words = call["content"]
     assert picture["source"]["media_type"] == "image/png" and base64.b64decode(picture["source"]["data"]) == png
-    assert words == {"type": "text", "text": "<dashboard>x</dashboard>"}
+    assert words == {"type": "text", "text": "<settings>Interface: Italian.</settings>\n\n<dashboard>x</dashboard>"}
     assert events[-1]["kind"] == "done"
     name = chat.history("prj_a")["messages"][0]["images"][0]
     assert images.find(name)[0].read_bytes() == png
@@ -625,7 +625,7 @@ def test_rete():
     assert args[args.index("--disallowedTools") + 1:][:2] == ["WebFetch(domain:localhost)", "WebFetch(domain:127.0.0.1)"]
     # spenta: gli strumenti non ci sono, e se ci fossero la chat si fermerebbe
     off = claude.command("claude", "opus", Path("x.json"), None, web=False)
-    assert off[off.index("--tools") + 1] == "Agent" and "WebSearch" not in off and claude.OFFLINE in off[off.index("--system-prompt") + 1]
+    assert off[off.index("--tools") + 1] == "Agent" and "WebSearch" not in off
     assert claude.unsafe({"tools": ["WebSearch", "mcp__plak__get_status"]}, web=False) == ["WebSearch"]
     assert claude.unsafe({"tools": ["WebSearch", "WebFetch", "mcp__plak__get_status"]}) == []
     assert claude.unsafe({"tools": ["WebSearch", "Read", "WebFetchX"]}) == ["Read", "WebFetchX"]
@@ -663,10 +663,58 @@ def test_registro_immagini_a_parte(fake):
     assert "immagini/01.png" in (kept.dir / "leggi.md").read_text() and "cHBw" not in (kept.dir / "eventi.jsonl").read_text()
 
 
-def test_the_prompt_says_the_interface_language(monkeypatch):
-    assert "interface language, which is Italian." in claude.system(True)
+def test_switches_reach_a_conversation_that_already_exists(fake, monkeypatch):
+    """The prompt is always the same and always the current one; what the user switches is told once, when it changes."""
     monkeypatch.setenv("PLAK_LANG", "en")
-    assert "interface language, which is English." in claude.system(False) and "{interface}" not in claude.system(False)
+    chat, _ = make()
+
+    async def ask(text, web=True, auto=True):
+        await chat.send("prj_a", text, "haiku", "<dashboard>x</dashboard>", 1, web=web, auto=auto)
+
+    def told():
+        return fake.calls()[-1]["stdin"].partition("</settings>")[0] if "<settings>" in fake.calls()[-1]["stdin"] else ""
+
+    run(ask("one"))
+    assert told() == ""                             # as the prompt says
+    run(ask("two", web=False))
+    assert "Internet: off" in told() and "Helpers" not in told()
+    run(ask("three", web=False))
+    assert told() == ""                             # it knows
+    run(ask("four", auto=False))
+    assert "Internet: on." in told() and "Helpers: only when the user asks" in told()
+    prompts = {(a := c["args"])[a.index("--system-prompt") + 1] for c in fake.calls()}
+    assert prompts == {claude.system()} and all(a["args"][a["args"].index("--system-prompt-snapshot") + 1] == "off" for a in fake.calls())
+    monkeypatch.setenv("FAKE_SCENARIO", "stale")    # a new session knows nothing
+    run(ask("five", auto=False))
+    assert "Helpers: only" in told() and "Internet" not in told()
+    monkeypatch.setenv("FAKE_SCENARIO", "ok")
+    run(chat.reset("prj_a"))
+    monkeypatch.setenv("PLAK_LANG", "it")
+    run(ask("six"))
+    assert told() == "<settings>Interface: Italian."
+
+
+def test_a_compacted_conversation_is_told_again(fake):
+    t = Translator(lambda _: None)
+    t.feed({"type": "system", "subtype": "compact_boundary"})
+    t.session_id, t.settings = "s", claude.settings(False)
+    data = {"sessionId": "s", "messages": [], "told": claude.settings(False)}
+    make()[0]._close("prj_a", data, t, "haiku", False, 1)
+    assert "told" not in data
+
+
+def test_the_prompt_does_not_grow():
+    """It is read at every message: a new rule takes the place of another."""
+    assert len(claude.system()) <= 9200
+
+
+def test_says_why_something_is_not_heard():
+    def track(name, muted=(), **kw):
+        return {"id": f"trk_{name}", "name": name, "clips": [{"duration": 10, "muted": m} for m in muted], **kw}
+
+    assert context.silent([track("Voce", (False, True)), track("Basso")]) == ""
+    text = context.silent([track("Voce", (True,) * 9 + (False,)), track("Abe", solo=True), *(track(f"T{i}", mute=True) for i in range(8))])
+    assert "soloed (only this is heard): “Abe”" in text and "nearly all its clips muted: “Voce”" in text and "“T5” and 2 more" in text
 
 
 def test_in_english(monkeypatch):

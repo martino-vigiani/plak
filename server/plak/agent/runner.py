@@ -211,7 +211,7 @@ class Chat:
         try:        # il registro ci mette un attimo: chi annulla lì aspetta comunque la fine
             trace = self._traces[name] = await asyncio.to_thread(Trace, project_id, {
                 "text": text, "context": context, "model": model, "effort": effort, "web": web, "helpers": auto, "room": name, "sessionId": data.get("sessionId"),
-                "system": claude.system(web, auto)})
+                "settings": claude.settings(web, auto), "system": claude.system()})
             translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web, auto)
             if translator.stale_session:  # la sessione non c'è più (altro account, pulizia): si ricomincia
                 data["sessionId"] = None
@@ -247,6 +247,10 @@ class Chat:
         if translator.session_id:
             data.pop("fork", None)
             data.pop("carry", None)
+            if translator.compacted:        # the summary may have lost them
+                data.pop("told", None)
+            elif translator.settings and not translator.error:
+                data["told"] = translator.settings
         message: dict[str, Any] = {
             "role": "assistant", "text": translator.text, "answer": translator.answer.strip(), "time": time.time(), "model": model, "seconds": seconds,
             "tools": _kept(translator.tools),
@@ -288,7 +292,7 @@ class Chat:
         config = claude.mcp_config(name, project_id or "", _said(data), port, data.get("seen") or [], web)
         shown = next((m.get("images") for m in reversed(data["messages"]) if m["role"] == "user"), None) or []
         process = await asyncio.create_subprocess_exec(
-            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web, auto),
+            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=claude.workdir(), env=claude.environment(), limit=LINE_LIMIT, start_new_session=True,
         )
@@ -297,7 +301,9 @@ class Chat:
         errors = asyncio.create_task(process.stderr.read())
         try:
             # Il testo dell'utente passa solo da stdin: mai nella riga di comando.
-            words = "\n\n".join(x for x in (context, "" if data.get("sessionId") else await asyncio.to_thread(kit), _carried(data), text) if x)
+            translator.settings = claude.settings(web, auto)
+            news = claude.news(translator.settings, data.get("told") if data.get("sessionId") else None)
+            words = "\n\n".join(x for x in (news, context, "" if data.get("sessionId") else await asyncio.to_thread(kit), _carried(data), text) if x)
             process.stdin.write(images.turn(words, shown))
             with suppress(BrokenPipeError, ConnectionResetError):  # se è uscito subito, il perché sta in stderr
                 await process.stdin.drain()

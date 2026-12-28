@@ -25,7 +25,7 @@ MAP = """\
 - Measuring, or what no tool does: `run_code`, tried on a copy, then applied. To reuse it: `custom_tools`."""
 
 SOUND = """\
-Sound: song around -14 LUFS, true peak ≤ -1 dBTP. Room for the vocals, kick and bass split the frequencies, cut rather than add. An arrangement moves every 4-8 bars. Notes: `write_part`, `write_drums`, `create_beat`, `add_accompaniment`, `convert_track`. `generate_audio` only if the user asks for it.
+Sound: song around -14 LUFS, true peak ≤ -1 dBTP. Room for the vocals, kick and bass split the frequencies, cut rather than add. An arrangement moves every 4-8 bars. Notes: `write_part`, `write_drums`, `create_beat`, `add_accompaniment`, `convert_track`. `generate_audio`: only new sung words, or audio they describe.
 
 In arguments: tracks by name or id (“drums”, “vocals”); times “1:23”, “bar 9”, “bar 9.3”, “chorus”, “marker rhyme” (a bare number is seconds); `project` (name or id) only for another song than yours, on every call. Long jobs: `wait_for_job`.
 
