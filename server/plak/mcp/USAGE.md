@@ -107,6 +107,7 @@ A 4-minute song: two or three minutes to import it, separate it and recognize th
 ## Disk space
 
 Plak cleans up by itself: work files disappear as soon as they are done with, the rest when nobody is working. A deleted project stays 7 days in the trash, a saved item or a custom tool 30, then they are gone. From the three dots at the top, “Disk space” shows what takes room and lets you free it: work files, trash (emptying it is final) and models, one by one. A removed model downloads again the first time it is needed. There you can also download a model ahead of time and see how far a download is, wherever it started; if stopped, the separation and analysis ones resume from there.
+“Generated audio” is the only optional model: it invents audio, and voices singing new words, from a description. It downloads only if you press the button there; everything else in Plak works without it.
 In words: “how much space does Plak take?”, “clean up”: Claude removes only what can be made again (with `get_status`, `disk`), never projects, undoable changes, saved items or exports.
 
 ## Limits

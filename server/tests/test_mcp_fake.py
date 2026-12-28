@@ -48,6 +48,7 @@ class Fake:
         self.requests: list[tuple[str, str, object]] = []
         self.jobs: dict[str, dict] = {}
         self.job_polls = 2
+        self.gaps: dict[str, str] = {}          # what this Mac lacks, as /api/health says it
         self.ui: dict = {"connected": False}
         self.commands: list[dict] = []
         self.listen_report = {
@@ -98,7 +99,11 @@ class Fake:
 
         @app.get("/api/health")
         def health():
-            return {"ok": True, "version": "finto", "capabilities": {}}
+            return {"ok": True, "version": "finto", "capabilities": {}, "missing": fake.gaps}
+
+        @app.get("/api/models")
+        def models():
+            return [{"id": "neural", "state": "missing", "download": 12.4e9}]
 
         @app.get("/api/disk")
         def disk():
@@ -510,6 +515,16 @@ def test_genera_neurale(fake, song):
     assert "projectId" not in body
     assert body["params"] == {"mode": "text", "prompt": "lofi beat", "duration": 20.0, "lyrics": "ciao",
                               "instrumental": False, "language": "it"}
+
+
+def test_the_optional_model_is_offered_and_never_fetched(fake, song, monkeypatch):
+    fake.gaps = {"neural": "not here"}
+    monkeypatch.setenv("PLAK_CHAT", "1")
+    text = ok("generate_audio", description="female vocal", lyrics="ciao", language="it")
+    assert "(plak:models)" in text and "12 GB" in text and not fake.calls("POST", "/api/jobs")
+    monkeypatch.delenv("PLAK_CHAT")
+    text = ok("generate_audio", description="female vocal", lyrics="ciao", language="it")
+    assert "plak:models" not in text and "Disk space" in text
 
 
 def test_lavoro_lungo_restituisce_id_e_aspetta(fake, song, monkeypatch):
