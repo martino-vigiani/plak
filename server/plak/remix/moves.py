@@ -1,0 +1,132 @@
+"""I lavori che cambiano un remix già fatto: sciogliere due basi, attaccare una voce all'altra, controllare la richiesta."""
+from __future__ import annotations
+
+import time
+from contextlib import nullcontext
+from types import SimpleNamespace
+from typing import Any
+
+from plak.core.jobs import JobContext, JobError, job
+
+BLEND = "Dissolvenza: "
+
+
+def _read(ctx: JobContext, share: float) -> None:
+    """Il testo delle voci, se manca."""
+    from plak.music import lyrics
+    from plak.music.handlers import words_job
+
+    p = ctx.store.get(ctx.project_id)
+    if any(lyrics.known(c.asset_id) is None for t in lyrics.singers(p, None) for c in t.clips if c.asset_id):
+        words_job(SimpleNamespace(project_id=p.id, store=ctx.store, cancelled=ctx.cancelled, check=ctx.check,
+                                  progress=lambda value, message=None: ctx.progress(share * value, message)))
+
+
+@job("dissolve")
+def dissolve_job(ctx: JobContext, first: str, second: str, start: float, full: float, back: float | None = None, end: float | None = None,
+                 keep: float | None = None, curve: str = "dolce", sweep: bool = True, swap: float | None = None, together: float = 0.0) -> dict[str, Any]:
+    from plak.core import mixdown
+    from plak.core.handlers import settle
+
+    from . import blend
+
+    if not ctx.project_id:
+        raise JobError("Manca il progetto")
+    ctx.progress(0.05, "Preparo la dissolvenza")
+    p = ctx.store.get(ctx.project_id)
+    a, b = blend.group(p, first), blend.group(p, second)
+    label = f"{BLEND}{first[:30]} → {second[:30]}"
+    done = [h for h in ctx.store.history(p.id) if not h.get("undone")]
+    again = bool(done) and done[-1]["label"] == label       # rifatta con altri punti: la prova di prima si toglie, se no si sommano
+    if again:
+        ctx.store.retract(p.id, [done[-1]["revision"]], label)
+        p = ctx.store.get(p.id)
+        a, b = blend.group(p, first), blend.group(p, second)
+    try:
+        longer, more, told = blend.reach(p, a, b, start, full, back, end, lambda asset: ctx.store.asset_info(p.id, asset).duration)
+        a, b = ([t for t in longer.tracks if t.id in {x.id for x in side}] for side in (a, b))
+        ops, notes = blend.plan(longer, a, b, start, full, back, end, keep_a=keep, curve=curve, sweep=sweep, swap=swap, together=together)
+        for side, who in ((a, "esce"), (b, "entra")):
+            if (mute := blend.quiet(longer, side, start, full, mixdown.render)) > 0.3 * (full - start):
+                told.append(f"la base che {who} per {mute:.1f} s di questo tratto non suona già nel suo brano: per sentire la dissolvenza serve un altro punto, o un altro pezzo di quella base messo qui")
+        ops, notes = more + ops, told + notes
+    except BaseException:
+        if again:
+            ctx.store.redo(p.id)
+        raise
+    ctx.check()
+    p = ctx.store.apply(p.id, ops, label=label, author="claude")
+    settle(ctx.store, p.id, ctx.cancelled)
+    ctx.progress(0.5, "Riascolto battuta per battuta")
+    seen = blend.measure(p, [t.id for t in a], [t.id for t in b], start, end if end is not None else full, mixdown.render)
+    return {"start": start, "full": full, "back": back, "end": end, "first": [t.name for t in a], "second": [t.name for t in b], "ids": [t.id for t in (*a, *b)],
+            "notes": notes, "again": again, "wanted": together, **seen}
+
+
+@job("join", heavy=True)
+def join_job(ctx: JobContext, first: str = "", then: str = "", until: str = "", breath: float | None = None, voice_first: str | None = None, voice_then: str | None = None,
+             band: bool = True) -> dict[str, Any]:
+    """Prima su una copia, che si riascolta: sul progetto arriva solo un aggancio che si capisce."""
+    from plak.core.draft import draft
+    from plak.core.handlers import settle
+
+    from . import joined
+
+    if not ctx.project_id:
+        raise JobError("Manca il progetto")
+    _read(ctx, 0.5)
+    p = ctx.store.get(ctx.project_id)
+    if not first or not then:
+        return {"pairs": joined.pairs(p)}
+    ctx.progress(0.55, "Cerco le due parole nel suono")
+    skip = 0.0
+    for turn in range(2):
+        made = joined.plan(p, first, then, until=until, breath=breath, voice_first=voice_first, voice_then=voice_then, skip=skip, band=band, cancelled=ctx.cancelled)
+        ctx.progress(0.75 + 0.1 * turn, "Riascolto l'aggancio")
+        with draft(ctx.store, p.id) as copy:
+            ctx.store.apply(copy, made["ops"], label="prova", author="sistema")
+            settle(ctx.store, copy, ctx.cancelled)
+            seen = joined.check(ctx.store.get(copy), made, ctx.cancelled)
+        if not (skip := joined.stuck(made, seen)):
+            break
+    ctx.check()
+    if seen["ok"]:
+        if ctx.store.get(p.id).revision != p.revision:
+            raise JobError("Il progetto è cambiato mentre preparavo l'aggancio: va rifatto")
+        ctx.store.apply(p.id, made["ops"], label=f"Aggancio: «{made['first'][-24:]}» / «{made['then'][:24]}»", author="claude")
+    return {**{k: v for k, v in made.items() if k != "ops"}, "applied": seen["ok"], "seen": seen}
+
+
+@job("request.check", heavy=True)
+def check_job(ctx: JobContext, action: str = "controlla", request: str = "", expects: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    from plak.attrezzi.handlers import codice_job
+    from plak.core import mixdown
+    from plak.core.draft import draft
+    from plak.core.handlers import settle
+
+    from . import asked
+
+    if not ctx.project_id:
+        raise JobError("Manca il progetto")
+    if action == "fissa":
+        data = {"projectId": ctx.project_id, "revision": ctx.store.get(ctx.project_id).revision, "request": " ".join(request.split())[:1200], "expects": asked.valid(expects)}
+    elif not (data := asked.load(ctx.store, ctx.project_id)):
+        raise JobError("Qui non c'è una richiesta fissata: prima serve l'azione «fissa»")
+    if any(e["tipo"] in asked.SUNG for e in data["expects"]):
+        _read(ctx, 0.4)
+    settle(ctx.store, ctx.project_id, ctx.cancelled)
+
+    def run(code: str) -> str:
+        return codice_job(SimpleNamespace(store=ctx.store, project_id=ctx.project_id, progress=lambda *_: None, check=ctx.check, cancelled=ctx.cancelled), code)["testo"]
+
+    compare = action != "fissa" and any(e["tipo"] == "uguale" for e in data["expects"])
+    with draft(ctx.store, data["projectId"], data["revision"]) if compare else nullcontext() as old:
+        exam = asked.Exam(ctx.store.get(ctx.project_id), mixdown.render, before=lambda: ctx.store.get(old) if old else None, run=run, cancelled=ctx.cancelled)
+        rows = []
+        for i, e in enumerate(data["expects"]):
+            ctx.check()
+            ctx.progress(0.4 + 0.58 * i / len(data["expects"]), "Controllo la richiesta")
+            rows.append(exam.look(e))
+    data = {**data, "rows": rows, "checked": time.time(), "action": action}
+    asked.save(ctx.project_id, data)
+    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows)}

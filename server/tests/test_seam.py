@@ -1,0 +1,262 @@
+"""Verifica di un passaggio: ogni difetto messo apposta si trova, e un montaggio pulito non ne inventa."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from plak.core import mixdown
+from plak.core.jobs import JobError
+from plak.core.models import SAMPLE_RATE as SR
+from plak.music import lyrics
+from plak.music.handlers import seam_job
+from plak.remix import seam
+from test_core_support import home, store  # noqa: F401
+
+FIRST = "questa sera sono assente e non dico aspettano tutti che esco".split()
+SECOND = "ho visto la tua tipa escort trappando come pablo pablo".split()
+
+
+def words(texts, start=0.5, step=0.5, length=0.4):
+    return [(start + i * step, start + i * step + length, t) for i, t in enumerate(texts)]
+
+
+def sing(said, seconds, freq=220.0):
+    out = np.zeros(int(seconds * SR), np.float32)
+    for a, b, _ in said:
+        t = np.arange(int((b - a) * SR)) / SR
+        edge = np.minimum(1, np.minimum(t, t[::-1]) / 0.01)
+        i = int(a * SR)
+        out[i:i + len(t)] += (0.2 * edge * (np.sin(2 * np.pi * freq * t) + 0.5 * np.sin(4 * np.pi * freq * t))).astype(np.float32)
+    return np.repeat(out[:, None], 2, 1)
+
+
+def tap(times, seconds, freq=180.0):
+    out = np.zeros(int(seconds * SR), np.float32)
+    n = int(0.08 * SR)
+    hit = 0.5 * np.sin(2 * np.pi * freq * np.arange(n) / SR) * np.exp(-np.arange(n) / (0.015 * SR))
+    for t in times:
+        i = round(t * SR)
+        out[i:i + n] += hit[:max(0, len(out) - i)].astype(np.float32)
+    return np.repeat(out[:, None], 2, 1)
+
+
+def pad(seconds, freq=300.0, amp=0.1):
+    return np.repeat((amp * np.sin(2 * np.pi * freq * np.arange(int(seconds * SR)) / SR)).astype(np.float32)[:, None], 2, 1)
+
+
+class Bench:
+    """Un progetto a 120 bpm con griglia da zero, montato una traccia alla volta."""
+
+    def __init__(self, store):
+        self.store, self.p = store, store.create("Prova", bpm=120)
+
+    def asset(self, audio, said=None):
+        asset = self.store.add_asset(self.p.id, audio)
+        if said is not None:
+            rows = [{"start": a, "end": b, "text": t, "sure": 0.9, "row": 0} for a, b, t in said]
+            lyrics.remember(asset.id, {"language": "it", "words": rows, "lines": lyrics.lines(rows), "version": lyrics.VERSION})
+        return asset.id
+
+    def track(self, name, role, clips, **more):
+        track = {"name": name, "kind": "audio", "role": role, "clips": clips, **more}
+        self.p = self.store.apply(self.p.id, [{"op": "track.add", "track": track}])
+        return self.p.tracks[-1].id
+
+    def look(self, at, around=4.0, heard=None):
+        ear = None if heard is None else (heard if callable(heard) else lambda audio, language: {"words": [{"text": t} for t in heard.split()]})
+        return seam.inspect(self.p, at, around, mixdown.render, ear)
+
+
+@pytest.fixture
+def bench(store):
+    b = Bench(store)
+    b.one = b.asset(sing(words(FIRST), 12), words(FIRST))
+    b.two = b.asset(sing(words(SECOND), 12, 330), words(SECOND))
+    return b
+
+
+def clip(asset, start, duration, offset=0.0, **more):
+    return {"assetId": asset, "start": start, "duration": duration, "offset": offset, **more}
+
+
+def kinds(r):
+    return [f["kind"] for f in r["faults"]]
+
+
+# --- parole ---
+
+def handoff(b, end=5.95, start=6.45, skip=None, **more):
+    """La prima voce finisce «esco» a 5,9; la seconda, da 6,45, comincia con «ho» a 6,5."""
+    b.track("Voce · Uno", "vocals", [clip(b.one, 0, end, **more)])
+    b.track("Voce · Due", "vocals", [clip(b.two, start, 5, start - 6 if skip is None else skip)])
+    b.track("Altro · Uno", "other", [clip(b.asset(pad(14)), 0, 12)])
+
+
+def test_cambio_pulito(bench):
+    handoff(bench)
+    r = bench.look(6.2, heard=" ".join(FIRST[4:] + SECOND[:7]))
+    assert r["faults"] == [] and r["verdict"].startswith("Il passaggio regge")
+    assert "fra «esco» (Uno) e «ho» (Due) passano 0,6 s" in r["notes"][0]
+    assert r["reading"]["like"] > 0.95 and not r["reading"]["missing"]
+
+
+def test_parola_tagliata_in_fondo_e_in_testa(bench):
+    handoff(bench, end=5.65, start=6.75)
+    r = bench.look(6.2)
+    one, two = sorted(r["faults"], key=lambda f: f["start"])
+    assert (one["word"], one["voice"], one["side"]) == ("esco", "Uno", "la fine") and one["lost"] == pytest.approx(0.25, abs=0.04)
+    assert (two["word"], two["voice"], two["side"]) == ("ho", "Due", "l'inizio") and two["lost"] == pytest.approx(0.25, abs=0.04)
+    assert one["severity"] == "grave" and one["remedy"]
+
+
+def test_dissolvenza_e_volume_spengono_la_parola(bench):
+    handoff(bench, end=5.95, fadeOut=1.0)
+    assert [f["word"] for f in bench.look(6.2)["faults"]] == ["esco"]
+    points = [{"time": 0, "value": 0}, {"time": 3.18, "value": 0}, {"time": 3.2, "value": -60}, {"time": 4.4, "value": -60}, {"time": 4.45, "value": 0}]
+    p = bench.p.tracks[0]
+    bench.p = bench.store.apply(bench.p.id, [{"op": "clip.update", "trackId": p.id, "clipId": p.clips[0].id, "patch": {"fadeOut": 0}},
+                                             {"op": "automation.set", "trackId": p.id, "param": "gainDb", "points": points}])
+    found = [f for f in bench.look(4)["faults"] if f["kind"] == "parola"]
+    assert [f["word"] for f in found] == ["non"]
+
+
+def test_clip_divise_non_sono_un_taglio(bench):
+    bench.track("Voce", "vocals", [clip(bench.one, 0, 3.2), clip(bench.one, 3.2, 2.5, 3.2), clip(bench.one, 5.7, 3, 5.7)])
+    assert bench.look(3.2)["faults"] == []
+
+
+def test_la_rilettura_pesa_i_tagli(bench):
+    handoff(bench, end=5.75)
+    alone = bench.look(6.2)["faults"][0]["severity"]
+    fine = bench.look(6.2, heard=" ".join(FIRST[4:] + SECOND[:7]))["faults"][0]
+    lost = bench.look(6.2, heard=" ".join(FIRST[4:-1] + SECOND[:7]))
+    assert alone == "media" and fine["severity"] == "lieve" and lost["faults"][0]["severity"] == "grave"
+    assert lost["reading"]["missing"][0]["text"] == "esco" and "words" not in lost["reading"]["missing"][0]
+    odd = bench.look(6.2, heard=" ".join(FIRST[4:-1] + ["escavatore"] + SECOND[:7]))
+    assert odd["reading"]["garbled"][0]["heard"] == "escavatore"
+
+
+def test_parole_coperte_dagli_effetti(bench):
+    """Se a secco si capisce è colpa del passaggio; se non si capisce nemmeno così è un limite di chi ascolta."""
+    handoff(bench)
+    bench.p = bench.store.apply(bench.p.id, [{"op": "effect.add", "target": bench.p.tracks[0].id, "effect": {"type": "delay", "params": {"timeMs": 300, "feedback": 0.5, "mix": 0.6}}}])
+    whole, short = (" ".join(x + SECOND[:7]) for x in (FIRST[4:], FIRST[4:-1]))
+    answers = iter([short, whole, short, short])
+    ear = lambda audio, language: {"words": [{"text": t} for t in next(answers).split()]}  # noqa: E731
+    assert [(f["kind"], f["start"]) for f in bench.look(6.2, heard=ear)["faults"]] == [("testo", 5.5)]
+    assert bench.look(6.2, heard=ear)["faults"] == []
+
+
+# --- voci insieme ---
+
+def test_voci_accavallate(bench):
+    handoff(bench, start=4.95, skip=0.45)
+    found = [f for f in bench.look(5.5)["faults"] if f["kind"] == "accavallate"]
+    assert len(found) == 1 and found[0]["start"] == pytest.approx(5.0, abs=0.06) and found[0]["end"] == pytest.approx(5.9, abs=0.06)
+    assert "esco" in found[0]["text"] and "ho visto" in found[0]["text"]
+
+
+def test_voce_bassa_o_eco_non_si_accavallano(bench):
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.95)],
+                effects=[{"type": "delay", "params": {"timeMs": 400, "feedback": 0.7, "mix": 0.7}}])
+    bench.track("Voce · Due", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    bench.track("Coro · Due", "vocals", [clip(bench.two, 2.45, 3, 0.45)], gainDb=-24)
+    assert "accavallate" not in kinds(bench.look(6))
+
+
+# --- buchi ---
+
+def test_silenzio_e_calo(bench):
+    b = pad(12)
+    a = bench.asset(b)
+    bench.track("Altro", "other", [clip(a, 0, 5.5), clip(a, 6.3, 5.7, 6.3)])
+    r = bench.look(6)
+    assert kinds(r) == ["buco"] and r["faults"][0]["start"] == pytest.approx(5.5, abs=0.1) and r["faults"][0]["severity"] == "media"
+    bench.track("Sotto", "pad", [clip(bench.asset(pad(12, 500, 0.012)), 0, 12)])
+    r = bench.look(6)
+    assert kinds(r) == ["buco"] and "cala" in r["faults"][0]["text"]
+    bench.track("Pieno", "keys", [clip(bench.asset(pad(12, 700)), 0, 12)])
+    assert bench.look(6)["faults"] == []
+
+
+def test_basso_che_manca(bench):
+    a, late = bench.asset(pad(20, 60)), pad(20, 60)
+    late[:int(9 * SR)] = 0
+    bench.track("Altro", "other", [clip(bench.asset(pad(20)), 0, 20)])
+    bench.track("Basso · Uno", "bass", [clip(a, 0, 6)])
+    two = bench.track("Basso · Due", "bass", [clip(bench.asset(late), 6, 14, 5)])
+    r = bench.look(6)
+    assert kinds(r) == ["buco"] and r["faults"][0]["text"].startswith("manca il basso per 4")
+    bench.p = bench.store.apply(bench.p.id, [{"op": "track.remove", "trackId": two}])
+    bench.track("Basso · Due", "bass", [clip(a, 6, 14, 5)])
+    assert bench.look(6)["faults"] == []
+
+
+# --- colpi ---
+
+def drums(b, late=0.0, second=None, first=None, together=True):
+    first = np.arange(0, 40, 0.5) if first is None else first
+    second = np.arange(0, 40, 0.5) if second is None else second
+    b.track("Batteria · Uno", "drums", [clip(b.asset(tap(first, 40)), 0, 24 if together else 19.98)])
+    b.track("Batteria · Due", "drums", [clip(b.asset(tap(second + 0.2, 41, 240)), 20 if not together else 16, 18, (20 if not together else 16) + 0.2 - late)])
+
+
+def test_colpi_doppi(bench):
+    drums(bench, late=0.05)
+    r = bench.look(20)
+    assert kinds(r) == ["colpi"] and r["faults"][0]["ms"] == pytest.approx(50, abs=5) and "batteria di Due arriva" in r["faults"][0]["text"]
+
+
+def test_il_tempo_scatta(bench):
+    drums(bench, late=0.05, together=False)
+    r = bench.look(20)
+    assert "colpi" in kinds(r) and next(f for f in r["faults"] if f["kind"] == "colpi")["ms"] == pytest.approx(50, abs=5)
+
+
+def test_swing_e_terzine_vanno_bene(bench):
+    beats = np.arange(0, 40, 0.5)
+    drums(bench, first=np.sort(np.r_[beats, beats + 0.25]), second=np.sort(np.r_[beats, beats + 0.333, beats + 0.167]))
+    assert kinds(bench.look(20)) == []
+
+
+# --- punto, lavoro, risposta ---
+
+def test_punto_d_incontro(bench):
+    handoff(bench)
+    assert seam.meeting(bench.p) == pytest.approx(6.45)
+    bench.p = bench.store.apply(bench.p.id, [{"op": "project.update", "patch": {"sections": [{"start": 0, "end": 6, "label": "Intro"}, {"start": 6, "end": 12, "label": "Strofa"}]}}])
+    assert seam.meeting(bench.p) == 6
+
+
+def test_lavoro(bench, monkeypatch):
+    heard = []
+
+    def recognise(audio, language="", hint="", progress=None, cancelled=None):
+        heard.append(len(audio))
+        said = SECOND if len(heard) == 1 else FIRST[4:] + SECOND[:7]
+        return {"language": "it", "version": lyrics.VERSION, "lines": [], "words": [{"start": a, "end": b, "text": t, "sure": 0.9, "row": 0} for a, b, t in words(said)]}
+
+    monkeypatch.setattr(lyrics, "recognise", recognise)
+    monkeypatch.setattr(lyrics, "ready", lambda: True)
+    handoff(bench, end=5.65)
+    lyrics._memory(bench.two).unlink()
+    seen = []
+    ctx = SimpleNamespace(store=bench.store, project_id=bench.p.id, cancelled=lambda: False, check=lambda: None, progress=lambda v, m=None: seen.append(v))
+    r = seam_job(ctx, around=4)
+    assert lyrics.known(bench.two) and len(heard) == 2 and r["at"] == pytest.approx(6.45) and kinds(r) == ["parola"]
+    assert seen == sorted(seen) and seen[-1] < 1
+    with pytest.raises(JobError, match="fuori dal brano"):
+        seam_job(ctx, at=99)
+
+    from plak.mcp import t_verifica
+    monkeypatch.setattr(t_verifica.studio, "project", lambda ref: bench.p.json_dict())
+    text = t_verifica.show({"projectId": bench.p.id, "result": r})
+    assert "Difetti: " in text.splitlines()[0] and "«esco»" in text and "Rimedio:" in text and "Testo sentito" in text and len(text) < 1500
+
+
+def test_senza_punto_lo_chiede(bench):
+    bench.track("Voce", "vocals", [clip(bench.one, 0, 9)])
+    ctx = SimpleNamespace(store=bench.store, project_id=bench.p.id, cancelled=lambda: False, check=lambda: None, progress=lambda *_: None)
+    with pytest.raises(JobError, match="Quale punto"):
+        seam_job(ctx)
+    assert seam_job(ctx, cursor=4, read=False, around=3)["at"] == 4

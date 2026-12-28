@@ -1,0 +1,231 @@
+"""Cosa c'è dentro due brani, frase per frase: dove la voce respira, quali melodie si somigliano, quale base regge una voce.
+
+Tutto si misura in battute del remix (la stessa griglia per tutti e due), sull'audio com'è negli originali.
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.signal import resample_poly
+
+from plak.core.models import SAMPLE_RATE, Project
+from plak.core.ops import DRUM_ROLES
+from plak.music import listen_harmony
+
+from .align import Pulse, Song
+
+GROUPS = ("vocals", "drums", "bass", "music")
+SLOTS = 8           # note: ottavi di battuta
+FINE = 32           # volume: trentaduesimi, per tagliare nei respiri
+PHRASE = 4          # battute di una frase
+
+
+def group(role: str) -> str | None:
+    if role in ("mix", "fx"):
+        return None
+    return "drums" if role in DRUM_ROLES else role if role in ("vocals", "bass") else "music"
+
+
+def stems(p: Project) -> Project:
+    """Solo le tracce separate che servono, accese. Se suona il brano intero le separate sono mute: valgono tutte."""
+    whole = any(t.role == "mix" and not t.mute and t.clips for t in p.tracks)
+    out = []
+    for g in GROUPS:
+        own = [t for t in p.tracks if t.clips and group(t.role) == g]
+        out += own if whole else [t for t in own if not t.mute] or own
+    order = {t.id: i for i, t in enumerate(p.tracks)}
+    return p.model_copy(update={"tracks": [t.model_copy(update={"mute": False, "solo": False}) for t in sorted(out, key=lambda t: order[t.id])]})
+
+
+@dataclass(slots=True)
+class Map:
+    """Un brano ascoltato battuta per battuta. L'indice 0 di ogni vettore è la battuta `song.first`."""
+    song: Song
+    notes: dict[str, np.ndarray]                    # gruppo → (ottavi, 12), ogni riga lunga 1 o zero
+    level: dict[str, np.ndarray]                    # gruppo → volume (trentaduesimi), 1 = forte per quel gruppo
+    lufs: dict[str, float]
+    used: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
+    words: list[tuple[float, float]] = field(default_factory=list)      # battute di ogni parola, se qualcuno le ha ascoltate
+
+    lines: list[tuple[float, float]] = field(default_factory=list)      # battute di ogni verso
+
+    @property
+    def bars(self) -> int:
+        return self.song.last - self.song.first
+
+    def has(self, g: str) -> bool:
+        return g in self.lufs
+
+    def loud(self, g: str, a: float, n: float) -> float:
+        i = int(round((a - self.song.first) * FINE))
+        piece = self.level[g][max(0, i):max(0, int(round(i + n * FINE)))] if self.has(g) else np.zeros(0)
+        return float(np.sqrt(np.mean(piece ** 2))) if len(piece) else 0.0
+
+    def sung(self, a: float, n: float) -> float:
+        """Quanta parte del tratto è cantata."""
+        i = int(round((a - self.song.first) * FINE))
+        piece = self.level["vocals"][max(0, i):max(0, int(round(i + n * FINE)))] if self.has("vocals") else np.zeros(0)
+        return float(np.mean(piece > 0.12)) if len(piece) else 0.0
+
+    def chroma(self, a: int, n: int, *groups: str) -> np.ndarray:
+        """(n * SLOTS, 12), già spostato della tonalità del remix; zero dove il brano non c'è."""
+        out = np.zeros((n * SLOTS, 12), np.float32)
+        i = (a - self.song.first) * SLOTS
+        for g in groups:
+            if g in self.notes:
+                lo, hi = max(0, i), min(len(self.notes[g]), i + len(out))
+                if hi > lo:
+                    out[lo - i:hi - i] += self.notes[g][lo:hi]
+        return np.roll(out, self.song.semitones, axis=1)
+
+    def breath(self, k: float, before: float, after: float) -> tuple[float, bool]:
+        """Il punto più silenzioso della voce attorno alla battuta `k`, e se è davvero un respiro."""
+        if not self.has("vocals"):
+            return k, True
+        soft = self.level["vocals"]
+        lo, hi = (int(round((k + d - self.song.first) * FINE)) for d in (-before, after))
+        at = np.arange(max(0, lo), min(len(soft) - 1, hi) + 1)
+        if not len(at):
+            return k, True
+        around = gaussian_filter1d(soft[max(0, at[0] - 4):at[-1] + 5], 1.0)[at[0] - max(0, at[0] - 4):][:len(at)]
+        spot = at / FINE + self.song.first
+        far = np.abs(spot - k)
+        for a, b in self.words:         # mai a metà di una parola
+            if b > spot[0] and a < spot[-1]:
+                around = around + 0.6 * ((spot > a + 0.01) & (spot < b - 0.01))
+        best = int(np.argmin(around + 0.12 * far))
+        return float(at[best] / FINE + self.song.first), bool(around[best] < 0.12)
+
+    def opens(self, k: float, before: float, after: float) -> tuple[float, bool]:
+        """Da dove far partire la voce attorno a `k`: dall'inizio di un verso se si sanno le parole, se no da un respiro."""
+        near = [i for i, (a, _) in enumerate(self.lines) if k - before <= a <= k + after]
+        if not near:
+            return self.breath(k, before, after)
+        i = min(near, key=lambda i: abs(self.lines[i][0] - k))
+        start = self.lines[i][0]
+        last = max((b for a, b in self.words if a < start - 0.01), default=start - 1)
+        return max(start - 0.08, min(start, (last + start) / 2)), True
+
+    def closes(self, k: float, before: float, after: float) -> tuple[float, bool]:
+        """Dove fermarla attorno a `k`: alla fine di un verso, se no in un respiro."""
+        near = [i for i, (_, b) in enumerate(self.lines) if k - before <= b <= k + after]
+        if not near:
+            return self.breath(k, before, after)
+        end = self.lines[min(near, key=lambda i: abs(self.lines[i][1] - k))][1]
+        then = min((a for a, b in self.words if a > end - 0.01), default=end + 1)
+        return min(end + 0.08, max(end, (end + then) / 2)), True
+
+    def holes(self, g: str, a: float, n: float) -> float:
+        """Quante battute del tratto sono vuote (0-1), se di solito quel gruppo suona."""
+        if not self.has(g):
+            return 0.0
+        return sum(self.loud(g, a + i, 1) < 0.15 for i in range(int(n))) / max(1, int(n))
+
+    def label(self, k: float) -> str:
+        t = (k + 0.5) * self.song.bar
+        return next((s["label"] for s in self.song.sections if s["start"] <= t < s["end"]), "")
+
+    def chorus(self, k: float, n: float) -> float:
+        a, b = k * self.song.bar, (k + n) * self.song.bar
+        inside = sum(max(0.0, min(b, s["end"]) - max(a, s["start"])) for s in self.song.sections
+                     if s["label"].lower().startswith(("ritornello", "chorus", "drop")))
+        return inside / (b - a)
+
+    def starts(self) -> list[int]:
+        """Le battute da cui si può ripartire senza spezzare il discorso: ogni quattro, contate da ogni sezione."""
+        out: set[int] = set()
+        edges = sorted({max(self.song.first, round(s["start"] / self.song.bar)) for s in self.song.sections} | {max(0, self.song.first)})
+        for a, b in zip(edges, [*edges[1:], self.song.last]):
+            out.update(range(a, b, PHRASE))
+        return sorted(k for k in out if k >= self.song.first)
+
+    def fresh(self, g: str, a: float, n: float) -> float:
+        """1 se il tratto non si è ancora sentito nel remix."""
+        heard = sum(max(0.0, min(a + n, y) - max(a, x)) for x, y in self.used.get(g, []))
+        return max(0.0, 1 - heard / n)
+
+    def spend(self, g: str, a: float, n: float) -> None:
+        self.used.setdefault(g, []).append((a, a + n))
+
+
+def listen(p: Project, beat: Pulse, song: Song, check=lambda: None) -> Map:
+    """`p` è l'originale con le sole tracce che servono (`stems`)."""
+    from plak.core import mixdown, paths
+    from plak.core.assets import loudness
+
+    notes, level, lufs = {}, {}, {}
+    scale = song.bar / song.ratio / beat.bar        # battute dell'originale per battuta del remix
+    edges = np.array([beat.seconds((song.first + i / FINE) * scale) for i in range((song.last - song.first) * FINE + 1)])
+
+    def one(g: str) -> None:
+        ids = [t.id for t in p.tracks if group(t.role) == g]
+        if not ids:
+            return
+        check()
+        audio = mixdown.render(p, track_ids=ids, apply_master=False)
+        loud = loudness(audio)
+        if loud is None or loud < -60:
+            return
+        lufs[g] = loud
+        mono = audio.mean(1)
+        at = np.clip((edges * SAMPLE_RATE).astype(int), 0, len(mono))
+        total = np.r_[0.0, np.cumsum(mono.astype(np.float64) ** 2)]
+        rms = np.sqrt(np.maximum(0, total[at[1:]] - total[at[:-1]]) / np.maximum(1, np.diff(at)))
+        level[g] = (rms / max(1e-9, float(np.percentile(rms, 95)))).astype(np.float32)
+        if g == "drums":
+            return
+        c = np.sqrt(listen_harmony.chroma(resample_poly(mono, 1, SAMPLE_RATE // listen_harmony.RATE).astype(np.float32)))
+        centre = (np.arange(c.shape[1]) * listen_harmony.HOP + listen_harmony.SIZE / 2) / listen_harmony.RATE
+        slots = np.searchsorted(edges[::FINE // SLOTS], centre) - 1
+        rows = np.zeros(((song.last - song.first) * SLOTS, 12), np.float32)
+        ok = (slots >= 0) & (slots < len(rows))
+        np.add.at(rows, slots[ok], c.T[ok])
+        size = np.linalg.norm(rows, axis=1, keepdims=True)
+        quiet = size < np.percentile(size, 90) * 0.03
+        notes[g] = np.where(quiet, 0, rows / np.maximum(size, 1e-9))
+
+    with ThreadPoolExecutor(max(1, min(3, paths.threads() - 1))) as pool:
+        list(pool.map(one, GROUPS))
+    return Map(song, notes, level, lufs)
+
+
+def alike(x: np.ndarray, y: np.ndarray) -> float:
+    """Quanto due pezzi lunghi uguale dicono la stessa cosa (0-1): metà le note in comune, metà come si muovono."""
+    return float(_pairs(x[None], y[None])[0, 0])
+
+
+def _pairs(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    def unit(a: np.ndarray) -> np.ndarray:
+        a = a.reshape(len(a), -1)
+        return a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+    same = unit(x) @ unit(y).T
+    moving = unit(x - x.mean(1, keepdims=True)) @ unit(y - y.mean(1, keepdims=True)).T
+    return np.clip(0.5 * same + 0.5 * moving, 0, 1)
+
+
+def twins(a: Map, b: Map, shift: int = 0, g: str = "music") -> list[tuple[float, int, int]]:
+    """Le frasi dei due brani che si somigliano di più: (somiglianza, battuta nel primo, battuta nel secondo)."""
+    if not (g in a.notes and g in b.notes):
+        return []
+    one, two = ([k for k in m.starts() if k + PHRASE <= m.song.last and m.loud(g, k, PHRASE) > 0.25] for m in (a, b))
+    if not one or not two:
+        return []
+    x = np.stack([a.chroma(k, PHRASE, g) for k in one])
+    y = np.roll(np.stack([b.chroma(k, PHRASE, g) for k in two]), shift, axis=2)
+    s = _pairs(x, y)
+    order = np.dstack(np.unravel_index(np.argsort(-s, axis=None), s.shape))[0]
+    return [(float(s[i, j]), one[i], two[j]) for i, j in order]
+
+
+def sits(voice: np.ndarray, bed: np.ndarray) -> float:
+    """Quanto una melodia sta sopra una base: a ogni mezza battuta, quante delle sue note sono anche sotto."""
+    half = SLOTS // 2
+    v, b = (z[:len(z) // half * half].reshape(-1, half, 12).sum(1) for z in (voice, bed))
+    v = v / np.maximum(v.sum(1, keepdims=True), 1e-9)
+    b = np.sqrt(b / np.maximum(b.max(1, keepdims=True), 1e-9))
+    weight = voice[:len(voice) // half * half].reshape(-1, half * 12).sum(1)
+    live = (weight > 0) & (b.sum(1) > 0)
+    return float(np.average((v * b).sum(1)[live], weights=weight[live])) if live.any() else 0.5

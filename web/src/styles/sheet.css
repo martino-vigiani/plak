@@ -1,0 +1,25 @@
+/* Lo spartito: carta al centro, comandi in una riga. */
+dialog.sheet { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0; background: light-dark(#f4f4f4, #0b0b0b); box-shadow: none; overflow: hidden; grid-template-rows: var(--bar) minmax(0, 1fr); transform: translateY(24px); }
+dialog.sheet[open] { display: grid; transform: none; }
+/* Lo spartito copre tutto: finita l'entrata lo studio sotto non si disegna più, e torna appena si chiude. */
+:root:has(dialog.sheet[open]) .studio { content-visibility: hidden; transition: content-visibility 240ms; transition-behavior: allow-discrete; }
+@starting-style { dialog.sheet[open] { transform: translateY(24px); } }
+.sheet > header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 0 16px 0 24px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.sheet h1 { font-size: 15px; font-weight: 600; }
+.sheet .seg label { padding: 0 14px; }
+.sheet .tools { grid-column: 3; display: flex; justify-content: flex-end; gap: 4px; }
+.sheet .paper { overflow: auto; padding: 24px 16px 48px; overscroll-behavior: contain; }
+.sheet .paper:focus-visible { outline: none; }
+.sheet .page { width: min(100%, 940px); aspect-ratio: 210 / 297; margin: 0 auto 20px; background: var(--raised); border-radius: 4px; box-shadow: 0 0 0 1px var(--line); content-visibility: auto; contain-intrinsic-size: auto 940px auto 1330px; }
+.sheet .page > svg { width: 100%; height: 100%; }
+.sheet .page svg { color: var(--ink); fill: currentColor; }
+.sheet g.measure { cursor: pointer; }
+.sheet g.note.now { color: var(--c); fill: var(--c); }
+.sheet .none { padding: 20vh 24px 0; text-align: center; font-size: 15px; }
+@media (max-width: 760px) {
+  .sheet > header { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 48px 44px; padding: 0 8px 0 16px; }
+  dialog.sheet { grid-template-rows: 96px minmax(0, 1fr); }
+  .sheet .tools { grid-column: 2; grid-row: 1; }
+  .sheet .seg { grid-column: 1 / -1; grid-row: 2; margin: 0 8px 8px 0; }
+  .sheet .paper { padding: 8px 8px 32px; }
+}

@@ -1,0 +1,160 @@
+"""Il registro di ogni richiesta a Claude, per capire dopo che cosa ha fatto e perché. Resta sul Mac, in `logs/claude/`.
+
+Una cartella a richiesta: `richiesta.json` (cosa gli è stato detto, istruzioni comprese), `eventi.jsonl` (tutto ciò che è passato, con
+l'istante), `prima.json` e `dopo/` (i progetti), `immagini/` (ciò che ha guardato), `leggi.md` (lo stesso, da leggere in fila)."""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+from ..core import paths
+from ..core.store import store as projects
+
+log = logging.getLogger("plak.agent")
+KEEP = 300          # richieste: le più vecchie se ne vanno
+NOISE = ("thinking_tokens", "status")       # conteggi che claude manda di continuo
+
+
+def _copy(source: Path, to: Path) -> None:
+    """Il progetto si riscrive sempre in un file nuovo: basta tenersi quello vecchio, senza scriverne un altro."""
+    try:
+        os.link(source, to)
+    except OSError:
+        shutil.copyfile(source, to)
+
+
+def folder() -> Path:
+    return paths.home() / "logs" / "claude"
+
+
+class Trace:
+    """Non fa mai fallire una richiesta: se non riesce a scrivere, smette."""
+
+    def __init__(self, project_id: str | None, request: dict[str, Any]) -> None:
+        self.at = time.time()
+        self.project_id = project_id
+        self.dir: Path | None = None
+        self._file = None
+        self._shots = 0
+        self._before: dict[str, float] = {}
+        try:
+            root = folder()
+            root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for old in sorted(p for p in root.iterdir() if p.is_dir())[:-KEEP]:
+                shutil.rmtree(old, ignore_errors=True)
+            stamp = time.strftime("%Y-%m-%d_%H.%M.%S", time.localtime(self.at)) + f".{int(self.at % 1 * 1000):03d}"
+            self.dir = root / f"{stamp}_{project_id or 'inizio'}"
+            self.dir.mkdir(mode=0o700)
+            self._write("richiesta.json", {"time": self.at, "projectId": project_id, **request})
+            self._before = self._projects()
+            if project_id and (source := paths.projects_dir() / project_id / "project.json").exists():
+                _copy(source, self.dir / "prima.json")
+            self._file = (self.dir / "eventi.jsonl").open("a", encoding="utf-8")
+        except OSError as exc:
+            self._stop(exc)
+
+    def event(self, event: dict[str, Any]) -> None:
+        # I pezzetti mentre scrive non servono: il blocco intero arriva subito dopo.
+        if self._file is None or event.get("type") == "stream_event" or event.get("subtype") in NOISE:
+            return
+        try:
+            self._file.write(json.dumps({"t": round(time.time() - self.at, 3), **self._light(event)}, ensure_ascii=False) + "\n")
+            self._file.flush()
+        except OSError as exc:
+            self._stop(exc)
+
+    def close(self, message: dict[str, Any], stderr: str = "") -> None:
+        if self._file is None or self.dir is None:
+            return
+        try:
+            self._file.close()
+            self._file = None
+            self._write("fine.json", {"seconds": round(time.time() - self.at, 1), "message": message, **({"stderr": stderr} if stderr else {})})
+            for name, when in self._projects().items():
+                if when != self._before.get(name):
+                    (self.dir / "dopo").mkdir(exist_ok=True)
+                    _copy(paths.projects_dir() / name / "project.json", self.dir / "dopo" / f"{name}.json")
+            (self.dir / "leggi.md").write_text(readable(self.dir), encoding="utf-8")
+        except (OSError, ValueError, KeyError) as exc:
+            self._stop(exc)
+
+    def _projects(self) -> dict[str, float]:
+        projects.flush()        # `project.json` può essere indietro di un minuto rispetto al giornale
+        return {p.parent.name: p.stat().st_mtime for p in paths.projects_dir().glob("prj_*/project.json")}
+
+    def _write(self, name: str, data: dict[str, Any]) -> None:
+        assert self.dir
+        (self.dir / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def _light(self, value: Any) -> Any:
+        """Le immagini diventano file: nel registro resta dove sono. Le firme dei pensieri non le legge nessuno."""
+        if isinstance(value, list):
+            return [self._light(x) for x in value]
+        if not isinstance(value, dict):
+            return value
+        data = value.get("data")
+        if isinstance(data, str) and len(data) > 2000 and self.dir:
+            self._shots += 1
+            kind = str(value.get("media_type") or value.get("mimeType") or "image/png").rsplit("/", 1)[-1]
+            path = self.dir / "immagini" / f"{self._shots:02d}.{kind if kind.isalnum() else 'bin'}"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(base64.b64decode(data))
+            return {**{k: v for k, v in value.items() if k != "data"}, "file": f"immagini/{path.name}"}
+        return {k: self._light(v) for k, v in value.items() if k != "signature"}
+
+    def _stop(self, exc: Exception) -> None:
+        log.warning("registro: smetto di scrivere, %s", exc)
+        if self._file:
+            self._file.close()
+        self._file = None
+
+
+def readable(where: Path) -> str:
+    asked = json.loads((where / "richiesta.json").read_text(encoding="utf-8"))
+    rows = [json.loads(line) for line in (where / "eventi.jsonl").read_text(encoding="utf-8").splitlines()]
+    end = json.loads((where / "fine.json").read_text(encoding="utf-8"))
+    head = [f"# {asked.get('text', '')}", "", f"{asked.get('model')} · impegno {asked.get('effort')} · {end['seconds']} s · progetto {asked.get('projectId')}", "",
+            "## Che cosa vedeva", "", asked.get("context") or "niente", ""]
+    tail = ["## Risposta", "", end["message"].get("answer") or end["message"].get("text") or "nessuna", *([f"\nErrore: {end['message']['error']}"] if end["message"].get("error") else [])]
+    return "\n".join([*head, "## Passo per passo", "", *steps(rows), *tail]) + "\n"
+
+
+def steps(rows: list[dict[str, Any]]) -> list[str]:
+    """Pensieri, parole, strumenti con ciò che hanno ricevuto e restituito, e quanto ci hanno messo. `t`: secondi dall'inizio."""
+    out: list[str] = []
+    began: dict[str, tuple[float, str]] = {}
+    last = 0.0
+    for r in rows:
+        if r.get("type") == "steer":
+            out += [f"### {r['t']:.0f}s · l'utente aggiunge", "", r.get("text") or "", ""]
+            continue
+        content = (r.get("message") or {}).get("content") if isinstance(r.get("message"), dict) else None
+        if not isinstance(content, list):
+            continue
+        t = r["t"]
+        for b in content:
+            kind = b.get("type")
+            if kind == "thinking":
+                out += [f"### {t:.0f}s · pensa ({t - last:.0f} s)", "", b.get("thinking") or "(testo non disponibile)", ""]
+            elif kind == "text" and r.get("type") == "assistant":
+                out += [f"### {t:.0f}s · dice", "", b["text"], ""]
+            elif kind == "tool_use":
+                began[b["id"]] = (t, b["name"].removeprefix("mcp__plak__"))
+                given = b["input"]
+                code = given.get("codice")
+                out += [f"### {t:.0f}s · usa {began[b['id']][1]}", "", "```json", json.dumps({k: v for k, v in given.items() if k != "codice"}, ensure_ascii=False, indent=1), "```", ""]
+                if code:
+                    out += ["```python", str(code), "```", ""]
+            elif kind == "tool_result":
+                start, name = began.get(b.get("tool_use_id", ""), (t, "?"))
+                body = b.get("content")
+                parts = [body] if isinstance(body, str) else [x.get("text") or f"[immagine {x.get('file') or (x.get('source') or {}).get('file', '')}]" for x in body or []]
+                out += [f"### {t:.0f}s · risponde {name} (in {t - start:.1f} s){' · ERRORE' if b.get('is_error') else ''}", "", "\n".join(parts), ""]
+        last = t
+    return out

@@ -1,0 +1,20 @@
+[package]
+name = "plak-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Mixer, effetti e limiter di Plak: una sola fonte DSP per browser (wasm) e mixdown (dylib)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.test]
+opt-level = 2

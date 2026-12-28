@@ -1,0 +1,11 @@
+# Venv dei trascrittori (models/transcribe/venv), separato da quello del demone. Bloccato in transcribe.lock.
+torch
+torchaudio
+transkun==2.0.1
+onnxruntime
+swift-f0==0.3.0
+soxr
+adtof-pytorch @ git+https://github.com/xavriley/ADTOF-pytorch@85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9
+mt3-infer==0.2.0
+transformers==4.40.2
+einops

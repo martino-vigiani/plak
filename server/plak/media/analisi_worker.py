@@ -1,0 +1,97 @@
+"""Processo dell'analisi (MLX). Si avvia da analysis.py; le reti e le scelte stanno in `musica`."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+import soxr
+
+from .musica import accordi, beat, forma, reti
+from .servizio import Contesto, condivisa, servi
+
+FINESTRA = 300 * 24_000   # l'encoder guarda al massimo cinque minuti alla volta, come in addestramento
+
+
+def converti(ctx: Contesto, cartella: str, dest: str) -> dict:
+    """Undici file, 2,9 GB, diventano uno da 1,4: solo ciò che serve, nella precisione in cui si usa."""
+    d = Path(cartella)
+    ss, ts = d / "sheetsage2-refined", d / "tsumugi-chords"
+    teste = {"beat": "beat-v7u", "melodia": "melody-m4", "massima": "chord-detail-c3", "sezioni": "section-s3", "tonalita": "key-k10"}
+    pesi = reti.converti(mx.load(str(ss / "sheetsage2/model.safetensors")),
+                         {n: mx.load(str(ss / f"heads/{f}.safetensors")) for n, f in teste.items()} | {"accordi": mx.load(str(ts / "chord-model.safetensors"))})
+    for f in ("semi_tables.npz", "chord_lm.npz"):
+        with np.load(ts / f) as z:
+            pesi |= {f"conta.{k}": mx.array(z[k].astype(np.float32)) for k in z.files}
+    tmp = Path(dest).with_suffix(".parte.safetensors")
+    mx.save_safetensors(str(tmp), pesi)
+    tmp.rename(dest)
+    return {}
+
+
+def _ascolta(ctx: Contesto, w: reti.Pesi, mono: np.ndarray) -> dict[str, np.ndarray]:
+    """Un passaggio dell'encoder, letto dalle tre teste: tutto a 25 Hz."""
+    encoder = reti.Encoder(reti.sotto(w, "encoder."))
+    teste = [reti.Testa(reti.sotto(w, n + ".")) for n in ("beat", "melodia", "massima")]
+    medie = mx.array([[1 / (b - a) if a <= i < b else 0.0 for i in range(reti.STATI)] for a, b in reti.GRUPPI])
+    miscele = mx.concatenate([medie, *(t.miscele for t in teste)])
+    finestre = range(0, len(mono), FINESTRA)
+    fatti, pezzi = 0, []
+
+    def passo() -> None:
+        nonlocal fatti
+        fatti += 1
+        ctx.avanza(0.05 + 0.55 * fatti / (len(finestre) * (reti.STATI - 1)), "Tempo e tonalità")
+
+    with ThreadPoolExecutor(2) as fili:
+        for a in finestre:
+            x, tieni = mono[a:a + FINESTRA], None
+            if len(x) <= 1024:                                             # un avanzo troppo corto per lo spettro
+                tieni, x = len(x) // 960, np.pad(x, (0, 24_000 - len(x)))
+            stati = encoder(mx.array(x), miscele, passo)
+            n, usciti = 3, []
+            for t in teste:
+                usciti.append(t(stati[n:n + len(t.miscele)], fili))
+                n += len(t.miscele)
+            b, m, c = usciti
+            bar, riga = b("bar"), m("line")
+            nota = mx.softmax(riga[:, :89], -1)
+            f = {"beat": mx.sigmoid(b("binary")[:, 2]), "downbeat": mx.sigmoid(b("binary")[:, 3]), "bar_beats": mx.softmax(bar[:, :16], -1),
+                 "beats_left": mx.softmax(bar[:, 16:32], -1), "bar_unit": mx.softmax(b("unit"), -1), "beat_offset": b("offset")[:, 0],
+                 "pitch": nota, "sung": (1 - nota[:, 0]) * mx.sigmoid(riga[:, -1]), "states": stati[:3].swapaxes(0, 1),
+                 "chord": mx.concatenate([mx.softmax(c("root"), -1), mx.softmax(c("bass"), -1), mx.sigmoid(c("tones"))], -1)}
+            mx.eval(f)
+            pezzi.append({k: np.array(v)[:tieni] for k, v in f.items()})
+    return {k: np.concatenate([p[k] for p in pezzi]) for k in pezzi[0]}
+
+
+def analizza(ctx: Contesto, audio: str, frame: int, pesi: str) -> dict:
+    """`audio`: nome della memoria comune, float32 stereo a 48 kHz, interlacciato. Restituisce i dati grezzi dei modelli, in secondi."""
+    ctx.avanza(0.02, "Tempo e tonalità")
+    w = mx.load(pesi)
+    x = np.frombuffer(condivisa(audio, frame * 8), np.float32).reshape(-1, 2)
+    f = _ascolta(ctx, {k: v for k, v in w.items() if not k.startswith(("accordi.", "conta."))}, soxr.resample(x.mean(1), 48_000, 24_000, "HQ").astype(np.float32))
+    w = {k: v for k, v in mx.load(pesi).items() if not k.startswith("encoder.")}   # l'encoder ha finito: la sua memoria torna al Mac
+    mx.clear_cache()
+    ctx.avanza(0.62, "Tempo e tonalità")
+    out = beat.segui(f) | {"keys": [], "sections": [], "chords": []}
+    b, primi = np.array(out["beats"]), np.array(out["downbeats"])
+    if len(b) < 2:
+        return out
+    d = forma.ingressi(f, b, primi)
+    bordi = np.append(b[d["inizi"]], max(frame / 48_000, b[-1]))
+    out["keys"] = forma.tonalita(reti.sotto(w, "tonalita."), d, bordi)
+    ctx.avanza(0.68, "Sezioni del brano")
+    out["sections"] = forma.sezioni(reti.sotto(w, "sezioni."), d, bordi)
+    ctx.avanza(0.7, "Accordi")
+    onda = np.ascontiguousarray(soxr.resample(x, 48_000, reti.ACCORDI_SR, "HQ").T.astype(np.float32))
+    p = accordi.probabilita(reti.Accordi(reti.sotto(w, "accordi.")), onda, out, lambda q: ctx.avanza(0.7 + 0.28 * q, "Accordi"))
+    out["chords"] = accordi.scegli(*p, out, accordi.tabelle({k: np.array(v).astype(float) for k, v in reti.sotto(w, "conta.").items()}))
+    mx.clear_cache()
+    return out
+
+
+if __name__ == "__main__":
+    mx.set_cache_limit(512 << 20)
+    servi({"analizza": analizza, "converti": converti}, quiete=2)

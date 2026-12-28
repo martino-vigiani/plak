@@ -1,0 +1,42 @@
+[project]
+name = "plak"
+version = "0.1.0"
+description = "Studio musicale locale: separa, modifica e crea musica insieme a Claude"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.168.5",
+    "httpx>=0.29.0",
+    "mcp>=2.4.1",
+    "mlx>=0.33.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pyloudnorm>=0.2.0",
+    "pyobjc-framework-soundanalysis>=13.1; sys_platform == 'darwin'",
+    "python-multipart>=0.0.37",
+    "scipy>=1.18.1",
+    "soundfile>=0.14.0",
+    "soxr>=1.2.0",
+    "uvicorn[standard]>=0.58.0",
+    "verovio>=6.5",
+    "yt-dlp[default]>=2026.12.12",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["plak"]
+
+[tool.uv]
+python-preference = "only-managed"   # con il Python di Homebrew il recinto degli attrezzi non parte
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]

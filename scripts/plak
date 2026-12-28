@@ -1,0 +1,20 @@
+#!/bin/bash
+# Comando `plak`. Si può collegare in ~/.local/bin: risolve i link per trovare il repo.
+set -e
+self="${BASH_SOURCE[0]}"
+while [ -L "$self" ]; do
+  dir="$(cd -P "$(dirname "$self")" && pwd)"
+  self="$(readlink "$self")"
+  [[ "$self" != /* ]] && self="$dir/$self"
+done
+server="$(cd -P "$(dirname "$self")/../server" && pwd)"
+python="$server/.venv/bin/python"
+if [ ! -x "$python" ]; then
+  uv="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin" command -v uv || true)"
+  if [ -z "$uv" ]; then
+    echo "Manca «uv», che serve per preparare Plak la prima volta. Si installa con: brew install uv" >&2
+    exit 1
+  fi
+  "$uv" sync --project "$server" --quiet
+fi
+exec "$python" -m plak.cli "$@"

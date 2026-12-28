@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Installa le librerie di strumenti di Plak, in modo ripetibile.
+
+  cd server && uv run python ../scripts/install-instruments.py            tutto
+  … --solo salamander,sso     solo alcune fonti        … --passo scarica|costruisci|tara|licenze|pulisci
+  … --blocca                  riscrive gli sha256 nel file delle fonti (dopo una verifica a mano)
+
+Gli archivi sono dati non fidati: si leggono, non si esegue nulla di ciò che contengono.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+QUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(QUI.parent / "server"))
+import certifi  # noqa: E402
+from plak.core.paths import cache_dir, instruments_dir  # noqa: E402
+
+FONTI = QUI / "install-instruments-fonti.json"
+SRC = cache_dir() / "instruments-src"
+AGENTE = "plak-installer/1.0"
+TLS = ssl.create_default_context(cafile=certifi.where())
+MAX_ESTRATTO = 6_000_000_000  # difesa dalle bombe di compressione
+
+
+def sha256(p: Path) -> str:
+    with p.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def impronta_cartella(d: Path) -> str:
+    """Una sola impronta per molti file: sha256 di (percorso, sha256) in ordine."""
+    h = hashlib.sha256()
+    for p in sorted(d.rglob("*")):
+        r = p.relative_to(d).as_posix()
+        if p.is_file() and not p.is_symlink() and not r.startswith(".git/"):
+            h.update(f"{r}\0{sha256(p)}\n".encode())
+    return h.hexdigest()
+
+
+def scarica_http(url: str, dest: Path) -> None:
+    """Riprende da dove era rimasto: alcuni server chiudono la connessione dopo pochi MB."""
+    if dest.exists():
+        return
+    parte = dest.with_name(dest.name + ".parte")
+    fermi, errore = 0, None
+    while True:
+        da = parte.stat().st_size if parte.exists() else 0
+        req = urllib.request.Request(url, headers={"User-Agent": AGENTE, **({"Range": f"bytes={da}-"} if da else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=60, context=TLS) as r:
+                if da and r.status != 206:
+                    da = 0
+                tot = da + int(r.headers.get("Content-Length") or 0)
+                with parte.open("ab" if da else "wb") as f:
+                    while blocco := r.read(1 << 16):
+                        f.write(blocco)
+        except urllib.error.HTTPError as e:
+            if e.code != 416:
+                raise
+            tot = da
+        except (OSError, http.client.HTTPException) as e:
+            tot, errore = -1, e
+        ora = parte.stat().st_size if parte.exists() else 0
+        if tot >= 0 and ora >= tot:
+            break
+        fermi = 0 if ora > da else fermi + 1
+        if fermi > 15:
+            raise RuntimeError(f"{url}: scaricamento fermo a {ora} byte ({errore})")
+        time.sleep(0.2 if ora > da else 4)
+    parte.rename(dest)
+
+
+def scarica_git(f: dict, dest: Path) -> None:
+    """Solo il commit indicato e solo i percorsi utili. Niente hook, niente filtri, niente symlink."""
+    if (dest / ".fatto").exists():
+        return
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+
+    def git(*a: str) -> None:
+        subprocess.run(["git", "-C", str(dest), "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
+                        "-c", "protocol.file.allow=never", "-c", "core.autocrlf=false", *a], check=True, env=env,
+                       stdout=subprocess.DEVNULL)
+    git("init", "-q")
+    git("remote", "add", "origin", f["url"])
+    if f.get("percorsi"):
+        git("sparse-checkout", "init", "--no-cone")
+        (dest / ".git/info/sparse-checkout").write_text("\n".join(f["percorsi"]) + "\n")
+    git("fetch", "-q", "--depth", "1", *(["--filter=blob:none"] if f.get("percorsi") else []), "origin", f["commit"])
+    git("checkout", "-q", "FETCH_HEAD")
+    shutil.rmtree(dest / ".git")
+    (dest / ".fatto").write_text(f["commit"])
+
+
+def dentro(base: Path, nome: str) -> Path | None:
+    """Percorso di estrazione sicuro, o None se il nome esce dalla cartella."""
+    if not nome or nome.startswith(("/", "\\")) or "\0" in nome or ":" in nome.split("/")[0]:
+        return None
+    p = (base / nome).resolve()
+    return p if p.is_relative_to(base.resolve()) else None
+
+
+def estrai(archivio: Path, dest: Path) -> None:
+    if (dest / ".fatto").exists():
+        return
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    tot = 0
+
+    def copia(src, nome: str, dimensione: int) -> None:
+        nonlocal tot
+        p = dentro(dest, nome)
+        if p is None:
+            raise RuntimeError(f"{archivio.name}: percorso sospetto {nome!r}")
+        tot += dimensione
+        if tot > MAX_ESTRATTO:
+            raise RuntimeError(f"{archivio.name}: contenuto troppo grande")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("wb") as out:
+            shutil.copyfileobj(src, out, 1 << 20)
+
+    if zipfile.is_zipfile(archivio):
+        with zipfile.ZipFile(archivio) as z:
+            for i in z.infolist():
+                if not i.is_dir() and (i.external_attr >> 28) != 0xA:  # niente symlink
+                    with z.open(i) as s:
+                        copia(s, i.filename, i.file_size)
+    else:
+        with tarfile.open(archivio) as t:
+            for m in t:
+                if m.isfile():  # niente link né dispositivi
+                    copia(t.extractfile(m), m.name, m.size)
+    (dest / ".fatto").write_text("ok")
+
+
+def scarica(fonti: list[dict], blocca: bool) -> None:
+    SRC.mkdir(parents=True, exist_ok=True)
+    for f in fonti:
+        t = time.time()
+        if f["tipo"] == "git":
+            d = SRC / f["id"]
+            scarica_git(f, d)
+            h = impronta_cartella(d)
+        else:
+            a = SRC / f["file"]
+            scarica_http(f["url"], a)
+            h = sha256(a)
+        if f["sha256"] and h != f["sha256"]:
+            if f["tipo"] == "git":
+                shutil.rmtree(SRC / f["id"], ignore_errors=True)
+            else:
+                (SRC / f["file"]).unlink(missing_ok=True)  # al prossimo giro si riscarica
+            raise SystemExit(f"{f['id']}: sha256 diverso da quello atteso.\n  atteso {f['sha256']}\n  trovato {h}")
+        if not f["sha256"] and not blocca:
+            raise SystemExit(f"{f['id']}: sha256 mancante nel file delle fonti")
+        f["sha256"] = h
+        if f["tipo"] == "http" and zip_o_tar(f["file"]):
+            estrai(SRC / f["file"], SRC / f["id"])
+        print(f"  ok {f['id']:32s} {h[:16]}  {time.time() - t:6.1f}s", flush=True)
+
+
+def zip_o_tar(nome: str) -> bool:
+    return nome.endswith((".zip", ".orgue", ".tar.xz", ".tar.gz"))
+
+
+def base() -> None:
+    """Il banco General MIDI e la risposta all'impulso della chiesa."""
+    import numpy as np
+
+    from plak.instruments.spazio import prepara_chiesa
+    d = instruments_dir()
+    shutil.copyfile(SRC / "MuseScore_General.sf2", d / "MuseScore_General.tmp")
+    (d / "MuseScore_General.tmp").replace(d / "MuseScore_General.sf2")
+    (d / "riverberi").mkdir(exist_ok=True)
+    x = prepara_chiesa(SRC / "minster1_000_ortf_48k.wav")
+    np.save(d / "riverberi" / "chiesa.npy", x)
+    print(f"  banco General MIDI e riverbero di chiesa ({len(x) / 48000:.1f} s)", flush=True)
+
+
+def licenze(fonti: list[dict]) -> None:
+    r = ["# Librerie di strumenti di Plak", "",
+         "Suoni liberi, usabili nella musica anche commerciale. Alcune licenze chiedono di citare l'autore se si ridistribuiscono i campioni.",
+         "La CC Sampling Plus 1.0 (Sonatina Symphonic Orchestra, G-Town Church) permette la musica, anche venduta, ma non l'uso in pubblicità.", "",
+         "| Libreria | Licenza | Autori | Fonte | sha256 |", "| --- | --- | --- | --- | --- |"]
+    for f in fonti:
+        dove = f["url"].removesuffix(".git") + (f"/tree/{f['commit']}" if f["tipo"] == "git" else "")
+        r.append(f"| {f['nome']} | {f['licenza']} | {f['credito']} | {dove} | `{f['sha256'][:16]}…` |")
+    r += ["", "Sintetizzatori, batterie elettroniche (808, 909, lo-fi, trap, house) e modelli a corda pizzicata: scritti per Plak.",
+          "I campioni sono stati tagliati, portati a 16 bit, intonati ad A440 e normalizzati; i set d'organo CC BY-SA mantengono la stessa licenza anche in questa forma.", ""]
+    (instruments_dir() / "LICENZE.md").write_text("\n".join(r))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--solo", default="")
+    ap.add_argument("--passo", choices=["scarica", "costruisci", "tara", "licenze", "pulisci"])
+    ap.add_argument("--blocca", action="store_true")
+    ap.add_argument("--tieni", action="store_true", help="non cancella gli archivi scaricati alla fine")
+    a = ap.parse_args()
+    tutte = json.loads(FONTI.read_text())
+    scelte = [f for f in tutte if not a.solo or f["id"] in a.solo.split(",")]
+    passi = [a.passo] if a.passo else ["scarica", "costruisci", "tara", "licenze"] + ([] if a.tieni else ["pulisci"])
+    for passo in passi:
+        print(f"== {passo}", flush=True)
+        if passo == "scarica":
+            try:
+                scarica(scelte, a.blocca)
+            finally:
+                if a.blocca:
+                    FONTI.write_text(json.dumps(tutte, ensure_ascii=False, indent=1) + "\n")
+        elif passo == "costruisci":
+            from plak.instruments import build
+            solo = set(a.solo.split(",")) if a.solo else None
+            if not solo or "base" in solo:
+                base()
+            build.costruisci(SRC, instruments_dir(), solo)
+        elif passo == "tara":
+            from plak.instruments import calibra
+            calibra.tara()
+        elif passo == "licenze":
+            licenze(tutte)
+        elif passo == "pulisci":
+            shutil.rmtree(SRC, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

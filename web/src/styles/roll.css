@@ -1,0 +1,20 @@
+.row.open::before, .row.open::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+.row.open::before { top: 0; }
+.row.open::after { bottom: 0; }
+.row.open .track-head { justify-content: flex-start; margin-right: 66px; padding-top: 6px; height: 84px; }
+.row.open .track-head .more { margin-right: -4px; }
+.roll-tasti { position: absolute; z-index: 1; left: calc(var(--head) - 56px); top: 0; }
+.roll-tasti.drums { left: var(--head); }
+.row.open:has(.roll.drums) .track-head { margin-right: 10px; }
+.roll { height: 100%; }
+.roll-keys { height: 100%; }
+.roll-keys:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.roll-bar { position: absolute; z-index: 3; top: 5px; right: 12px; left: 8px; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.roll-bar > * { pointer-events: auto; }
+.roll-bar .seg { margin-right: auto; background: light-dark(#f2f2f2, #1e1e1e); }
+.roll-bar .btn { height: 32px; background: var(--bg); }
+.roll-empty { position: absolute; left: 50%; top: 45%; translate: -50% 0; color: var(--ink-2); font-size: 15px; pointer-events: none; text-align: center; }
+@media (max-width: 760px) {
+  .row.open .track-head { height: auto; margin-right: 4px; padding-top: 0; justify-content: flex-start; }
+  .roll-tasti, .roll-tasti.drums { left: 0; top: 46px; }
+}

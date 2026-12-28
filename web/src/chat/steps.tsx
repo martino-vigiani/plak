@@ -1,0 +1,91 @@
+import { Check, ChevronRight, CircleAlert, GitBranch, Globe, Lightbulb } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useStore, type ChatMessage, type ChatPart, type ChatStep } from "../state/store.ts";
+import { cx, Icon } from "../ui/ui.tsx";
+
+/** Le frasi del server sono in prima persona («Leggo le note»); qui servono dopo «per». */
+const VERBS: Record<string, string> = Object.fromEntries(("Guardo guardare,Analizzo analizzare,Leggo leggere,Modifico modificare,Regolo regolare,Cambio cambiare,Scrivo scrivere,Creo creare,Genero generare,Ascolto ascoltare,"
+  + "Esporto esportare,Chiedo chiedere,Ripasso ripassare,Cerco cercare,Importo importare,Preparo preparare,Riascolto riascoltare,Prendo prendere,Studio studiare,Metto mettere,Riprendo riprendere,Tolgo togliere,"
+  + "Costruisco costruire,Provo provare,Elimino eliminare,Apro aprire,Sposto spostare,Aggiungo aggiungere,Spengo spegnere,Accendo accendere,Taglio tagliare,Ripeto ripetere,Silenzio silenziare,Riaccendo riaccendere,Faccio far,"
+  + "Seleziono selezionare,Accompagno accompagnare,Trascrivo trascrivere,Separo separare,Comando comandare,Ripristino ripristinare,Annullo annullare,Duplico duplicare,Lavoro lavorare,Porto portare,Confronto confrontare,"
+  + "Scelgo scegliere,Sistemo sistemare,Torno tornare").split(",").map((p) => p.split(" ") as [string, string]));
+const QUOTES = /«[^»]*»(?:, «[^»]*»)*/, WEB = new Set(["search_web", "read_web_page", "search_youtube"]), OWN = new Set(["custom_tools", "ask_user", ...WEB]);
+
+/** «Uso level_vocals» → «level_vocals», anche com'era scritto prima: «Uso l'attrezzo «…»». */
+const used = (label: string): string => label.slice(4).replace(/^l'attrezzo «(.*)»$/, "$1");
+
+/** Uno strumento che a Claude è mancato: l'ha lasciato scritto nelle proposte. */
+const IDEA = "Propongo uno strumento nuovo:";
+
+interface Row { id: string; name: string; label: string; key: string; n: number; bad: number; state: ChatStep["state"]; what: Set<string> }
+/** Ciò che Claude dice tra un passo e l'altro: sta coi passi, non con la risposta. */
+export interface Note { id: string; note: string }
+type Said = Extract<ChatPart, { kind: "text" }>;
+/** Un messaggio diviso in ciò che ha fatto, ciò che è nato e la risposta: solo quello che dice dopo l'ultimo passo. */
+export function divide(m: ChatMessage, live: boolean): { did: (ChatStep | Note)[]; born: ChatStep[]; answer: Said[] } {
+  const last = m.parts.findLastIndex((p) => p.kind === "step"), did: (ChatStep | Note)[] = [], born: ChatStep[] = [], answer: Said[] = [];
+  m.parts.forEach((p, i) => {
+    if (p.kind === "step") (stands(p.step) ? born : did).push(p.step);
+    else if (p.kind === "text") { if (i > last) answer.push(p); else did.push({ id: `n${i}`, note: p.text }); }
+  });
+  // Ha finito su un passo, senza altro da dire: vale l'ultima cosa che ha detto.
+  const n = answer.length || live || m.cancelled || m.error ? -1 : did.findLastIndex((x) => "note" in x);
+  if (n >= 0) answer.push({ kind: "text", text: (did.splice(n, 1)[0] as Note).note });
+  return { did, born, answer };
+}
+/** I passi uguali e vicini diventano uno. */
+export function rows(steps: (ChatStep | Note)[]): (Row | Note)[] {
+  const out: (Row | Note)[] = [];
+  for (const s of steps) {
+    if ("note" in s) { out.push(s); continue; }
+    const key = `${s.name} ${OWN.has(s.name) ? s.label : s.label.replace(QUOTES, "«»")}`, prev = out.at(-1), last = prev && "key" in prev ? prev : undefined, what = s.label.match(/«[^»]*»/g) ?? [];
+    if (last?.key === key) { last.n++; last.bad += Number(s.state === "error"); last.state = s.state; for (const w of what) last.what.add(w); }
+    else out.push({ id: s.id, name: s.name, label: s.label, key, n: 1, bad: Number(s.state === "error"), state: s.state, what: new Set(what) });
+  }
+  return out;
+}
+
+function Words({ row }: { row: Row }) {
+  const { name, n, what } = row, many = n > 1 && what.size > 1 && !OWN.has(name);
+  const label = many ? row.label.replace(QUOTES, `${what.size} tracce`) : row.label;
+  const [, first = "", rest = ""] = /^(\S+)(.*)$/s.exec(label) ?? [], verb = VERBS[first], times = n > (many ? what.size : 1) && <small>×{n}</small>;
+  if (label.startsWith(IDEA)) return <><span className="cut">{IDEA} <b>{label.slice(IDEA.length + 1)}</b></span>{times}</>;
+  if (first === "Uso") return <><span className="cut">Uso <b>{used(label)}</b></span>{times}</>;       // un attrezzo, col suo nome
+  if (!name || name === "wait_for_job" || (!verb && name !== "edit_project")) return <><span className="cut">{label}</span>{times}</>;
+  return <><span className="cut">Uso <b>{name}</b>{verb ? ` per ${verb}${rest}` : `: ${label.charAt(0).toLowerCase()}${label.slice(1)}`}</span>{times}</>;
+}
+
+export const THINKS: ChatStep = { id: "", name: "", label: "Ci penso", state: "run" };
+const LIVE = 3;       // quanti se ne vedono mentre Claude lavora
+const span = (s: number): string => (s < 60 ? `${Math.max(1, s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+/** Una fila di passi, con ciò che ha detto facendoli. Mentre crescono si vedono gli ultimi; finiti, stanno in una riga che si apre. */
+export function Steps({ steps, live, took, say, onToggle }: { steps: (ChatStep | Note)[]; live: boolean; took?: number; say: (text: string) => ReactNode; onToggle: () => void }) {
+  const [open, setOpen] = useState(false), list = rows(steps), real = list.filter((r) => "key" in r), total = real.reduce((s, r) => s + r.n, 0);
+  const from = open || list.length === 1 ? 0 : live ? Math.max(0, list.length - LIVE) : list.length;
+  const away = list.slice(0, from).reduce((s, r) => s + ("key" in r ? r.n : 0), 0), bad = real.reduce((s, r) => s + r.bad, 0), names = [...new Set(real.filter((r) => !r.label.startsWith(IDEA)).map((r) => (r.label.startsWith("Uso ") ? used(r.label) : r.name)))].filter(Boolean);
+  const fold = list.length > 1 && (!live || open || from > 0);
+  return (
+    <div className={cx("steps", open && "all")}>
+      {fold && (
+        <button type="button" className="did fold" aria-expanded={open} onClick={() => { onToggle(); setOpen(!open); }}>
+          <Icon icon={ChevronRight} size={14} />
+          <span className="cut">{live && !open ? (away ? `${away} ${away === 1 ? "passo" : "passi"} prima` : "Prima") : <>{total} {total === 1 ? "passo" : "passi"}{!live && took ? ` in ${span(took)}` : ""}<span className="with"> · {names.slice(0, 3).join(", ")}{names.length > 3 && ` e altri ${names.length - 3}`}</span></>}</span>
+          {bad > 0 && !live && <small>{bad} non {bad === 1 ? "riuscito" : "riusciti"}</small>}
+        </button>
+      )}
+      {/* La fila cresce solo in fondo: il posto fa da chiave, e il primo passo prende quello di «Ci penso». */}
+      {list.map((r, i) => "note" in r ? <p key={i} className={cx("did note", i < from && "away")} aria-hidden={i < from || undefined}><span className="cut">{say(r.note.replace(/\s+/g, " "))}</span></p> : (
+        <p key={i} className={cx("did", r.state, i < from && "away")} aria-hidden={i < from || undefined}>
+          {r.state === "run" ? <i className="pulse" /> : <Icon icon={r.bad === r.n ? CircleAlert : WEB.has(r.name) ? Globe : r.label.startsWith(IDEA) ? Lightbulb : Check} size={14} />}<Words row={r} />{r.bad > 0 && <small>{r.n === 1 ? "non riuscito" : `${r.bad} non ${r.bad === 1 ? "riuscito" : "riusciti"}`}</small>}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Ciò che resta in vista: un fork o un brano nato in questa risposta, e quello che si è risposto a una domanda. */
+export const stands = (s: ChatStep): boolean => !!s.made || (s.name === "ask_user" && s.state === "done" && !s.label.startsWith("Chiedo"));
+export function Stone({ step }: { step: ChatStep }) {
+  const here = useStore((s) => s.projectId), body = <><Icon icon={step.name === "manage_forks" ? GitBranch : Check} size={14} /><span className="cut">{step.label}</span></>;
+  return step.made && step.made !== here ? <a className="did stone" href={`#/p/${step.made}`}>{body}</a> : <p className="did stone">{body}</p>;
+}

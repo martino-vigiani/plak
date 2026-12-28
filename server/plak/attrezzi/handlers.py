@@ -1,0 +1,108 @@
+"""I lavori degli attrezzi: usarne uno su un progetto, e provarlo sul brano finto."""
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from plak.core.jobs import JobCancelled, JobContext, JobError, job
+
+_uno = threading.Lock()     # un attrezzo alla volta: ognuno può prendersi qualche GB
+
+
+def _turno(ctx: JobContext) -> None:
+    while not _uno.acquire(timeout=0.2):
+        ctx.check()
+
+
+@job("attrezzo")
+def attrezzo_job(ctx: JobContext, nome: str, parametri: dict[str, Any] | None = None) -> dict[str, Any]:
+    from . import recinto, scaffale
+    from .ospite import Ospite
+
+    if not ctx.project_id:
+        raise JobError("Manca il progetto su cui usare l'attrezzo")
+    a = scaffale.leggi(nome)
+    valori = scaffale.valori(a["parametri"], parametri)
+    _turno(ctx)
+    try:
+        if not a["serie"] and not (a["prova"] or {}).get("ok"):
+            ctx.progress(0.01, "Provo l'attrezzo")
+            esito = _prova(ctx, a)
+            if not esito["ok"]:
+                raise JobError(f"L'attrezzo «{nome}» non supera la sua prova: il progetto non è stato toccato", detail=esito["messaggio"])
+        ctx.progress(0.03, "Al lavoro")
+        ospite = Ospite(ctx.store, ctx.project_id, ctx.progress, annullato=ctx.cancelled)
+        try:
+            fatto = recinto.esegui(a["codice"], "esegui", valori, ospite, annullato=ctx.cancelled)
+        except BaseException as exc:
+            tolto = bool(ospite.passi) and ctx.store.retract(ctx.project_id, ospite.passi, f"Tolto ciò che «{nome}» aveva lasciato a metà")
+            if not isinstance(exc, recinto.AttrezzoError):
+                raise
+            raise JobError(f"L'attrezzo «{nome}» non è riuscito{": il progetto è tornato com'era" if tolto else ""}",
+                           detail="\n".join(x for x in (str(exc), exc.detail) if x)) from exc
+        return {"attrezzo": nome, "testo": fatto["testo"] or "Fatto.", "stampe": fatto["stampe"], "passi": len(ospite.passi)}
+    finally:
+        _uno.release()
+
+
+@job("attrezzo.codice")
+def codice_job(ctx: JobContext, codice: str, applica: bool = False) -> dict[str, Any]:
+    """Un programmino usa e getta. Di base lavora su una brutta copia, che poi si butta: sul progetto vero solo con `applica`."""
+    from contextlib import nullcontext
+
+    from plak.core.draft import draft
+
+    from . import recinto
+    from .ospite import Ospite
+
+    if not ctx.project_id:
+        raise JobError("Manca il progetto su cui lavorare")
+    if not isinstance(codice, str) or not codice.strip() or len(codice) > 60_000:
+        raise JobError("Il codice manca o è troppo lungo")
+    _turno(ctx)
+    try:
+        ctx.progress(0.03, "Al lavoro" if applica else "Provo su una copia")
+        with nullcontext(ctx.project_id) if applica else draft(ctx.store, ctx.project_id) as pid:
+            ospite = Ospite(ctx.store, pid, ctx.progress, annullato=ctx.cancelled)
+            try:
+                fatto = recinto.esegui(codice, "codice", {}, ospite, annullato=ctx.cancelled)
+            except BaseException as exc:
+                tolto = applica and bool(ospite.passi) and ctx.store.retract(pid, ospite.passi, "Tolto ciò che un programma aveva lasciato a metà")
+                if not isinstance(exc, recinto.AttrezzoError):
+                    raise
+                raise JobError(f"{exc}{". Il progetto è tornato com'era" if tolto else ""}", detail=exc.detail) from exc
+        return {"testo": fatto["testo"], "stampe": fatto["stampe"], "passi": len(ospite.passi), "applicato": applica}
+    finally:
+        _uno.release()
+
+
+@job("attrezzo.prova")
+def prova_job(ctx: JobContext, nome: str) -> dict[str, Any]:
+    """Una prova andata male è un risultato, non un guasto: dice cosa correggere."""
+    from . import scaffale
+
+    a = scaffale.leggi(nome)
+    _turno(ctx)
+    try:
+        return {"attrezzo": nome, **_prova(ctx, a)}
+    finally:
+        _uno.release()
+
+
+def _prova(ctx: JobContext, a: dict[str, Any]) -> dict[str, Any]:
+    from . import finto, recinto, scaffale
+    from .ospite import Ospite
+
+    if "def prova" not in a["codice"]:
+        return {"ok": True, "messaggio": "Non ha una prova."}
+    with finto.progetto(ctx.store, vuoto=scaffale.da_vuoto(a["codice"])) as pid:
+        try:
+            fatto = recinto.esegui(a["codice"], "prova", {}, Ospite(ctx.store, pid, lambda *_: ctx.check(), annullato=ctx.cancelled), annullato=ctx.cancelled)
+            esito = {"ok": True, "messaggio": "\n".join(x for x in (fatto["testo"], fatto["stampe"]) if x)}
+        except JobCancelled:
+            raise
+        except recinto.AttrezzoError as exc:
+            esito = {"ok": False, "messaggio": "\n".join(x for x in (str(exc), exc.detail) if x)}
+    if not a["serie"]:
+        scaffale.segna(a["nome"], a["codice"], esito["ok"], esito["messaggio"])
+    return esito

@@ -1,0 +1,17 @@
+# Ambiente del worker neurale (separato dal demone). Bloccato in requirements.lock:
+#   uv pip compile requirements.in -o requirements.lock --python-version 3.12 --generate-hashes
+torch>=2.9.1
+torchaudio>=2.9.1
+transformers>=4.51.0,<4.58.0
+diffusers>=0.37.0
+accelerate>=1.12.0
+mlx>=0.30
+einops>=0.8.1
+loguru>=0.7.3
+vector-quantize-pytorch>=1.27.15
+soundfile>=0.13.1
+soxr
+scipy
+safetensors
+huggingface-hub
+tqdm
