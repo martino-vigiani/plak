@@ -6,6 +6,24 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Italiano</b></p>
 
+## Cos'è
+
+Plak è un piccolo studio musicale che si apre nel browser. Gli si dà una canzone, lui la divide nei suoi strumenti, e da lì si può cambiare: abbassare la chitarra in un solo ritornello, mettere un organo al posto del pianoforte, unirla a un'altra canzone, oppure partire da zero con un beat.
+
+Non serve saper usare uno studio. Si dice che cosa si vuole sentire e Claude lo fa sulle tracce, sotto gli occhi. Chi preferisce può fare tutto anche a mano.
+
+## Cosa fa
+
+- **Divide una canzone in tracce**: voce, batteria, basso, chitarra, pianoforte e gli altri strumenti che riconosce. Trova anche tempo, tonalità, accordi e sezioni.
+- **Modifica**: tagliare, spostare, ripetere, sfumare, cambiare il volume in un punto solo, aggiungere riverbero, eco e altri effetti, cambiare tempo o tonalità.
+- **Cambia gli strumenti**: una traccia diventa note, e un altro strumento le suona.
+- **Fa remix di due canzoni**: la voce di una sul beat dell'altra, un passaggio dalla prima alla seconda, o un intreccio delle due. Tempo, tonalità e volume si allineano da soli.
+- **Crea musica da zero**: beat, o parti nuove che seguono gli accordi della canzone.
+- **Legge il testo**: si può chiedere dove viene cantata una frase, o tagliare proprio su una parola.
+- **Mostra lo spartito**: mano destra e sinistra per il pianoforte, da stampare o aprire in MuseScore.
+- **Tiene le versioni**: un'idea si prova in una variante e l'originale resta com'era. I suoni e i momenti che piacciono si salvano e si riusano in altre canzoni.
+- **Esporta** il brano intero o le singole tracce, in WAV, FLAC, MP3 o M4A.
+
 ## Installare
 
 Servono un Mac con Apple Silicon, [Homebrew](https://brew.sh) e, per la chat, [Claude Code](https://claude.com/claude-code).

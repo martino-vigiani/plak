@@ -6,6 +6,24 @@
 
 <p align="center"><b>English</b> · <a href="README.it.md">Italiano</a></p>
 
+## What it is
+
+Plak is a small music studio that opens in your browser. You give it a song, it takes the song apart into its instruments, and from there you can change it: turn the guitar down in one chorus, swap the piano for an organ, mix it with another song, or start a beat from nothing.
+
+You don't need to know how to use a studio. You say what you want to hear and Claude does it on the tracks, in front of you. If you prefer to do it yourself, everything can be edited by hand too.
+
+## What it does
+
+- **Splits a song into tracks**: vocals, drums, bass, guitar, piano and the other instruments it recognizes. It also finds tempo, key, chords and sections.
+- **Edits**: cut, move, repeat, fade, change volume in one spot only, add reverb, echo and other effects, change tempo or key.
+- **Changes instruments**: a track becomes notes, and another instrument plays them.
+- **Remixes two songs**: the vocals of one over the beat of the other, a transition between the two, or a mix of both. Tempo, key and volume line up by themselves.
+- **Makes music from scratch**: beats, or new parts that follow the chords of the song.
+- **Reads the lyrics**: ask where a line is sung, or cut right on a word.
+- **Shows sheet music**: right and left hand for the piano, to print or open in MuseScore.
+- **Keeps versions**: try an idea in a variant, the original stays as it was. Save the sounds and moments you like and use them in other songs.
+- **Exports** the whole song or the single tracks, in WAV, FLAC, MP3 or M4A.
+
 ## Install
 
 You need a Mac with Apple Silicon, [Homebrew](https://brew.sh) and, for the chat, [Claude Code](https://claude.com/claude-code).
@@ -40,7 +58,7 @@ Things you can ask:
 
 <img src="docs/images/details.png" alt="Sheet music and notes" width="100%">
 
-Everything can be undone, including what Claude does. Press `?` in the app for the shortcuts.
+Everything can be undone, including what Claude does. Press `?` in the app for the shortcuts. The rest is in the [manual](server/plak/mcp/USAGE.md).
 
 ## Good to know
 
