@@ -159,6 +159,7 @@ def measure(audio: np.ndarray, marks: np.ndarray, tonal: bool = True) -> np.ndar
 
 _kept: OrderedDict[str, dict[str, Any]] = OrderedDict()       # the last ones: a program is tried many times on the same song
 _one = threading.Lock()
+LONGEST = 20 * 60.0      # seconds, for whoever asks: a program or the page
 
 
 def read(project: Project, start: float, end: float, every: str | float = "beat", track_ids: list[str] | None = None, **call: Any) -> dict[str, Any]:
@@ -166,6 +167,8 @@ def read(project: Project, start: float, end: float, every: str | float = "beat"
     from plak.core.workers import workers
     from plak.music import lyrics
 
+    if end - start > LONGEST:
+        raise PlakError(t("Too much audio at once: at most 20 minutes"))
     same = {k: v for k, v in project.json_dict().items() if k in ("bpm", "timeSignature", "duration", "beats", "downbeats", "sections", "chords", "tracks", "master")}
     key = hashlib.sha256(json.dumps([same, start, end, str(every), track_ids, len(lyrics.sheet(project, None))], sort_keys=True).encode()).hexdigest()
     with _one:

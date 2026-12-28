@@ -224,5 +224,6 @@
  "Looking at the helpers": "Guardo gli aiutanti",
  "Preparing a helper": "Preparo un aiutante",
  "Fixing a tool": "Sistemo un attrezzo",
- "Trying {name} on a copy": "Provo {name} su una copia"
+ "Trying {name} on a copy": "Provo {name} su una copia",
+ "“{name}” was written by the user: only they change it. Use another name": "«{name}» l'ha scritto l'utente: lo cambia solo lui. Serve un altro nome"
 }

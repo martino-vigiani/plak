@@ -58,6 +58,7 @@ _FROM = re.compile(r"[\s,»\"”']*(?:da(?:i|l|gli)?|from|out of)\s+(?:(?:miei|m
                    r"(?:salvati|segnalibri|preferiti|saved(?: items| ones| sounds| list)?|bookmarks|favorites)\b" + _AFTER.format(why=""), re.I)  # it
 _TOOL = re.compile(r"(?:custom )?(?:attrezzo|tool)\b\s*(?:(?:chiamato|called|named)\b\s*)?[«\"“']?", re.I)  # it
 _TOOL_AFTER = re.compile(r"(?:[\"”'»]+\s*|\s+)(?:custom )?tool\b", re.I)
+_HELPER = re.compile(r"\b(?:aiutant[ei]|assistent[ei]|sub-?agent[ei]?|agent[ei]|helpers?|assistants?|(?:sub-?)?agents?)\b", re.I)  # it
 _NO = re.compile(r"\b(?:no|non|mai|senza|evit\w+|tien\w+|not|never|don|dont|cannot|can['’]t|cant|doesn|doesnt|didn|didnt|won['’]t|wont|shouldn|shouldnt|"  # it
                  r"isn|isnt|without|avoid\w*|keep\w*|unless)\b", re.I)
 
@@ -194,6 +195,12 @@ def may_discard(name: str) -> bool:
     after = rest[len(plain):]
     after = after[tail.end():] if (tail := _TOOL_AFTER.match(after)) else after
     return bool(_DONE.fullmatch(after))
+
+
+def may_keep_helper() -> bool:
+    """A helper stays for every conversation to come: only if one of the user's last messages speaks of one."""
+    messages = _messages()
+    return messages is None or any(_HELPER.search(m) for m in messages[-4:])
 
 
 def youtube_id(url: str) -> str | None:

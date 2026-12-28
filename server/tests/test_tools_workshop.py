@@ -117,3 +117,10 @@ def test_measures_are_true():
 def test_a_wrong_step_is_explained(store, song, every):  # noqa: F811
     with pytest.raises(PlakError):
         frames.edges(store.get(song), 0, 16, every)
+
+
+def test_a_very_long_stretch_is_refused(store, song):  # noqa: F811
+    from plak.music import frames
+
+    with pytest.raises(PlakError, match="20"):
+        frames.read(song if hasattr(song, "duration") else store.get(song), 0, 3 * 3600, "bar")

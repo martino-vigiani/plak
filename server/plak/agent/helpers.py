@@ -99,7 +99,8 @@ def listing() -> list[dict[str, Any]]:
         {"name": k, "description": t(b["says"]), "instructions": "", "can": b["can"], "model": b["model"], "builtin": True} for k, b in BUILTIN.items()]
 
 
-def save(name: Any, description: Any, instructions: Any, can: Any = "listen", model: Any = "") -> dict[str, Any]:
+def save(name: Any, description: Any, instructions: Any, can: Any = "listen", model: Any = "", author: str = "user") -> dict[str, Any]:
+    """`author`: who wrote it. Claude never writes over one the user wrote or corrected."""
     if not isinstance(name, str) or not NAME.fullmatch(name):
         raise PlakError(t("A helper’s name is lowercase, with _ between words: “bass_player” (2 to 40 characters)"))
     if name in BUILTIN:
@@ -113,9 +114,11 @@ def save(name: Any, description: Any, instructions: Any, can: Any = "listen", mo
         raise PlakError(t("The instructions are too long: at most {n} characters", n=LONG))
     if can not in CAN or (model or "") not in MODELS:
         raise PlakError(t("This helper isn’t valid"))
-    row = {"name": name, "description": description, "instructions": instructions, "can": can, "model": model or ""}
+    row = {"name": name, "description": description, "instructions": instructions, "can": can, "model": model or "", "author": "claude" if author == "claude" else "user"}
     with _one:
         rows = own()
+        if author == "claude" and any(r["name"] == name and r.get("author", "user") == "user" for r in rows):
+            raise PlakError(t("“{name}” was written by the user: only they change it. Use another name", name=name))
         if name not in {r["name"] for r in rows} and len(rows) >= MANY:
             raise PlakError(t("There are already {n} helpers: remove some first", n=MANY))
         write_json(_file(), [row, *(r for r in rows if r["name"] != name)])
@@ -144,7 +147,7 @@ def _agent(description: str, prompt: str, can: str, model: str, effort: str, tur
 
 def agents(env: dict[str, str], web: bool, models: dict[str, str]) -> dict[str, dict[str, Any]]:
     """The `--agents` object. `env`: the one of the chat's own MCP server."""
-    out = {r["name"]: _agent(r["description"], f"Who you are and how you work, written by the user:\n{r['instructions']}", r["can"], models.get(r["model"], ""), "medium",
+    out = {r["name"]: _agent(r["description"], f"Who you are and how you work, written by {'Claude for the user' if r.get('author') == 'claude' else 'the user'}:\n{r['instructions']}", r["can"], models.get(r["model"], ""), "medium",
                              60 if r["can"] == "make" else 30, env) for r in own()}
     out |= {k: _agent(b["for"], b["prompt"], b["can"], models.get(b["model"], ""), b["effort"], b["turns"], env) for k, b in BUILTIN.items() if web or b["can"] != "web"}
     return out

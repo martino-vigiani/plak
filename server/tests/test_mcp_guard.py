@@ -177,3 +177,10 @@ def test_the_last_project_is_not_a_name(chat):
 def test_a_tool_is_deleted_only_by_name(chat, said, yes):
     chat(said)
     assert guard.may_discard("trim-silences") is yes
+
+
+@pytest.mark.parametrize("said, kept", [(["fammi un aiutante che ascolta il basso"], True), (["make me a helper for drums", "yes"], True),
+                                        (["di cosa parla questa canzone?"], False), ([], False)])
+def test_un_aiutante_resta_solo_se_chiesto(chat, said, kept):
+    chat(*said)
+    assert guard.may_keep_helper() is kept

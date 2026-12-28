@@ -154,6 +154,7 @@ class HelperBody(Body):
     instructions: str = ""
     can: str = "listen"
     model: str = ""
+    author: Literal["user", "claude"] = "user"
 
 
 class UseBody(Body):
