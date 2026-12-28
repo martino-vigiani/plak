@@ -76,6 +76,7 @@ async function one(s: Step): Promise<string> {
 
 async function spot(s: Step, time: number): Promise<string> {
   if (!get().project) throw new Miss("No song is open on the page.");
+  if (layer() !== document.body) throw new Miss("Something is open over the song: close it first.");
   if (s.do !== "point" && s.do !== "click") throw new Miss("On a spot of the song you can only point or click.");
   if (s.trackId) await bring(rowOf(s.trackId));
   show(time, s.until);

@@ -15,14 +15,14 @@ MAP = """\
 - “Move slowly from one song's beat to the other's”, in a finished remix: `dissolve_beats`.
 - “The beat drops out and comes back in time”, “just the vocals, many times”, gate, club effect: `custom_tools` `run` `solo_chops`. The vocals carry on.
 - Joining two songs, mashup, remix: `remix_songs`.
-- Louder, quieter, remove a track, everywhere or at one point: `mix_tracks`. Cut, repeat, shorten: `edit_clips`.
+- Louder, quieter, remove a track, all along or at a point: `mix_tracks`. Cut, repeat, shorten: `edit_clips`.
 - What the lyrics say, where and how many times: `read_lyrics`, never guess.
 - “Try it without touching this one”, fork, variant: `manage_forks`. “Like my saved ones”, “like in the other project”: `manage_saved`.
 - Only the ear can judge: `ask_user`. “Show me where”: `use_screen`.
-- Disk space, cleanup: `get_status` `disk`.
+- Disk space: `get_status` `disk`.
 - Big request (“make it insane”), or an effect whose spot you pick: first `read_guide("arrangement")`.
 - Real instruments (strings, choir, bells): `find_instruments`, `write_part`. Risers, impacts, synths: `run_code` with `sounds`, after `read_guide("sounds")`.
-- Measuring, or what no tool does: `run_code`, tried on a copy, then applied. If you'll need it again: `custom_tools`."""
+- Measuring, or what no tool does: `run_code`, tried on a copy, then applied. To reuse it: `custom_tools`."""
 
 SOUND = """\
 Sound: song around -14 LUFS, true peak ≤ -1 dBTP. Room for the vocals, kick and bass split the frequencies, cut rather than add. An arrangement moves every 4-8 bars. Notes: `write_part`, `write_drums`, `create_beat`, `add_accompaniment`, `convert_track`. `generate_audio` only if the user asks for it.

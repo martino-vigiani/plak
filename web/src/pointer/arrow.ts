@@ -16,7 +16,7 @@ let trip: { x: number; y: number; began: number; ms: number; bend: number; done:
 
 /** How a hand moves: slow away, fast in the middle, slow to land. */
 const hand = (k: number): number => k * k * k * (10 + k * (6 * k - 15));
-const tip = (b: Box): [number, number] => [b.left + Math.min(b.width / 2, 160), b.top + b.height * (b.height > 60 ? 0.5 : 0.62)];
+const tip = (b: Box): [number, number] => [b.left + Math.min(b.width / 2, 160), b.top + b.height * (b.height > 60 ? 0.5 : 0.8)];
 
 function frame(now: number): void {
   raf = 0;

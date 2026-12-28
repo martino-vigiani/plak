@@ -30,12 +30,12 @@ export function Glyphs({ on, a, b }: { on: boolean; a: ReactNode; b: ReactNode }
 /** `other` è il segno dello stato premuto, quando è diverso da quello a riposo. */
 export function IconButton(p: {
   other?: LucideIcon; icon: LucideIcon; label: string; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; pressed?: boolean; keys?: string; small?: boolean; quiet?: boolean;
-  disabled?: boolean; size?: number; className?: string; style?: CSSProperties; menu?: boolean; ref?: Ref<HTMLButtonElement>;
+  disabled?: boolean; size?: number; className?: string; style?: CSSProperties; menu?: boolean; own?: boolean; ref?: Ref<HTMLButtonElement>;
 }) {
   const size = p.size ?? (p.small ? 16 : 18);
   return (
     <button ref={p.ref} type="button" className={cx("ico", p.small && "s", p.quiet && "quiet", p.className)} aria-label={p.label} aria-pressed={p.pressed}
-      aria-haspopup={p.menu ? "menu" : undefined} disabled={p.disabled} style={p.style} data-tip={p.label} data-keys={p.keys} data-yours={yours(p.icon)} onClick={p.onClick}>
+      aria-haspopup={p.menu ? "menu" : undefined} disabled={p.disabled} style={p.style} data-tip={p.label} data-keys={p.keys} data-yours={p.own ? "" : yours(p.icon)} onClick={p.onClick}>
       {p.other ? <Glyphs on={!!p.pressed} a={<Icon icon={p.icon} size={size} />} b={<Icon icon={p.other} size={size} />} /> : <Icon icon={p.icon} size={size} />}
     </button>
   );

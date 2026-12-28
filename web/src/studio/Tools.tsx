@@ -90,7 +90,7 @@ function Shelf({ tools, gone, ask, drop, keep, leave }: { tools: Tool[]; gone: s
       {stock.length > 0 && <section aria-labelledby="stock-t"><h2 id="stock-t">{t("Built in")}</h2><ul>
         <li>
           <div className="what"><b className="net"><Icon icon={web ? Globe : GlobeOff} size={16} />{NET}{!web && <small>{t("Off")}</small>}</b><p>{t("Searches the web and reads pages: techniques, styles, the stories behind songs. Claude also uses it on its own and cites its sources.")}</p></div>
-          <button type="button" className="btn" aria-label={t(web ? "Turn off web search" : "Turn on web search")} onClick={() => switchWeb(!web)}>{t(web ? "Turn off" : "Turn on")}</button>
+          <button type="button" data-yours="" className="btn" aria-label={t(web ? "Turn off web search" : "Turn on web search")} onClick={() => switchWeb(!web)}>{t(web ? "Turn off" : "Turn on")}</button>
           {web && <button type="button" className="btn line" aria-label={t("Use {name}", { name: NET })} onClick={() => ask(t("Search the web for "))}>{t("Use")}</button>}
         </li>
         {stock.map(row)}
