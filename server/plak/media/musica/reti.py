@@ -1,10 +1,10 @@
 """Le reti dell'analisi. Dentro ogni funzione `w` sono i pesi di quel pezzo, `p` il prefisso del nome.
 
 L'encoder lavora in float16: contro i conti esatti sbaglia un quarto del bfloat16 in cui girava con PyTorch, e costa uguale.
-Its large matrices are in 8 bits: on seven songs that moves its output by -41 dB, ten less than turning the song down by half a decibel does.
 Le teste lavorano in float32."""
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -24,8 +24,6 @@ STATI, LARGO = 25, 1024
 GRUPPI = ((0, 9), (9, 17), (17, 25))  # strati bassi, medi, alti: le tre medie che leggono sezioni e tonalità
 PEZZO, CONTESTO = 1500, 375           # le reti ricorrenti vanno a pezzi di 60 s con 15 s di contesto per lato
 
-GRUPPO = 64                           # weights that share one scale, in the 8-bit matrices
-
 Pesi = dict[str, mx.array]
 
 
@@ -33,16 +31,7 @@ def sotto(w: Pesi, p: str) -> Pesi:
     return {k[len(p):]: v for k, v in w.items() if k.startswith(p)}
 
 
-def _per(w: Pesi, p: str, x: mx.array) -> mx.array:
-    """x times the matrix `p`. The encoder's large ones are stored in 8 bits, and are used as they are."""
-    if p + ".scales" in w:
-        return mx.quantized_matmul(x, w[p + ".weight"], w[p + ".scales"], w[p + ".biases"], transpose=True, group_size=GRUPPO, bits=8)
-    return x @ w[p + ".weight"].T
-
-
 def _lin(w: Pesi, p: str, x: mx.array) -> mx.array:
-    if p + ".scales" in w:
-        return _per(w, p, x) + w[p + ".bias"]
     return mx.addmm(w[p + ".bias"], x, w[p + ".weight"].T)
 
 
@@ -94,9 +83,9 @@ def _conformer(w: Pesi, x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
     gira = lambda t: t * cos + mx.concatenate([-t[..., 32:], t[..., :32]], -1) * sin  # noqa: E731
     y = mx.fast.scaled_dot_product_attention(gira(q)[None], gira(k)[None], v[None], scale=0.125)[0]
     x = _lin(w, "attn.out", y.swapaxes(0, 1).reshape(x.shape)) + x
-    a, b = mx.split(_per(w, "conv.pointwise_in", _norma(w, "conv.norm", x)), 2, -1)
+    a, b = mx.split(_norma(w, "conv.norm", x) @ w["conv.pointwise_in.weight"].T, 2, -1)
     h = _conv(w, "conv.depthwise", (a * mx.sigmoid(b))[None], padding=15, groups=LARGO)[0]
-    x = _per(w, "conv.pointwise_out", _gelu(_norma(w, "conv.depthwise_norm", h))) + x
+    x = _gelu(_norma(w, "conv.depthwise_norm", h)) @ w["conv.pointwise_out.weight"].T + x
     x = x + 0.5 * ff("ffn2", _norma(w, "ffn2_norm", x))
     return _norma(w, "final_norm", x)
 
@@ -104,7 +93,7 @@ def _conformer(w: Pesi, x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
 class Encoder:
     def __init__(self, w: Pesi):
         self.w = sotto(w, "frontend.")
-        self.dtype = w["layers.0.attn.q.bias"].dtype
+        self.dtype = w["layers.0.attn.q.weight"].dtype
         self.stadi = [([sotto(w, f"stages.{s}.layers.{i}.") for i in range(n)], sotto(w, f"stages.{s}.")) for s, n in enumerate((3, 4, 5))]
         self.strati = [sotto(w, f"layers.{i}.") for i in range(STATI - 1)]
         self._convnext, self._conformer = mx.compile(_convnext), mx.compile(_conformer)
@@ -353,6 +342,31 @@ class Accordi:
         return mx.softmax(y[:, 38:783], -1), mx.softmax(y[:, 13:26], -1), mx.sigmoid(y[:, 783])
 
 
+_ALTRI_NOMI = tuple((re.compile(a), b) for a, b in (
+    (r"attn\.key_proj", "attn.k"), (r"attn\.query_proj", "attn.q"), (r"attn\.value_proj", "attn.v"), (r"attn\.out_proj", "attn.out"), ("attn_layer_norm", "attn_norm"),
+    (r"conv_module\.conv_block\.1\.", "conv.pointwise_in."), (r"conv_module\.conv_block\.3\.", "conv.depthwise."), (r"conv_module\.conv_block\.4\.1\.", "conv.depthwise_norm."),
+    (r"conv_module\.conv_block\.6\.", "conv.pointwise_out."), (r"conv_module\.layer_norm", "conv.norm"), (r"(ffn\d)\.w_", r"\1.fc"), (r"(ffn\d)_layer_norm", r"\1_norm"),
+    ("final_layer_norm", "final_norm")))
+
+
+def ritagliati(path: Path, tratti: tuple[tuple[int, int], ...]) -> Pesi:
+    """The tensors of a safetensors file of which only these stretches were downloaded, with the names of the original."""
+    out = {}
+    with io.BufferedReader(Ritaglio(path, tratti)) as f:
+        n = int.from_bytes(f.read(8), "little")
+        for k, t in json.loads(f.read(n)).items():
+            if k == "__metadata__":
+                continue
+            a, b = (8 + n + x for x in t["data_offsets"])
+            if not any(da <= a and b <= fin for da, fin in tratti):
+                continue
+            f.seek(a)
+            for altro, nostro in _ALTRI_NOMI:
+                k = altro.sub(nostro, k)
+            out[k] = mx.array(np.frombuffer(f.read(b - a), {"F16": np.float16, "F32": np.float32}[t["dtype"]]).reshape(t["shape"]))
+    return out
+
+
 def converti(encoder: Pesi, teste: dict[str, Pesi], dtype=mx.float16) -> Pesi:
     """I pesi com'escono da PyTorch, nella disposizione di queste reti e senza ciò che non serve. L'encoder passa in float16."""
     out = {}
@@ -376,55 +390,3 @@ def converti(encoder: Pesi, teste: dict[str, Pesi], dtype=mx.float16) -> Pesi:
                 v = v.transpose(0, 2, 3, 1)
             out[f"{nome}.{k}"] = v
     return out
-
-
-def stringi(w: Pesi) -> Pesi:
-    """As they are kept on the disk: the encoder's large matrices in 8 bits with a scale every `GRUPPO` weights, the heads in 16."""
-    out = {}
-    for k, v in w.items():
-        if k.startswith("encoder.layers.") and v.ndim == 2 and v.dtype == mx.float16 and k.endswith(".weight") and k[:-6] + "scales" not in w:
-            out[k], out[k[:-6] + "scales"], out[k[:-6] + "biases"] = mx.quantize(v, group_size=GRUPPO, bits=8)
-        else:
-            out[k] = v.astype(mx.float16) if v.dtype == mx.float32 and not k.startswith(("encoder.", "conta.")) else v
-    return out
-
-
-# The encoder as others publish it for MLX: 8 bits, this same layout, other names.
-_ALTRI_NOMI = [(re.compile(a), b) for a, b in (
-    (r"^feature_extractor\.mel_scale\.fb$", "frontend.mel_fb"), (r"^feature_extractor\.(spectrogram\.)?", "frontend."),
-    (r"^subsampling_module\.", "stages."), (r"\.resample_", ".down_"), (r"\.expand\.", ".fc1."), (r"\.project\.", ".fc2."), (r"\.grn\.weight", ".grn_gamma"), (r"\.grn\.bias", ".grn_beta"),
-    (r"\.(k|q|v)(ey|uery|alue)_proj\.", r".\1."), (r"\.out_proj\.", ".out."), (r"conv_module\.layer_norm", "conv.norm"), (r"conv_module\.", "conv."),
-    (r"(ffn\d)\.w_(\d)", r"\1.fc\2"), (r"_layer_norm\.", "_norm."))]
-
-
-def da_mlx(path: Path, tratti: tuple[tuple[int, int], ...]) -> Pesi:
-    """The encoder ready for `Encoder`, from the stretches that were downloaded."""
-    tipi, out = {"F16": np.float16, "F32": np.float32, "U32": np.uint32}, {}
-    with Ritaglio(path, tratti) as f:
-        n = int.from_bytes(f.read(8), "little")
-        indice = json.loads(_tutti(f, n))
-        for k, t in indice.items():
-            if not k.startswith("encoder."):
-                continue
-            a, b = t["data_offsets"]
-            f.seek(8 + n + a)
-            v = mx.array(np.frombuffer(_tutti(f, b - a), tipi[t["dtype"]]).reshape(t["shape"]))
-            k = k.removeprefix("encoder.")
-            for quale, come in _ALTRI_NOMI:
-                k = quale.sub(come, k)
-            if k.startswith("stages."):
-                v = v.astype(mx.float16)
-            out["encoder." + k] = v.reshape(-1) if ".grn_" in k else v
-    return out
-
-
-def _tutti(f, n: int) -> bytes:
-    """`n` bytes, across the stretches."""
-    pezzi = []
-    while n:
-        p = f.read(n)
-        if not p:
-            raise EOFError
-        pezzi.append(p)
-        n -= len(p)
-    return b"".join(pezzi)

@@ -50,7 +50,7 @@ def _separation(ident: str, name: str, what: str) -> Model:
 MODELS = (
     _separation("6stem", mark("Track separation##model"), mark("Splits a song into vocals, drums, bass, guitar, piano, and the rest")),
     _separation("mega", mark("Instrument recognition"), mark("Finds the other instruments in a song")),
-    _media("analysis", mark("Tempo and chords##model"), mark("Finds tempo, key, chords, and sections"), weights.ANALISI_8,
+    _media("analysis", mark("Tempo and chords##model"), mark("Finds tempo, key, chords, and sections"), weights.ANALISI_16,
            lambda: analysis.convertito().exists(), analysis.prepara, "media/analisi"),
     _separation("drums", mark("Drum splitting"), mark("Splits the drums into kick, snare, toms, hi-hat, and cymbals")),
     Model("notes", mark("Notes from audio"), mark("Turns a track into notes, for another instrument or for sheet music"), ("transcribe",),
@@ -108,31 +108,29 @@ def remove(ident: str) -> int:
     return freed
 
 
-def to_renew() -> list[Callable[[], object]]:
-    whole = [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and not fetching.settled(p)]
-    return ([lambda: analysis.rinnova()] if analysis.da_rinnovare() else []) + [lambda p=p: fetching.compact(p) for p in whole]
+def to_renew() -> list[Path]:
+    return [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and not fetching.settled(p)]
 
 
 _gave_up = False
 
 
 def renew(wait: Callable[[], bool]) -> bool:
-    """Whoever installed an earlier version gets the lighter files, made from the ones already there: a few seconds, nothing to download.
+    """Whoever installed an earlier version gets the same files, compressed on the disk: a few seconds, nothing to download, not a byte different.
 
-    `wait`: somebody is working or listening. True if something is left for later. The old files stay readable, so nobody has to wait for this."""
+    `wait`: somebody is working or listening. True if something is left for later. The files stay readable, so nobody has to wait for this."""
     global _gave_up
     if _gave_up or not removable():
         return False
-    for step in to_renew():
+    for path in to_renew():
         if wait():
             return True
         if shutil.disk_usage(paths.models_dir()).free < 3e9:
-            return False        # the new file is written beside the old one
-        try:
-            step()
-        except Exception:
-            log.warning("a model was not made lighter: it stays as it was", exc_info=True)
-            _gave_up = True     # not again until the next start: each try writes 800 MB
+            return False        # the new copy is written beside the old one
+        fetching.compact(path)
+        if not fetching.settled(path):
+            log.warning("a model was not made lighter: it stays as it was")
+            _gave_up = True     # not again until the next start: each try writes hundreds of MB
             return False
         pulizia.cambiati()
     return False

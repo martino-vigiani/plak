@@ -116,11 +116,14 @@ _TESTE = (
     _tsu("chord_lm.npz", "a801c54a78401a464d8546ae5ffade6d59fcf9f51f3e2c83d939e9ebdf34ab0f", 929_808),
     _tsu("semi_tables.npz", "c3d3fc2f38d79b617d27cc77f876792900b33f00d5e1741dd67f895450d3c1b9", 2_156),
 )
-# The encoder in 32 bits, and the same one in 8 bits: the original comes last here too.
 ENCODER = _ss2("sheetsage2/model.safetensors", "68ea331558421117c5cdffe7f26c80ed1296fca3780508b7262810915e90ff26", 2_708_194_940)
-ENCODER_8 = Peso("sheetsage2-refined/encoder-q8.tratti", _hf("VincentGOURBIN/sheetsage2-mlx-q8", "aaea443793fe72ac5f0cffa1f85055c9debaaac4", "model.safetensors"),
-                 "f0711ffd19dcf2647bb9bcb7e15576f72e195f717501f88a231c1a09c399d71c", 826_933_665, _NC, _tratti("encoder"))
-ANALISI, ANALISI_8 = (ENCODER, *_TESTE), (ENCODER_8, *_TESTE)
+# The same encoder in two halves: what somebody else already rounded to 16 bits just as the conversion does, and the rest (the first stages, and the
+# matrices of the attention, which differ there in the last bit) from the original. The converted file is the same, bit by bit.
+ENCODER_16 = (
+    Peso("sheetsage2-refined/encoder-16.tratti", _hf("VincentGOURBIN/sheetsage2-mlx-fp16", "a5a2a0c93098ab8acf98d00bedf028e167970dbf", "model.safetensors"),
+         "f7a99a0e2cda6fa18c90ecff69a205ea9b49c2033ebef9f9261e6cc32a8ba2e3", 959_222_960, _NC, _tratti("strati")),
+    Peso("sheetsage2-refined/encoder-32.tratti", ENCODER.url, "58e8066cd43e729dbb11ce2553cda33598987d2b4d53c2786e8ed6353e39d5e8", 611_622_424, _NC, _tratti("resto")))
+ANALISI, ANALISI_16 = (ENCODER, *_TESTE), (*ENCODER_16, *_TESTE)
 
 
 def cartella() -> Path:

@@ -1,4 +1,6 @@
 """L'analisi senza i suoi pesi: ciò che si calcola un passo alla volta, le scelte, la preparazione dei modelli."""
+import json
+
 import numpy as np
 import pytest
 
@@ -95,7 +97,36 @@ def test_models_are_prepared_once_and_the_originals_go(tmp_path, monkeypatch):
     analysis.prepara()
     analysis.prepara()
     assert made == ["converti"] and analysis.da_scaricare() == 0
-    assert not [p for p in weights.ANALISI_8 if (weights.cartella() / p.file).exists()]
+    assert not [p for p in weights.ANALISI_16 if (weights.cartella() / p.file).exists()]
+
+
+def test_the_two_halves_of_the_encoder_give_the_original(tmp_path):
+    """Every tensor from the source that has it already rounded, or from the original: the same names, shapes and bits as converting the original."""
+    import mlx.core as mx
+
+    from plak.media.musica import reti
+
+    rng = np.random.default_rng(3)
+    shapes = {"attn.q.weight": (6, 6), "ffn1.fc1.weight": (8, 6), "final_norm.weight": (6,), "conv.pointwise_in.weight": (12, 6, 1), "conv.depthwise.weight": (6, 1, 5)}
+    theirs = {"attn.q": "attn.query_proj", "ffn1.fc1": "ffn1.w_1", "final_norm": "final_layer_norm", "conv.pointwise_in": "conv_module.conv_block.1",
+              "conv.depthwise": "conv_module.conv_block.3"}
+    whole = {f"encoder.layers.0.{k}": mx.array(rng.normal(size=s).astype(np.float32)) for k, s in shapes.items()}
+    whole |= {"encoder.stages.0.weight": mx.array(rng.normal(size=(4, 4)).astype(np.float32)), "encoder.mel": mx.array(rng.normal(size=9).astype(np.float32))}
+    light = {"encoder.layers.0." + theirs[k.removesuffix(".weight")] + ".weight": whole[f"encoder.layers.0.{k}"].astype(mx.float16) for k in shapes}
+    light["encoder.layers.0.attn.query_proj.weight"] += 1          # not the same there: it must come from the original
+
+    def cut(name, tensors, wanted):
+        mx.save_safetensors(str(tmp_path / f"{name}.safetensors"), tensors)
+        data = (tmp_path / f"{name}.safetensors").read_bytes()
+        n = 8 + int.from_bytes(data[:8], "little")
+        spans = [(0, n), *sorted(tuple(n + x for x in t["data_offsets"]) for k, t in json.loads(data[8:n]).items() if wanted(k))]
+        (tmp_path / name).write_bytes(b"".join(data[a:b] for a, b in spans))
+        return reti.ritagliati(tmp_path / name, tuple(spans))
+
+    halves = cut("a", light, lambda k: "layers" in k and "query" not in k) | cut("b", whole, lambda k: "layers" not in k and k != "__metadata__" or "attn" in k)
+    out, expected = reti.converti(halves, {}), reti.converti(whole, {})
+    assert out.keys() == expected.keys()
+    assert all(out[k].dtype == v.dtype and np.array_equal(np.array(out[k]), np.array(v)) for k, v in expected.items())
 
 
 def test_key_is_written_like_its_chords():

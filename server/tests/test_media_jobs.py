@@ -91,7 +91,7 @@ def test_plain_import_never_downloads_models(manager, store, brano, monkeypatch)
     monkeypatch.delenv("PLAK_MODELS", raising=False)
     monkeypatch.setattr(weights, "scarica", vietato)
     r = manager.wait(manager.submit("import.file", {"path": str(brano), "separate": False}).id)
-    assert r.status == "done" and "2,9 GB" in r.result["warning"] and "analisi" in r.result["warning"]
+    assert r.status == "done" and "1,7 GB" in r.result["warning"] and "analisi" in r.result["warning"]
     assert len(store.get(r.result["projectId"]).tracks) == 1
 
 

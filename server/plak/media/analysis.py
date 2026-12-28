@@ -8,13 +8,12 @@ from __future__ import annotations
 import hashlib
 import re
 import sys
-import threading
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
-from plak.core import lang, paths, ram
+from plak.core import lang, ram
 from plak.core.fetching import fetching
 from plak.core.harmony import transpose_key
 
@@ -25,7 +24,6 @@ Progress = Callable[[float, str], None]
 Cancelled = Callable[[], bool]
 
 _processo = Processo("analisi", lambda: [sys.executable, "-m", "plak.media.analisi_worker"])
-_pesi = threading.Lock()        # whoever reads the file, and whoever puts another in its place
 
 
 def analyze(audio: np.ndarray, stems: dict[str, np.ndarray] | None = None, progress: Progress | None = None,
@@ -43,8 +41,7 @@ def analyze(audio: np.ndarray, stems: dict[str, np.ndarray] | None = None, progr
     prepara((lambda f, m: progress(0.0, m)) if progress else None, cancelled)
     with scambio(*audio.shape) as (nome, dove):
         dove[:] = audio
-        with _pesi:
-            grezzi = _processo.chiama("analizza", {"audio": nome, "frame": len(audio), "pesi": str(convertito())}, progress, cancelled)
+        grezzi = _processo.chiama("analizza", {"audio": nome, "frame": len(audio), "pesi": str(convertito())}, progress, cancelled)
     return traduci(grezzi, durata)
 
 
@@ -54,38 +51,14 @@ def _vuota() -> dict:
 
 # --- preparazione ----------------------------------------------------------------------------------
 
-def _file(precisione: str) -> Path:
-    impronta = hashlib.sha256("".join(p.sha256 for p in weights.ANALISI).encode()).hexdigest()[:12]
-    return weights.cartella() / "analisi" / f"{impronta}-{precisione}.safetensors"
-
-
 def convertito() -> Path:
-    """The file to read: the 8-bit one, or the 16-bit one of an earlier version until `rinnova` has gone by."""
-    nuovo, vecchio = _file("q8"), _file("f16")
-    return vecchio if vecchio.exists() and not nuovo.exists() else nuovo
-
-
-def da_rinnovare() -> bool:
-    """Only in Plak's own folder: elsewhere the earlier file is read as it is."""
-    return _file("f16").exists() and paths.ours(_file("f16"))
-
-
-def rinnova(cancelled: Cancelled | None = None) -> None:
-    """The 16-bit file of an earlier version becomes the 8-bit one, without downloading anything. It goes only once the new one is in its place."""
-    nuovo, vecchio = _file("q8"), _file("f16")
-    if not da_rinnovare() or not _pesi.acquire(blocking=False):
-        return                      # an analysis is running: another time
-    try:
-        if not nuovo.exists():
-            _processo.chiama("converti", {"fonte": "f16", "cartella": str(vecchio), "dest": str(nuovo)}, None, cancelled)
-        vecchio.unlink()
-    finally:
-        _pesi.release()
+    impronta = hashlib.sha256("".join(p.sha256 for p in weights.ANALISI).encode()).hexdigest()[:12]
+    return weights.cartella() / "analisi" / f"{impronta}-f16.safetensors"
 
 
 def da_scaricare() -> int:
     """MB che servono ancora prima di poter analizzare: 0 se è tutto pronto."""
-    return 0 if convertito().exists() else round(weights.mancano(weights.ANALISI_8) / 1e6)
+    return 0 if convertito().exists() else round(weights.mancano(weights.ANALISI_16) / 1e6)
 
 
 def prepara(progress: Progress | None = None, cancelled: Cancelled | None = None) -> None:
@@ -93,12 +66,13 @@ def prepara(progress: Progress | None = None, cancelled: Cancelled | None = None
     dest = convertito()
     if dest.exists():
         return
-    fonti = (weights.ANALISI_8, weights.ANALISI)
+    fonti = (weights.ANALISI_16, weights.ANALISI)
     with fetching("analysis") as tell:
         fonte = weights.scarica_una(fonti, lang.mark("the analysis models"), progress, cancelled, tell)
         if progress:
             progress(1.0, lang.t("Preparing the models, first time only"))
-        _processo.chiama("converti", {"fonte": "q8" if fonte is weights.ANALISI_8 else "f32", "cartella": str(weights.cartella()), "dest": str(dest)}, None, cancelled)
+        dest.parent.mkdir(exist_ok=True)
+        _processo.chiama("converti", {"cartella": str(weights.cartella()), "dest": str(dest), "intero": fonte is weights.ANALISI}, None, cancelled)
         weights.butta(*fonti)
 
 
