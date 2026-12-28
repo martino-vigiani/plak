@@ -87,7 +87,7 @@ function ModelRow({ m, job, sure, ask, wait, busy, get, drop }: { m: Model; job?
         : on ? <button type="button" className="btn" aria-label={t("Stop downloading {name}", { name: m.name })} onClick={() => void api.cancelJob(job.id).catch(() => {})}>{t("Cancel##job")}</button>
           : coming ? <span className="num size">{m.total ? `${num(part * 100, 0)}%` : ""}</span>
             : <>
-              {m.removable && m.state === "ready" && <button type="button" className="btn" disabled={wait} aria-label={t("Remove {name}", { name: m.name })} onClick={() => ask(true)}>{t(busy ? "Removing…" : "Remove")}</button>}
+              {m.removable && (m.state === "ready" || m.got > 0) && <button type="button" className="btn" disabled={wait} aria-label={t("Remove {name}", { name: m.name })} onClick={() => ask(true)}>{t(busy ? "Removing…" : "Remove")}</button>}
               {m.state === "missing" && <button type="button" className="btn line" aria-label={t("Download {name}", { name: m.name })} onClick={get}>{m.got ? t("Resume") : t("Download {size}", { size: bytes(m.download) })}</button>}
               {m.state === "ready" && <span className="num size">{bytes(m.size)}</span>}
             </>}

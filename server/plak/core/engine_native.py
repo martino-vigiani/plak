@@ -40,8 +40,6 @@ def _stale() -> bool:
 
 def _build() -> None:
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
-    if not Path(cargo).exists():
-        raise EngineError(lang.t("The audio engine is not built and Rust is not installed"))
     (ENGINE_DIR / "target").mkdir(exist_ok=True)
     with open(ENGINE_DIR / "target/.plak-build.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # un altro processo può averlo appena fatto
@@ -49,6 +47,8 @@ def _build() -> None:
             return
         env = {**os.environ, "PATH": f"{Path(cargo).parent}:{os.environ.get('PATH', '')}"}
         r = subprocess.run(["/bin/bash", str(ENGINE_DIR / "build.sh"), "native"], capture_output=True, text=True, env=env)
+        if r.returncode == 127:     # no cargo, and the one in prebuilt/ comes from other sources
+            raise EngineError(lang.t("The audio engine is not built and Rust is not installed"))
         if r.returncode != 0:
             raise EngineError(lang.t("Could not build the audio engine: {error}", error=r.stderr[-800:]))
         os.utime(DYLIB)  # cargo non lo tocca se il risultato è identico

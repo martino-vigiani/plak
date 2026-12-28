@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 here="$PWD"
+# Whatever serves only to install goes here, and goes away at the end: downloads, build tools, caches.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "Plak needs a Mac with Apple Silicon (M1 or later)." >&2; exit 1; }
@@ -14,17 +17,23 @@ say "Base programs"
 need() { command -v "$1" >/dev/null || missing+=("$2"); }
 missing=()
 need ffmpeg ffmpeg; need rubberband rubberband; need fluidsynth fluid-synth; need deno deno
-need uv uv; need node node; need cargo rust
-if [ ${#missing[@]} -gt 0 ]; then brew install "${missing[@]}"; else echo "already there"; fi
+need uv uv
+if [ ${#missing[@]} -gt 0 ]; then HOMEBREW_CACHE="$work/brew" brew install "${missing[@]}"; else echo "already there"; fi
 
 say "Server"
-(cd server && uv sync --no-dev)
+(cd server && UV_CACHE_DIR="$work/uv" uv sync --no-dev)
+# macOS keeps the packages compressed: half the space, the same bytes for whoever reads them.
+server/.venv/bin/python -c 'import sys, pathlib; from plak.core import fetching as f; p = pathlib.Path(sys.argv[1]); f.settled(p) or f.compact(p)' "$here/server/.venv"
 
 say "Audio engine"
 engine/build.sh native
 
 say "Interface"
-(cd web && npm ci --no-fund --no-audit && npm run build)
+# Built beside, and only with what deno.lock says, byte for byte: here just the result arrives.
+mkdir "$work/web"
+tar -C web --exclude ./node_modules --exclude ./dist -cf - . | tar -C "$work/web" -xf -
+(cd "$work/web" && export DENO_DIR="$work/deno" && deno install --quiet --frozen && deno task build)
+rm -rf web/dist && mv "$work/web/dist" web/dist
 
 say "plak command"
 mkdir -p "$HOME/.local/bin"
@@ -33,7 +42,7 @@ echo "$HOME/.local/bin/plak"
 
 if [ "${1:-}" = --instruments ]; then
   say "Instruments (about 6 GB)"
-  (cd server && uv run --no-dev python ../scripts/install-instruments.py)
+  server/.venv/bin/python scripts/install-instruments.py
 fi
 
 say "Ready"

@@ -141,3 +141,71 @@ def test_emptying_the_trash_leaves_the_rest(client):
     assert (trash / gone).exists()
     assert client.delete("/api/disk/trash").json()["freed"] > 0
     assert not (trash / gone).exists() and foreign.exists() and store.get(keep).name == "A"
+
+
+# --- who installed an earlier version -----------------------------------------------------------
+
+@pytest.fixture
+def earlier(home, monkeypatch):
+    from plak.media import analysis
+
+    monkeypatch.setattr(downloads, "_gave_up", False)
+    old, new = put(analysis._file("f16"), 2_000_000), analysis._file("q8")
+    asked = []
+
+    def convert(what, args, *_):
+        asked.append(args["fonte"])
+        assert args["cartella"] == str(old) and old.exists()
+        put(new, 1_000_000)
+
+    monkeypatch.setattr(analysis._processo, "chiama", convert)
+    return old, new, asked
+
+
+def test_earlier_weights_are_renewed_when_nobody_waits(earlier):
+    from plak.media import analysis
+
+    old, new, asked = earlier
+    assert analysis.convertito() == old and one("analysis")["state"] == "ready"
+    assert downloads.renew(lambda: True) and old.exists() and not asked       # somebody works or listens: later
+    assert not downloads.renew(lambda: False)
+    assert asked == ["f16"] and new.exists() and not old.exists() and analysis.convertito() == new
+    assert not downloads.to_renew() and not downloads.renew(lambda: False) and len(asked) == 1
+
+
+def test_a_renewal_that_fails_loses_nothing_and_does_not_insist(earlier, monkeypatch):
+    from plak.media import analysis
+
+    old, new, asked = earlier
+
+    def full(*_):
+        asked.append(1)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(analysis._processo, "chiama", full)
+    assert not downloads.renew(lambda: False) and not downloads.renew(lambda: False)
+    assert len(asked) == 1 and old.exists() and analysis.convertito() == old
+
+
+def test_a_renewal_yields_to_an_analysis_and_to_a_stop_in_the_middle(earlier):
+    from plak.media import analysis
+
+    old, new, asked = earlier
+    with analysis._pesi:
+        analysis.rinnova()
+    assert not asked and old.exists()
+    put(new, 1_000_000)             # stopped after writing the new one and before removing the old one
+    analysis.rinnova()
+    assert not asked and new.exists() and not old.exists()
+
+
+def test_the_round_comes_back_only_if_something_is_left(home, monkeypatch):
+    left, again = [True, False], []
+    p = pulizia.Pulizia(store, lambda: False, lambda: left.pop(0))
+    try:
+        monkeypatch.setattr(p, "fra_poco", lambda: again.append(1))
+        p._passa()
+        p._passa()
+        assert len(again) == 1 and not left
+    finally:
+        p.ferma()

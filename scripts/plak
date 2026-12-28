@@ -24,6 +24,6 @@ if [ ! -x "$python" ]; then
     fi
     exit 1
   fi
-  "$uv" sync --project "$server" --quiet
+  "$uv" sync --no-dev --project "$server" --quiet
 fi
 exec "$python" -m plak.cli "$@"
