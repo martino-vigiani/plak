@@ -303,3 +303,20 @@ def test_conversione_di_note_non_riascolta(monkeypatch):
     assert [n["pitch"] for n in made["notes"]] == [62, 66, 69, 74]
     assert [n["start"] for n in made["notes"]] == pytest.approx([0, 0.5, 1.0, 1.5], abs=0.02)
     assert (made["start"], made["gainDb"]) == (2.0, -5.0)
+
+
+def test_follows_the_chords_somebody_wrote_not_a_coarse_list():
+    """The list says Am for two bars, the piano plays Am, then F and G half a bar each: the new organ goes with the piano."""
+    from plak.core.models import Clip, Track
+
+    p = song(["Am"] * 4)
+    grid = Grid.of(p)
+    spans = accompany.timeline(p, grid, 0, p.duration)
+    assert accompany.as_played(spans, p, grid) is spans          # nobody plays chords yet: the list is all there is
+    played = [(0, 4, "Am"), (4, 6, "F"), (6, 8, "G"), (8, 16, "Am")]
+    p.tracks = [Track(id="trk_piano", name="Piano", kind="midi", instrument="piano.grand", clips=[Clip(id="clp_1", start=0, duration=p.duration, notes=[
+        Note(start=a * BEAT, duration=(b - a) * BEAT, pitch=48 + (pc - 48 % 12) % 12 + 12 * (i == 0), velocity=0.6) for a, b, name in played for i, pc in enumerate(parse_chord(name).pcs)])])]
+    heard = accompany.as_played(spans, p, grid)
+    assert [(s.beat, s.beat + s.beats, s.chord.root) for s in heard] == [(0, 4, 9), (4, 6, 5), (6, 8, 7), (8, 16, 9)]
+    organ, _ = accompany.write(p, ORGAN)
+    assert {n.pitch % 12 for n in organ if n.start < 6 * BEAT - 0.05 and n.start + n.duration > 4 * BEAT + 0.05} <= {5, 9, 0}
