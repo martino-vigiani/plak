@@ -315,6 +315,8 @@
  "“{name}” must be a number": "«{name}» deve essere un numero",
  "“{name}” isn’t installed: run scripts/install-instruments.py": "«{name}» non è installato: esegui scripts/install-instruments.py",
  "FluidSynth isn’t installed (brew install fluid-synth)": "FluidSynth non è installato (brew install fluid-synth)",
+ "Some instrument samples are damaged: run scripts/install-instruments.py --solo {name}": "Alcuni campioni degli strumenti sono rovinati: esegui scripts/install-instruments.py --solo {name}",
+ "There isn’t enough free space on the disk": "Non c'è abbastanza spazio libero sul disco",
  "The General MIDI bank won’t open: run scripts/install-instruments.py": "Il banco General MIDI non si apre: serve scripts/install-instruments.py",
  "The bank has no program {bank}:{program}": "Il banco non ha il programma {bank}:{program}",
  "Fixing the tempo needs Rubber Band (brew install rubberband)": "Per raddrizzare il tempo serve Rubber Band (brew install rubberband)",

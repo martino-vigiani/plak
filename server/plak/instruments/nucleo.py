@@ -72,24 +72,16 @@ def lib() -> C.CDLL:
     return L
 
 
-def _uscita(minimo: int, frame: int, massimo: int | None) -> np.ndarray:
+def uscita(minimo: int, frame: int, massimo: int | None) -> np.ndarray:
     n = max(minimo, frame)
     if massimo is not None:
         n = min(n, max(minimo, massimo))
     return np.zeros((n, 2), np.float32)
 
 
-def campionatore(voci: np.ndarray, minimo: int, massimo: int | None = None) -> np.ndarray:
-    voci = np.ascontiguousarray(voci)
-    fine = lib().ott_prepara(voci.ctypes.data, len(voci))
-    out = _uscita(minimo, fine, massimo)
-    lib().ott_campionatore(voci.ctypes.data, len(voci), out.ctypes.data, len(out))
-    return out
-
-
 def sintetizzatore(patch: np.ndarray, note: np.ndarray, minimo: int, massimo: int | None = None) -> np.ndarray:
     note = np.ascontiguousarray(note)
-    out = _uscita(minimo, lib().ott_fine_synth(patch.ctypes.data, note.ctypes.data, len(note)), massimo)
+    out = uscita(minimo, lib().ott_fine_synth(patch.ctypes.data, note.ctypes.data, len(note)), massimo)
     note = np.ascontiguousarray(note[note["inizio"] < len(out)])  # it
     lib().ott_synth(patch.ctypes.data, note.ctypes.data, len(note), out.ctypes.data, len(out))
     return out
@@ -97,7 +89,7 @@ def sintetizzatore(patch: np.ndarray, note: np.ndarray, minimo: int, massimo: in
 
 def corda(mod: np.ndarray, note: np.ndarray, minimo: int, massimo: int | None = None) -> np.ndarray:
     note = np.ascontiguousarray(note)
-    out = _uscita(minimo, lib().ott_fine_corda(mod.ctypes.data, note.ctypes.data, len(note)), massimo)
+    out = uscita(minimo, lib().ott_fine_corda(mod.ctypes.data, note.ctypes.data, len(note)), massimo)
     note = np.ascontiguousarray(note[note["inizio"] < len(out)])  # it
     lib().ott_corda(mod.ctypes.data, note.ctypes.data, len(note), out.ctypes.data, len(out))
     return out

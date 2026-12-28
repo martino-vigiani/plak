@@ -12,7 +12,7 @@ from plak.core.lang import t
 from plak.core.models import Note
 
 from . import catalog, fluid, organo, pacchi, spazio, suoni, trame
-from .nucleo import SR, VOCE, campionatore
+from .nucleo import SR
 
 CODA_MAX = {"p": 16, "o": 8, "g": 12, "s": 14, "c": 12, "t": 1}
 # pezzi mancanti in una batteria -> il parente più vicino
@@ -135,7 +135,7 @@ def _organo(note: list[Note], minimo: int, massimo: int, v: dict[str, Any]) -> n
             voci += pacchi.voci(p, registro, basse, guadagno=g * ped)
     if not voci:
         return np.zeros((minimo, 2), np.float32)
-    return _raccogli(campionatore(np.array(voci, VOCE), minimo, massimo))
+    return _raccogli(pacchi.suona(p, voci, minimo, massimo))
 
 
 _GRAVI = butter(2, 110, "low", fs=SR, output="sos")

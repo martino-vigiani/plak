@@ -221,7 +221,6 @@ def costruisci(src: Path, dest: Path, solo: set[str] | None = None) -> None:
         try:
             lavoro(p, src)
         except BaseException:
-            p.f.close()
-            p.tmp.unlink(missing_ok=True)
+            p.file.discard()
             raise
         print(f"{nome}: {p.chiudi() / 1e6:.0f} MB in {time.time() - t0:.0f} s", flush=True)

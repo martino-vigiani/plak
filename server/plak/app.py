@@ -718,9 +718,12 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
         store.busy = app.state.jobs.busy
         app.state.pulizia = pulizia.Pulizia(store, lambda: app.state.jobs.busy() or _answering())
         threading.Thread(target=app.state.pulizia.fai, name="pulizia", daemon=True).start()
+        from .instruments.conversion import Conversion
+        conversion = Conversion(lambda: app.state.jobs.busy() or _answering() or bool(app.state.hub.get_ui().get("playing")) or bool(getattr(store.renderer, "_running", None)))
         try:
             yield
         finally:
+            conversion.stop()
             app.state.hub.stop()
             app.state.pulizia.ferma()
             app.state.jobs.shutdown()
