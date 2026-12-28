@@ -25,7 +25,7 @@ from starlette.exceptions import HTTPException
 
 from .attrezzi import proposte, scaffale
 from .core import handlers as core_handlers
-from .core import files, jobs, paths, pulizia, saved
+from .core import files, jobs, lang, paths, pulizia, saved
 from .core.asks import Asks
 from .core.errors import NotFound, PlakError, detail_of, readable, unavailable
 from .core.guard import LocalOnly
@@ -617,11 +617,24 @@ async def health(request: Request):
         if lack := client.missing():
             gaps["neural"] = (unavailable("plak.neural.handlers"), f"manca {lack}")
     return {
-        "ok": True, "version": VERSION, "pid": os.getpid(),
+        "ok": True, "version": VERSION, "pid": os.getpid(), "language": lang.language(),
         "capabilities": {name: name not in gaps for name in (*MODULES, "agent", "engine")},
         "missing": {name: text for name, (text, _) in gaps.items()},
         "detail": {name: detail for name, (_, detail) in gaps.items()}, "jobs": sorted(jobs.REGISTRY),
     }
+
+
+@api.get("/settings")
+def get_settings():
+    return {"language": lang.language(), "languages": lang.LANGUAGES}
+
+
+@api.put("/settings")
+def put_settings(body: dict[str, Any]):
+    if body.get("language") not in lang.LANGUAGES:
+        raise PlakError(lang.t("Unknown language. Choose one of: {names}", names=", ".join(lang.LANGUAGES)))
+    lang.choose(body["language"])
+    return get_settings()
 
 
 @api.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

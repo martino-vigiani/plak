@@ -9,6 +9,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import FileResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .lang import language
+
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("font/woff2", ".woff2")
@@ -61,4 +63,5 @@ def dashboard(path: str) -> Response | None:
     index = root / "index.html"
     if "." in path.rsplit("/", 1)[-1] or not index.is_file():
         return None
-    return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    page = index.read_text().replace('<html lang="en">', f'<html lang="{language()}">', 1)
+    return Response(page, headers={"Cache-Control": "no-cache"}, media_type="text/html")
