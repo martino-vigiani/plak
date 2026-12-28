@@ -18,11 +18,11 @@ def livelli(x, bordi):
 def disegna(righe, per):
     """Una riga di cifre per traccia. `righe`: [(nome, livelli)], `per`: movimenti a battuta. Chi non suona mai non c'è."""
     forte = max([-120.0, *(v for _, db in righe for v in db)])
-    fatte = []
+    fatte, largo = [], min(24, max((len(nome) for nome, _ in righe), default=0))
     for nome, db in righe:
         segni = ["·" if v < max(FONDO, forte - PASSO * 9) else str(max(0, min(9, round(9 - (forte - v) / PASSO)))) for v in db]
         if set(segni) != {"·"}:
-            fatte.append(f"  {'|'.join(''.join(segni[i:i + per]) for i in range(0, len(segni), per))}  {nome}")
+            fatte.append(f"{nome[:largo]:<{largo}}  {'|'.join(''.join(segni[i:i + per]) for i in range(0, len(segni), per))}")
     return fatte
 
 
@@ -60,6 +60,6 @@ def test(o):
     tono = lambda da, a: np.stack([(0.3 * np.sin(2 * np.pi * 220 * t) * ((t >= da) & (t < a))).astype(np.float32)] * 2, 1)
     o.new_track("Choir", tono(8, 16), role="other")
     testo = run(o, "bar 3", "bar 8")
-    riga = next(r for r in testo.splitlines() if r.endswith("  Choir"))
-    assert riga.strip().startswith("····|····|") and "·" not in riga.split("|", 2)[2].split("  ")[0], testo
+    riga = next(r for r in testo.splitlines() if r.startswith("Choir  "))
+    assert riga.split("  ")[1].startswith("····|····|") and "·" not in riga.split("|", 2)[2], testo
     assert "bar 5 Choir" in testo, testo
