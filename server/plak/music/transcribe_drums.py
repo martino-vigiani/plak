@@ -1,6 +1,7 @@
 """ADTOF (Frame_RNN) without PyTorch: how much kick, snare, toms, hi-hat and cymbals are hitting, a hundred times a second.
 
 Rewritten from ADTOF-pytorch (github.com/xavriley/ADTOF-pytorch, from Mickael Zehren's ADTOF): same weights, same arithmetic.
+This file keeps the license of ADTOF, CC BY-NC-SA 4.0: not for commercial use. See THIRD_PARTY.md.
 """
 from __future__ import annotations
 

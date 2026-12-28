@@ -86,6 +86,6 @@ I modelli che dividono e analizzano la canzone girano sulla GPU del Mac con [MLX
 
 ## Licenza
 
-Il codice è [MIT](LICENSE). Modelli e campioni si scaricano a parte e tengono la loro licenza; alcuni vietano l'uso commerciale.
+Il codice è [MIT](LICENSE), tranne pochi file riscritti da altri progetti, elencati in [THIRD_PARTY.md](THIRD_PARTY.md) (la trascrizione della batteria non è per uso commerciale). Modelli e campioni si scaricano a parte e tengono la loro licenza; alcuni vietano l'uso commerciale.
 
 <sub>Il brano nelle schermate è «I Will Not Let You Let Me Down» di [Josh Woodward](https://www.joshwoodward.com/song/IWillNotLetYouLetMeDown), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Per lavorare al codice si parte da [AGENTS.md](AGENTS.md).</sub>

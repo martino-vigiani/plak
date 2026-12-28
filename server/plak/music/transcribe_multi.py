@@ -1,6 +1,6 @@
 """YourMT3+ (YPTF.MoE, 13 channels) in MLX: a mix of instruments becomes notes.
 
-Rewritten from the YourMT3 code (github.com/mimbres/YourMT3, Apache 2.0) in its mt3-infer edition (MIT): same weights,
+Rewritten from the YourMT3 code (huggingface.co/spaces/mimbres/YourMT3, Apache 2.0) in its mt3-infer edition (MIT), see THIRD_PARTY.md: same weights,
 same arithmetic, no PyTorch. The network writes tokens, `rows` turns them into notes.
 """
 from __future__ import annotations

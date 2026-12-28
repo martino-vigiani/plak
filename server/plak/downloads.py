@@ -109,29 +109,37 @@ def remove(ident: str) -> int:
     return freed
 
 
+def _smaller(path: Path) -> None:
+    fetching.compact(path)
+    if not fetching.settled(path):
+        raise OSError(f"{path.name} was not compressed")
+
+
 def to_renew() -> list[Callable[[], object]]:
     whole = [p for p in (separation.convertito("mega"), neural.root() / "venv") if p.exists() and paths.ours(p) and not fetching.settled(p)]
-    return [m.renew for m in (transcribe_env, lyrics) if m.to_renew()] + [lambda p=p: fetching.compact(p) for p in whole]
+    return [m.renew for m in (transcribe_env, lyrics) if m.to_renew()] + [lambda p=p: _smaller(p) for p in whole]
 
 
 _gave_up = False
 
 
 def renew(wait: Callable[[], bool]) -> bool:
-    """Whoever installed an earlier version gets the same files, compressed on the disk: a few seconds, nothing to download, not a byte different.
+    """Whoever installed an earlier version gets the lighter files, made from the ones already there: a few seconds, nothing to download,
+    the same numbers inside.
 
-    `wait`: somebody is working or listening. True if something is left for later. The files stay readable, so nobody has to wait for this."""
+    `wait`: somebody is working or listening. True if something is left for later. The old files stay readable, so nobody has to wait for this."""
     global _gave_up
     if _gave_up or not removable():
         return False
-    for path in to_renew():
+    for step in to_renew():
         if wait():
             return True
         if shutil.disk_usage(paths.models_dir()).free < 3e9:
-            return False        # the new copy is written beside the old one
-        fetching.compact(path)
-        if not fetching.settled(path):
-            log.warning("a model was not made lighter: it stays as it was")
+            return False        # the new files are written beside the old ones
+        try:
+            step()
+        except Exception:
+            log.warning("a model was not made lighter: it stays as it was", exc_info=True)
             _gave_up = True     # not again until the next start: each try writes hundreds of MB
             return False
         pulizia.cambiati()

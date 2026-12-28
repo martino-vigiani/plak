@@ -86,6 +86,6 @@ The models that split and analyze the song run on the Mac's GPU with [MLX](https
 
 ## License
 
-The code is [MIT](LICENSE). Models and samples are downloaded separately and keep their own licenses; some forbid commercial use.
+The code is [MIT](LICENSE), except for a few files rewritten from other projects, listed in [THIRD_PARTY.md](THIRD_PARTY.md) (the drum transcription is not for commercial use). Models and samples are downloaded separately and keep their own licenses; some forbid commercial use.
 
 <sub>Song in the screenshots: “I Will Not Let You Let Me Down” by [Josh Woodward](https://www.joshwoodward.com/song/IWillNotLetYouLetMeDown), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Working on the code? Start from [AGENTS.md](AGENTS.md).</sub>
