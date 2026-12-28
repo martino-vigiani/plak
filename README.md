@@ -36,7 +36,7 @@ cd plak
 plak
 ```
 
-The first song also downloads the audio models (about 5 GB, once).
+The first song also downloads the audio models (about 2.5 GB, once).
 For the sampled instruments (piano, strings, organ…, about 6 GB) run `./install.sh --instruments`.
 
 ## Use

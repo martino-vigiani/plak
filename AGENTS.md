@@ -10,7 +10,7 @@ A local music studio. Before touching anything: `docs/CONTRACT.md` (modules, dat
 - The test browser is always muted: `agent-browser --args "--mute-audio"`.
 
 Traps:
-- Changed `engine/src`: `scripts/heavy.sh engine/build.sh`, then build `web/`. Otherwise the browser plays the old engine.
+- Changed `engine/src`: `scripts/heavy.sh engine/build.sh`, build `web/`, and commit `engine/prebuilt` too. Otherwise the browser plays the old engine, and whoever installs without Rust cannot start.
 - Changed the sound of an instrument or of `stretch`: raise `RENDER_VERSION` in `core/rendering.py`, or the cache gives back the old one.
 - `web/dist` is what 4888 serves: a build arrives at the first reload.
 - The beat volumes (`music/patterns_levels.py`) depend on `instruments/taratura.json`: if it changes, they must be measured again. <!-- it -->

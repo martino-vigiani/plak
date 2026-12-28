@@ -36,7 +36,7 @@ cd plak
 plak
 ```
 
-Con la prima canzone si scaricano anche i modelli audio (circa 5 GB, una volta sola).
+Con la prima canzone si scaricano anche i modelli audio (circa 2,5 GB, una volta sola).
 Per gli strumenti campionati (pianoforte, archi, organo…, circa 6 GB): `./install.sh --instruments`.
 
 ## Usare
