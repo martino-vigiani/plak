@@ -172,14 +172,14 @@ def test_a_renewal_that_fails_loses_nothing_and_does_not_insist(earlier, monkeyp
     assert len(asked) == 1 and [f.read_bytes() for f in earlier] == before
 
 
-def test_the_round_comes_back_only_if_something_is_left(home, monkeypatch):
-    left, again = [True, False], []
-    p = pulizia.Pulizia(store, lambda: False, lambda: left.pop(0))
+def test_the_round_comes_back_soon_only_if_something_is_left(home, monkeypatch):
+    left, waits = [True, False], []
+    p = pulizia.Pulizia(store, lambda: False, dopo=lambda: left.pop(0))
     try:
-        monkeypatch.setattr(p, "fra_poco", lambda: again.append(1))
+        monkeypatch.setattr(p, "_arma", waits.append)
         p._passa()
         p._passa()
-        assert len(again) == 1 and not left
+        assert waits[0] == pulizia.QUIETE < waits[1] and not left
     finally:
         p.ferma()
 
