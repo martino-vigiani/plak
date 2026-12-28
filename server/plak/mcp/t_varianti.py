@@ -41,12 +41,12 @@ def varianti(action: Literal["create", "move", "tree"] = "tree", name: str = "",
     origin = studio.demone.get(f"/api/projects/{pid}")
     fresh = studio.demone.post(f"/api/projects/{pid}/fork", body)
     studio.open(fresh["id"])
-    where = f"Fork {header(fresh)}, born from {fmt.quote(origin['name'], 60)} ({pid})"
+    now = f"Yours to change: pass project=\"{fresh['id']}\" on every call" if helper.MODE else "You now work on the fork"
+    where = f"Fork {header(fresh)}, born from {fmt.quote(origin['name'], 60)} ({pid}). {now}"
     if action == "create":
-        now = f"Yours to change: pass project=\"{fresh['id']}\" on every call" if helper.MODE else "You now work on the fork"
-        return f"{where}. The starting path stays as it is. {now}."
+        return f"{where}; the starting path stays as it is."
     what = f" ({', '.join(fmt.quote(e['label'], 60) for e in moved[:6])})" if moved else ""
-    return f"{where}. The changes{what} are here now; the starting path went back to how it was before. You now work on the fork."
+    return f"{where}. The changes{what} are here now; the starting path went back to how it was before."
 
 
 def _tree(pid: str) -> str:

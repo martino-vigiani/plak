@@ -24,7 +24,7 @@ _DISK = {"progetti": "projects", "salvati": "saved", "cestino dei progetti": "pr
 def stato(disk: Literal["", "check", "clean"] = "") -> str:
     """What is open, and with `disk` how much disk Plak takes and its cleanup. Open: project, selected track, cursor, loop, jobs in progress. In Plak's chat <dashboard> already says it: here you also see the jobs.
 
-    disk: “check”: how much Plak takes and how much can be freed without losing anything; “clean”: removes work files and audio that nothing uses any more. Do it yourself, at the end of a job, after many tries, drafts or remixes. It does not touch projects, undo, saved items, exports or the trash: only the user deletes those."""
+    disk: “check”: how much Plak takes and how much can be freed without losing anything; “clean”: removes work files and audio that nothing uses any more, when the user asks: Plak already does it by itself. It does not touch projects, undo, saved items, exports or the trash: only the user deletes those."""
     studio.demone.ensure()
     if disk:
         return _spazio(disk == "clean")
@@ -72,7 +72,7 @@ def _spazio(libera: bool) -> str:
     lines.append(f"Plak takes {_byte(sum(d['voci'].values()))}: {', '.join(f'{_DISK.get(k, k)} {_byte(v)}' for v, k in voci)}. Free on disk: {_byte(d['liberi'])}.")  # it
     if not libera:
         n = sum(d["liberabili"].values())
-        lines.append(f"{_byte(n)} can be freed without losing anything: disk “clean”." if n >= 1e6 else "There is nothing to remove.")
+        lines.append(f"{_byte(n)} can be freed without losing anything, with disk “clean” if the user wants the space now." if n >= 1e6 else "There is nothing to remove.")
         lines.append("The trash empties itself after 7 days; before that, as with projects and models, only the user deletes it, from the three dots, “Disk space”.")
     return "\n".join(lines)
 
@@ -103,13 +103,13 @@ def progetti(action: Literal["list", "create", "open", "duplicate", "delete"] = 
             body["key"] = key
         made = studio.demone.post("/api/projects", body)
         studio.open(made["id"])
-        return f"Created {header(made)}. It is now the current project."
+        return f"Created {header(made)}. You now work on it."
     if not project and action == "delete":
         raise ToolError("To delete, give `project` (id or name).")
     found = studio.project(project)
     if action == "open":
         studio.open(found["id"])
-        return f"Opened {header(found)}."
+        return f"Opened {header(found)}. You now work on it."
     if action == "duplicate":
         copy = studio.demone.post(f"/api/projects/{found['id']}/duplicate")
         if name:
@@ -185,20 +185,23 @@ async def importa(ctx: Context, source: str, separate: bool = True, name: str = 
 def _imported(job: dict[str, Any], target: str | None) -> str:
     check(job)
     pid = (job.get("result") or {}).get("projectId") or job.get("projectId") or target
-    if pid:
-        studio.worked(pid, show=True) if pid == target else studio.open(pid)
+    where = ""
+    if pid and pid == target:
+        studio.worked(pid, show=True)
+    elif pid:
+        where = " " + studio.arrived(pid)
     if job["status"] != "done":
-        extra = f" Project {pid} exists already and its tracks arrive as they are ready." if pid else ""
+        extra = f" Project {pid} exists already and its tracks arrive as they are ready.{where}" if pid else ""
         return pending(job) + extra
     project = studio.project(pid or "")
     warning = (job.get("result") or {}).get("warning")
     note = f"\nWarning: {fmt.clean(warning, 200, quotes=True)}" if warning else ""
-    return f"Imported.\n{_tracks_line(project)}{note}\nNext step: `read_project`, then `listen_back`."
+    return f"Imported {_tracks_line(project, where)}{note}"
 
 
-def _tracks_line(project: dict[str, Any]) -> str:
+def _tracks_line(project: dict[str, Any], where: str = "") -> str:
     rows = [f"{fmt.quote(t['name'], 30)} {t['id']}{' (muted)' if t.get('mute') else ''}" for t in project["tracks"]]
-    return header(project) + "\nTracks: " + (", ".join(rows) or "none")
+    return header(project) + (f".{where}" if where else "") + "\nTracks: " + (", ".join(rows) or "none")
 
 
 @tool("separate_tracks")

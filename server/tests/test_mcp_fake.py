@@ -936,3 +936,42 @@ def test_remix_prove_idee_e_scene(fake, pair):
     ok("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "bars": 8, "base": 2, "voice": "alternate", "hook": True, "voice1_start": "taglia un dito"}])
     assert last()["scenes"] == [{"name": "A", "bars": 8, "base": 2, "voice": "alterna", "hook": True, "voiceAt": {"1": 42.0}}]
     assert "unknown colore" in bad("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "colore": 1}])
+
+
+def test_an_import_does_not_take_the_chat_away_from_its_song(fake, song, monkeypatch):
+    monkeypatch.setenv("PLAK_CHAT_PROGETTO", song.now().id)
+    monkeypatch.setattr(studio, "current", song.now().id)
+    text = ok("import_song", source="https://youtu.be/dQw4w9WgXcQ").splitlines()[0]
+    assert text.startswith("Imported “") and "You still work on “" in text and song.now().id in text
+    ok("mix_tracks", changes=[{"track": "basso", "volume_db": -4}])
+    assert song.track("Basso").gain_db == -4
+    # an empty song has nothing to go back to: the work moves
+    empty = fake.add("Vuoto", tracks=[])
+    monkeypatch.setattr(studio, "current", empty.id)
+    assert "You now work on it" in ok("import_song", source="https://youtu.be/dQw4w9WgXcQ").splitlines()[0]
+
+
+def test_which_song_goes_with_this_one(fake, song):
+    here = song.now()
+    fake.projects[here.id] = here.model_copy(update={"bpm": 140.0, "key": "A minor"})
+    for name, bpm, key in (("Mezza", 70.5, "C major"), ("Lontana", 105, "A minor"), ("Vicina", 133, "D minor"), ("Stonata", 140, "Eb major"), ("Brano × Mezza", 140, "A minor")):
+        p = fake.add(name, bpm=bpm, key=key)
+        fake.apply(p.id, [_audio_track("Mix", "mix")])
+    text = ok("remix_songs", type="ideas")
+    rows = [r for r in text.splitlines() if r.startswith("- ")]
+    assert "“Mezza”" in rows[0] and "1% slower, key fits, still to separate" in rows[0] and "“Vicina”" in rows[1] and "5% faster" in rows[1], text
+    assert "Lontana" not in text and "×" not in text and "Too far in tempo or key: 1" in text, text
+    for p in list(fake.projects.values()):
+        if p.name in ("Mezza", "Vicina", "Stonata"):
+            del fake.projects[p.id]
+    text = ok("remix_songs", type="ideas")
+    assert text.startswith("None of the user's songs fits") and "“Lontana”" in text and "33% faster" in text
+    assert "without `second`" in bad("remix_songs", type="weave")
+
+
+def test_a_queue_is_called_a_queue():
+    from plak.mcp.t_remix import mixed
+
+    how = {"songs": ["A", "B"], "together": 0.02, "over": [0.0, 0.05], "sung": [True, True], "changes": 1, "turns": 2, "whole": 2, "bars": 25.0, "kind": "queue"}
+    assert "ONE SONG AFTER THE OTHER" in mixed(how) and "1 sings over 2's backing for 0%" in mixed(how)
+    assert "every 2 bars" in mixed({**how, "kind": "ping-pong", "bars": 2.0}) and "ONE SONG" not in mixed({**how, "kind": "remix"}) and mixed(None) == ""

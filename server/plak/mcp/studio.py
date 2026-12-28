@@ -85,6 +85,15 @@ class Studio:
         if not os.environ.get("PLAK_CHAT_PROGETTO") and not helper.MODE:
             self.open(project_id, show)
 
+    def arrived(self, project_id: str) -> str:
+        """An imported song. In the chat of a song that has something in it the work stays there (the import is often half of a remix, and the
+        next calls would change the wrong song); otherwise it moves. Gives the sentence that says which."""
+        here = self.current if os.environ.get("PLAK_CHAT_PROGETTO") else None
+        if here and here != project_id and (mine := self.demone.get(f"/api/projects/{here}"))["tracks"]:
+            return f"You still work on {fmt.quote(mine['name'], 40)} ({here}): for the new song give project=\"{project_id}\" on every call, or `manage_projects` “open” it."
+        self.open(project_id)
+        return "You now work on it."
+
     def project_id(self, ref: str = "") -> str:
         """Id del progetto: quello indicato, se no quello aperto nella dashboard o l'ultimo usato."""
         if ref:

@@ -117,7 +117,7 @@ def _scenes(a: dict[str, Any], b: dict[str, Any], rows: list[dict[str, Any]]) ->
 
 
 @tool("remix_songs")
-async def remix(ctx: Context, second: str, first: str = "", type: Literal["overlay", "transition", "alternate", "weave", "ideas", "previews"] = "overlay",
+async def remix(ctx: Context, second: str = "", first: str = "", type: Literal["overlay", "transition", "alternate", "weave", "ideas", "previews", "report"] = "overlay",
                 from_second: list[str] | None = None, style: Literal["smooth", "filter", "echo", "bridge", "cut"] = "smooth",
                 bars: int = 0, first_point: str = "", second_point: str = "", shift: int = 0, versions: list[dict[str, Any]] | None = None,
                 scenes: list[dict[str, Any]] | None = None, bpm: float = 0, semitones: int | None = None, name: str = "") -> str:
@@ -127,11 +127,18 @@ async def remix(ctx: Context, second: str, first: str = "", type: Literal["overl
     - overlay: backing of the first + `from_second` (“vocals”, or track names).
     - transition: from the first you arrive at the second. With sung words at the points (“cut a finger” → “heading out”) the first voice ends there, the second comes in right after, the backings dissolve. Without words: `style` (bridge = drums only).
     - previews: 1-5 short transitions one after another, for the user to pick by ear. versions: [{after, then, bars?, shift?, name?}]; empty = the best rhymes.
-    - weave: creative remix in scenes: similar melodies lock together, verses take turns, risers and breaths. Plans the scenes itself; to set them, `scenes`: [{name, bars, base, drums, voice, hook, effect, turn, base_start, voice1_start, voice2_start}]; base/drums 1, 2 or empty; voice 1, 2, alternate, both; effect open, breathe, build, close (more in read_guide("usage", part="remix")).
+    - weave: creative remix in scenes, for “a remix” with no other word: whole verses, each voice also over the other's backing, backings that dissolve. Plans the scenes itself; to set them, `scenes`: [{name, bars, base, drums, voice, hook, effect, turn, base_start, voice1_start, voice2_start}]; base/drums 1, 2 or empty; voice 1, 2, alternate, both; effect open, breathe, build, close (more in read_guide("usage", part="remix")).
     - alternate: one piece each, `bars` long.
-    - ideas: creates nothing: similar melodies, clean verses, rhymes.
+    - ideas: creates nothing: similar melodies, clean verses, rhymes. Without `second`: which of the user's other songs fit, by tempo and key.
+    - report: how mixed a remix already made (`first`) is, or if it is one song after the other. If the track names don't say the song, `from_second` = those of the second.
     first_point / second_point: a time, a section or sung words. Empty = decided from the chords. shift: the second comes in that many beats earlier (-) or later (+): for “a bit earlier”, “a bit later”.
     bars: transition length, 8 if empty. semitones: for the second, empty = automatic."""
+    if type == "report":
+        return await _report(ctx, first, from_second)
+    if not second:
+        if type == "ideas":
+            return await anyio.to_thread.run_sync(_candidates, first)
+        raise ToolError("Give `second`. To choose it among the user's songs: type “ideas” without `second`.")
     mode = TYPES[type]
 
     def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -206,6 +213,73 @@ def _ideas(a: dict[str, Any], b: dict[str, Any], r: dict[str, Any]) -> str:
     return "\n".join(lines) + "\nThen: `remix_songs` type “weave” (also with your own `scenes`), or “previews” to let the user hear several transitions."
 
 
+CLOSE, FAR = 12, 4       # % of tempo change that still sounds natural; semitones a voice can move
+
+
+def _move(a: str, b: str) -> int | None:
+    """The fewest semitones that bring `b` on the notes of `a`, or all but one (as `remix/match.py`, which would load numpy here)."""
+    from plak.music.theory import parse_key, scale_pcs
+
+    if not parse_key(a) or not parse_key(b):
+        return None
+    one, two = set(scale_pcs(a)), scale_pcs(b)
+    return min((s for s in range(-6, 7) if len(one & {(x + s) % 12 for x in two}) >= 6), key=abs)
+
+
+def _candidates(first: str) -> str:
+    """The user's other songs, the ones that fit best first: tempo change (80 on 160 counts as the same) and semitones to share the notes."""
+    studio.demone.ensure()
+    a = studio.project(first)
+    rows, off = [], []
+    source = lambda p: (p.get("source") or {}).get("url") or p["name"]  # noqa: E731
+    seen = {source(a)}
+    for p in sorted(studio.summaries(), key=lambda p: bool(p.get("parent"))):
+        if p["id"] == a["id"] or p.get("parent") or source(p) in seen or not p.get("trackCount") or not p.get("bpm") or re.search(r" (?:×|→) ", p["name"]):
+            continue        # forks and remixes repeat a song that is already in the list
+        seen.add(source(p))
+        tempo = min((a["bpm"] / p["bpm"] / k * 100 - 100 for k in (0.5, 1, 2)), key=abs)
+        move = _move(a.get("key") or "", p.get("key") or "")
+        text = (f"{fmt.quote(p['name'], 60)} {p['id']}: {fmt.num(p['bpm'])} bpm, {fmt.clean(p.get('key') or 'key unknown', 16)}: "
+                f"{'same tempo' if abs(tempo) < 0.5 else f'{abs(tempo):.0f}% ' + ('faster' if tempo > 0 else 'slower')}"
+                + (", key fits" if move == 0 else f", {move:+d} semitones" if move is not None else "") + ("" if p["trackCount"] > 1 else ", still to separate"))
+        fits = abs(tempo) <= CLOSE and abs(move or 0) <= FAR
+        (rows if fits else off).append((abs(tempo) + 3 * abs(move or 0), text))
+    head = f"To go with {fmt.quote(a['name'], 60)} ({fmt.num(a['bpm'])} bpm, {a.get('key') or 'key unknown'}), the second song changed to match it:"
+    if not rows and not off:
+        return "There is no other song in Plak: ask which one, or find it with `search_youtube`."
+    listed = lambda items: "\n".join(f"- {x}" for _, x in sorted(items)[:6])  # noqa: E731
+    if not rows:
+        return f"None of the user's songs fits (tempo within {CLOSE}% and at most {FAR} semitones). The least far:\n{listed(off)}\nTell them, and ask before forcing one."
+    return f"{head}\n{listed(rows)}" + (f"\nToo far in tempo or key: {len(off)}." if off else "")
+
+
+async def _report(ctx: Context, first: str, names: list[str] | None) -> str:
+    def start() -> dict[str, Any]:
+        studio.demone.ensure()
+        p = studio.project(first)
+        return studio.start_job("remix.report", {"second": [tracks.find(p, x)["id"] for x in names or []]}, p["id"])
+
+    job = await studio.follow(ctx, (await anyio.to_thread.run_sync(start))["id"])
+    check(job)
+    return pending(job) if job["status"] != "done" else mixed(job["result"].get("mixture")) or "The two songs can't be told apart here: give `from_second`, the tracks of the second one."
+
+
+def mixed(m: dict[str, Any] | None) -> str:
+    """Is it a remix? In numbers, and what to do when it is not."""
+    if not m:
+        return ""
+    share = lambda x: f"{round(100 * x)}%"  # noqa: E731
+    over = [f"{i + 1} sings over {2 - i}'s backing for {share(m['over'][i])} of its lines" for i in (0, 1) if m["sung"][i]]
+    said = (f"How mixed it is: the two backings play together {share(m['together'])} of the time; {'; '.join(over) or 'nobody sings'}; the voice changes {m['changes']} times"
+            + (f", {m['whole']} turns out of {m['turns']} are whole verses" if m["turns"] else "") + ".")
+    if m["kind"] == "queue":
+        said += (" It is ONE SONG AFTER THE OTHER: fine only if they asked for just a transition. For a remix, before answering: a whole verse of one over the other's backing "
+                 "(type “weave”, or `scenes` with base 1 and voice 2), or the backings dissolving over 8-16 bars (`dissolve_beats`).")
+    elif m["kind"] == "ping-pong":
+        said += f" The voices swap too often, usually every {fmt.num(m['bars'])} bars: unless they asked for it, give each one whole verses (`scenes` with voice 1 or 2 for 8-16 bars)."
+    return said
+
+
 def _made(result: dict[str, Any]) -> str:
     pid = result["projectId"]
     studio.open(pid)
@@ -218,7 +292,8 @@ def _made(result: dict[str, Any]) -> str:
     notes = "".join(f"\nWarning: {fmt.clean(n, 160, quotes=True)}." for n in result.get("notes") or [])
     if (result.get("distance") or 0) > 1:
         notes += "\nWarning: the keys stay far apart, listen for clashes."
-    head = f"Created {fmt.quote(project['name'], 60)} {pid}: {', '.join(said)}."
+    head = f"Created {fmt.quote(project['name'], 60)} {pid}, and you now work on it: {', '.join(said)}."
+    notes += "\n" + how if (how := mixed(result.get("mixture"))) else ""
     if result.get("versions"):
         tries = "\n".join(f"- {fmt.clean(v['name'], 40)}: from {stamp(v['start'])}, they meet at {stamp(v['meet'])}, {_gap(v['gap'])}" for v in result["versions"])
         return (f"{head} Versions to compare, one after another:\n{tries}{notes}\n"
@@ -228,13 +303,13 @@ def _made(result: dict[str, Any]) -> str:
         shown = "\n".join(f"- {stamp(s['start'])} {fmt.clean(s['name'], 30)}, {s['bars']} bars: backing {song(s['base']) or 'none'}"
                           + (f"; sung by {' and '.join(song(v) for v in s['voices'])}" if s["voices"] else "; no voice")
                           + (f"; at {stamp(s['hook']['start'])} the other song's melody ({round(s['hook']['like'] * 100)}% alike)" if s.get("hook") else "") for s in acts)
-        return (f"{head} Running order (1 and 2 = the two songs):\n{shown}{notes}\nTo change it, redo it with `scenes`. Next: `listen_back` to the scene changes, then tell the user the two best ideas.")
+        return (f"{head} Running order (1 and 2 = the two songs):\n{shown}{notes}\nTo change it, redo it with `scenes`.")
     bar = grid.label(result["meet"])
     if "gap" in result:
         return (f"{head} The voice switches at {stamp(result['meet'])} (bar {bar}), {_gap(result['gap'])}.{notes}\n{rows}\n"
-                "Next: `listen_back` around that point. “Earlier” or “later”: redo with `shift` (-2 / +2 beats).")
+                "“Earlier” or “later”: redo with `shift` (-2 / +2 beats).")
     return (f"{head} The two songs meet at bar {bar}.{notes}\n{rows}\n"
-            f"The muted parts are ready to switch back on. Next: `listen_back` around bar {bar}; if the point is not convincing redo with `first_point`/`second_point`, then `mix_tracks`.")
+            "The muted parts are ready to switch back on. If the point is not convincing redo with `first_point`/`second_point`.")
 
 
 def _gap(seconds: float) -> str:

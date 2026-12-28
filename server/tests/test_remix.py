@@ -13,7 +13,7 @@ from plak.core.renderer import Renderer, render_spec
 from plak.instruments import stretch
 from plak.remix import match
 from plak.remix.align import pulse, short, tempo_ratio
-from plak.remix.handlers import remix_job
+from plak.remix.handlers import remix_job, report_job
 from test_core_support import home, store  # noqa: F401
 
 SR = SAMPLE_RATE
@@ -308,3 +308,33 @@ def remix_ideas(store, a, b):
     result = remix_job(ctx, a.id, b.id, mode="idee")
     assert len(store.list_projects()) == before
     return result, None
+
+
+def test_the_plan_is_a_remix_and_a_transition_is_a_queue(store):
+    a = full(store, "Uno", "C major", [60, 64, 67, 72, 69, 65, 62, 59], bars=48)
+    b = full(store, "Due", "C major", [60, 64, 67, 72, 69, 65, 62, 59], bars=48)
+    woven, p = run(store, a, b, mode="intreccio")
+    how = woven["mixture"]
+    assert how["kind"] == "remix" and how["changes"] <= 3 and how["whole"] >= 3 and min(how["over"]) > 0.25, how
+    # where the backing changes hands with no rise before, the old one goes on under the new one and fades
+    keys = {t.name: t for t in p.tracks if t.role == "keys"}
+    chorus = p.sections[3].start
+    tail = next(c for c in keys["Tasti · Uno"].clips if c.start < chorus < c.start + c.duration - 1)
+    assert tail.fade_out > 8 and any(c.start <= chorus + 0.1 < c.start + c.duration for c in keys["Tasti · Due"].clips)
+    queue, q = run(store, a, b, mode="passaggio", outAt=60.0, bars=2)
+    assert queue["mixture"]["kind"] == "queue" and queue["mixture"]["changes"] == 1, queue["mixture"]
+    ctx = SimpleNamespace(store=store, project_id=q.id)
+    assert report_job(ctx)["mixture"] == queue["mixture"]
+    plain = [t.id for t in q.tracks if t.name.endswith("Due")]
+    store.apply(q.id, [{"op": "track.update", "trackId": t.id, "patch": {"name": f"x{i}"}} for i, t in enumerate(q.tracks)])
+    assert report_job(ctx) == {} and report_job(ctx, plain)["mixture"]["kind"] == "queue"
+
+
+def test_voices_that_swap_all_the_time():
+    from plak.remix.mixture import SLOTS, _turns
+
+    line = np.repeat([0, 1, 0, 1, 0, 1], 4 * SLOTS)
+    line[3:5] = -1
+    line[-3:] = 0       # an aside of less than a bar
+    assert [w for w, _ in _turns(line)] == [0, 1, 0, 1, 0, 1]
+    assert _turns(np.repeat([0, -1, 0], 6 * SLOTS)) == [(0, 12.0)] and _turns(np.array([-1, -1])) == []

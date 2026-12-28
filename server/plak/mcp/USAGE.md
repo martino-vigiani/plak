@@ -75,7 +75,7 @@ Just paste two YouTube links to Claude along with the idea: it imports them, sep
 - **Blend between two beats**: “melt the Old Fashion beat into Pablo's from 2:10”. Halfway you hear them together, the basses swap over one bar, the voices are not touched. You notice it from 4 bars up; with a return point it goes back to the first.
 - **Rhythmic chops and gate** (club effect): “in the chorus do the chops with just the vocals”, “make the organ pulse before the chorus, faster and faster”.
 - **Previews**: three or four short versions of the transition in a single project, one after the other. You listen and say “number 2”.
-- **Weave**: a remix in scenes. The similar melodies of the two songs lock together, the verses alternate, there are risers, breaths and a finale together.
+- **Weave**: a remix in scenes. Each voice sings whole verses, also over the other's backing; the similar melodies lock together, one backing dissolves into the other, with a breath, a riser and a finale.
 - **Alternate**: a piece of one and a piece of the other.
 
 A new project is born, the originals stay as they were. Tempo, bars, key and volume line up by themselves. You can choose where they meet: “bring the voice in at the chorus”.
