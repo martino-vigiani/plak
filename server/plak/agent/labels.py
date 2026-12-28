@@ -19,6 +19,7 @@ _FIXED = {
     "check_transition": mark("Listening to the transition again"), "custom_tools": mark("Picking up a tool"),
     "dissolve_beats": mark("Blending one beat into the other"), "join_phrases": mark("Joining one voice to the other"),
     "manage_projects": mark("Looking at the projects"), "manage_helpers": mark("Looking at the helpers"),
+    "use_screen": mark("Showing you on the page"),
 }
 # Le azioni com'erano in italiano: stanno ancora nelle conversazioni già salvate.
 _OLD = {
@@ -172,6 +173,11 @@ def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] |
         return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "run_code":
         return t("Running my own code on the project") if arg(args, "apply", "applica") else t("Running my own code as a test")  # it
+    if name == "use_screen":
+        steps = [s for s in arg(args, "steps") or [] if isinstance(s, dict)]
+        if steps and any(s.get("do") in ("click", "type", "set") for s in steps):
+            return t("Pressing it on the page")
+        return t(_FIXED[name]) if steps else t("Looking at the page")
     if name == "manage_helpers":
         return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "check_request":

@@ -64,6 +64,8 @@ export interface State {
   web: boolean;
   /** Claude may call its helpers on its own; off, only when asked. */
   helpers: boolean;
+  /** Claude may move its arrow on this page. */
+  pointer: boolean;
   /** quando Claude ha cambiato il progetto l'ultima volta */
   aiAt: number;
   /** Cresce quando le quote di Claude sono cambiate. */
@@ -87,7 +89,7 @@ export const useStore = create<State>()(() => ({
   conn: "connecting", capabilities: {}, projectId: null, family: null, projects: null, saved: null, place: "home", project: null, projectError: null, jobs: {}, work: {}, instruments: null,
   track: null, clips: [], selection: null, loop: null, looping: false, panel: null, roll: null,
   playing: false, buffering: false, engineError: null, follow: saved("follow", "1") === "1", snap: saved("snap", "1") === "1",
-  chat: [], chatBusy: false, waiting: [], chatOpen: false, room: null, shots: [], look: null, model: saved("model", ""), effort: saved("effort", "medium"), web: saved<string>("web", "1") !== "0", helpers: saved<string>("helpers", "1") !== "0", aiAt: 0, quotaAt: 0,
+  chat: [], chatBusy: false, waiting: [], chatOpen: false, room: null, shots: [], look: null, model: saved("model", ""), effort: saved("effort", "medium"), web: saved<string>("web", "1") !== "0", helpers: saved<string>("helpers", "1") !== "0", pointer: saved<string>("pointer", "1") !== "0", aiAt: 0, quotaAt: 0,
   dialog: null, tool: null, sheet: null, theme: saved<Theme>("theme", "auto"), dark: false, toasts: [], touched: {}, arrived: {},
 }));
 
@@ -120,5 +122,7 @@ export const audible = (p: Project, id: string): boolean => {
 if (import.meta.env.DEV) (window as unknown as { plak: unknown }).plak = { get, set };
 /** From the next message Claude calls its helpers on its own, or only when asked. */
 export const switchHelpers = (on: boolean): void => { remember("helpers", on ? "1" : "0"); set({ helpers: on }); };
+/** Claude's arrow on this page: it takes effect at once, even halfway through. */
+export const switchPointer = (on: boolean): void => { remember("pointer", on ? "1" : "0"); set({ pointer: on }); };
 /** Accende o spegne la rete per Claude, dal prossimo messaggio. */
 export const switchWeb = (on: boolean): void => { remember("web", on ? "1" : "0"); set({ web: on }); };

@@ -303,5 +303,6 @@
  "The model could not be removed completely: try again": "Il modello non è stato tolto del tutto: riprova",
  "Preparing the download": "Preparo il download",
  "Plak is working and may need this model: try again when it is done": "Plak sta lavorando e questo modello può servire: riprova quando ha finito",
- "Invents audio and sung voices from a description": "Inventa audio e voci cantate da una descrizione"
+ "Invents audio and sung voices from a description": "Inventa audio e voci cantate da una descrizione",
+ "Claude’s arrow is already moving: one request at a time": "La freccia di Claude si sta già muovendo: una richiesta alla volta"
 }

@@ -8,6 +8,7 @@ import { api, ApiError, exported, type Ask } from "./api.ts";
 import { loadAsk, put } from "./ask.ts";
 import { finished, seen as noticed } from "./finish.ts";
 import { comeBack, draftOf, forget, leave } from "./places.ts";
+import type { Ask as Move } from "../pointer/run.ts";
 import { get, oops, set, dropEditToasts, toast, useStore, type Work } from "./store.ts";
 import { home, LOOKS } from "../model/work.ts";
 import { view } from "../timeline/view.ts";
@@ -201,8 +202,11 @@ type Msg =
   | { type: "job"; job: Job }
   | { type: "agent"; projectId: string; room?: string; event: Record<string, unknown> }
   | { type: "ask"; projectId: string; room?: string; ask: Ask | null }
+  | ({ type: "screen" } & Move)
   | ({ type: "ui.command"; command: string } & Record<string, unknown>);
 
+/** Claude's arrow is loaded the first time it is needed. */
+let moved = false;
 function receive(m: Msg): void {
   switch (m.type) {
     case "project": {
@@ -266,6 +270,7 @@ function receive(m: Msg): void {
       else if (m.ask) toast(t("Claude has a question in “{name}”", { name: named(m.projectId) }), { ms: 20000, action: { label: t("Open"), run: () => void openProject(m.projectId) } });
       return;
     case "ui.command": return command(m);
+    case "screen": if (!m.stop || moved) { moved = true; void import("../pointer/run.ts").then((p) => p.screen(m)).catch(console.error); } return;
   }
 }
 

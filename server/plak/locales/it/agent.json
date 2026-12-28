@@ -224,5 +224,8 @@
  "Looking at the helpers": "Guardo gli aiutanti",
  "Preparing a helper": "Preparo un aiutante",
  "Fixing a tool": "Sistemo un attrezzo",
- "Trying {name} on a copy": "Provo {name} su una copia"
+ "Trying {name} on a copy": "Provo {name} su una copia",
+ "Showing you on the page": "Te lo mostro sulla pagina",
+ "Pressing it on the page": "Lo premo sulla pagina",
+ "Looking at the page": "Guardo la pagina"
 }

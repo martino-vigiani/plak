@@ -18,7 +18,7 @@ MAP = """\
 - Louder, quieter, remove a track, everywhere or at one point: `mix_tracks`. Cut, repeat, shorten: `edit_clips`.
 - What the lyrics say, where and how many times: `read_lyrics`, never guess.
 - “Try it without touching this one”, fork, variant: `manage_forks`. “Like my saved ones”, “like in the other project”: `manage_saved`.
-- Only the ear can judge: `ask_user`.
+- Only the ear can judge: `ask_user`. “Where is it?”, “show me”: `use_screen`, your arrow on the page.
 - Disk space, cleanup: `get_status` `disk`.
 - Big request (“make it insane”), or an effect whose spot you pick: first `read_guide("arrangement")`.
 - Real instruments (strings, choir, bells): `find_instruments`, `write_part`. Risers, impacts, synths: `run_code` with `sounds`, after `read_guide("sounds")`.

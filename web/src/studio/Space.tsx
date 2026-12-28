@@ -40,7 +40,7 @@ export default function Space({ models: straight }: { models: boolean }) {
   const row = (m: Model) => <ModelRow key={m.id} m={m} job={mine(jobs, m.id)} sure={sure === m.id} ask={(on) => setSure(on ? m.id : "")} wait={!!busy || working} busy={busy === m.id}
     get={() => { setError(""); void api.job("models.get", null, { model: m.id }).then(load, (e: Error) => setError(e.message)); }} drop={() => free(m.id, () => api.dropModel(m.id))} />;
   return (
-    <dialog ref={ref} className="kit space" aria-labelledby="space-t" {...{ closedby: "any" }} onClose={onClose}>
+    <dialog ref={ref} className="kit space" data-yours="" aria-labelledby="space-t" {...{ closedby: "any" }} onClose={onClose}>
       <div className="dhead"><h1 id="space-t">{t("Disk space")}</h1><IconButton icon={X} label={t("Close")} onClick={() => ref.current?.close()} /></div>
       <div className="tbody" aria-busy={!disk && !error}>
         {error && <p className="note" role="alert">{error}</p>}

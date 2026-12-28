@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleAlert, CornerUpRight, Globe, GlobeOff, Plus, RotateCcw, Square, UsersRound } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CircleAlert, CornerUpRight, Globe, GlobeOff, MousePointer2, Plus, RotateCcw, Square, UsersRound } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
@@ -7,7 +7,7 @@ import { useAsk } from "../state/ask.ts";
 import { cancel, edit, reset, send } from "../state/chat.ts";
 import { ours, refocused, seen, useFinish } from "../state/finish.ts";
 import { writing } from "../state/places.ts";
-import { remember, set, trackById, useStore, switchHelpers, switchWeb, type ChatMessage, type Waiting } from "../state/store.ts";
+import { remember, set, trackById, useStore, switchHelpers, switchPointer, switchWeb, type ChatMessage, type Waiting } from "../state/store.ts";
 import type { Project, Track } from "../types.ts";
 import { useLast } from "../ui/hooks.ts";
 import { cx, Icon, IconButton, openMenu } from "../ui/ui.tsx";
@@ -47,7 +47,7 @@ export function Dock() {
   const chat = useStore((s) => s.chat), busy = useStore((s) => s.chatBusy), open = useStore((s) => s.chatOpen);
   const project = useStore((s) => s.project), trackId = useStore((s) => s.track), picked = useStore((s) => !!s.selection);
   const agent = useStore((s) => s.capabilities.agent !== false), online = useStore((s) => s.conn === "online");
-  const model = useStore((s) => s.model || "opus"), effort = useStore((s) => s.effort), web = useStore((s) => s.web), helpers = useStore((s) => s.helpers), dark = useStore((s) => s.dark), shots = useStore((s) => s.shots);
+  const model = useStore((s) => s.model || "opus"), effort = useStore((s) => s.effort), web = useStore((s) => s.web), helpers = useStore((s) => s.helpers), pointer = useStore((s) => s.pointer), dark = useStore((s) => s.dark), shots = useStore((s) => s.shots);
   const asked = useAsk((s) => !!s.ask);
   const [text, setText] = useState(writing.text), [focus, setFocus] = useState(false), [touched, setTouched] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), root = useRef<HTMLDivElement>(null);
@@ -151,7 +151,8 @@ export function Dock() {
             { title: t("Model") }, ...MODELS.map(([k, label, hint]) => ({ label, hint, checked: model === k, run: () => { remember("model", k); set({ model: k }); box.current?.focus(); } })), "-",
             { title: t("Effort: higher thinks longer and uses more") }, ...EFFORTS.map(([k, label, hint]) => ({ label, hint, checked: effort === k, run: () => { remember("effort", k); set({ effort: k }); box.current?.focus(); } })), "-",
             { label: t("Search online"), hint: web ? t("When it needs to") : t("Off: Claude can’t leave Plak"), icon: Globe, checked: web, run: () => { switchWeb(!web); box.current?.focus(); } },
-            { label: t("Helpers"), hint: helpers ? t("Claude calls them on its own") : t("Only when asked"), icon: UsersRound, checked: helpers, run: () => { switchHelpers(!helpers); box.current?.focus(); } }])}>
+            { label: t("Helpers"), hint: helpers ? t("Claude calls them on its own") : t("Only when asked"), icon: UsersRound, checked: helpers, run: () => { switchHelpers(!helpers); box.current?.focus(); } },
+            { label: t("Claude’s arrow"), hint: pointer ? t("It can show you things on this page") : t("Off: it explains in words"), icon: MousePointer2, checked: pointer, run: () => { switchPointer(!pointer); box.current?.focus(); } }])}>
           {!web && <Icon icon={GlobeOff} size={14} />}
           {MODELS.find((m) => m[0] === model)?.[1]}<span className="effort">{EFFORTS.find((x) => x[0] === effort)?.[1]}</span><Icon icon={ChevronDown} size={14} /></button>}
         {busy && <button key="stop" type="button" className={cx("go stop", open && (text.trim() || shots.length > 0) && "second")} aria-label={t("Stop the reply")} data-tip={t("Stop")} onClick={() => void cancel()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden /></button>}

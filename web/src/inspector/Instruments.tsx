@@ -108,7 +108,7 @@ export function AddPanel({ project }: { project: Project }) {
       </div>
     )}>
       <div className="quick">
-        <button type="button" onClick={() => chooseFile()}><Icon icon={FileAudio} size={16} />{t("An audio file")}</button>
+        <button type="button" data-yours="" onClick={() => chooseFile()}><Icon icon={FileAudio} size={16} />{t("An audio file")}</button>
         <button type="button" onClick={() => focusChat(t("Add "))}><Icon icon={MessageCircle} size={16} />{t("Describe an idea")}</button>
       </div>
       <FromSaved />

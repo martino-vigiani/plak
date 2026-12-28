@@ -1,0 +1,12 @@
+.aim { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; overflow: hidden; pointer-events: none; color: inherit; }
+.aim > * { position: absolute; left: 0; top: 0; will-change: transform; }
+.aim-at { width: 0; height: 0; opacity: 0; transition: opacity 200ms ease; }
+.aim[data-on]:not([data-lost]) .aim-at { opacity: 1; }
+/* The tip of the drawing sits on the spot. */
+.aim-arrow { position: absolute; left: -5px; top: -4px; transform-origin: 5px 4px; overflow: visible; fill: var(--ai); stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; filter: drop-shadow(0 3px 8px rgb(0 0 0 / 0.28)); }
+.aim-tap { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; background: var(--ai); opacity: 0; }
+.aim-ring { border: 2px solid var(--ai); background: color-mix(in srgb, var(--ai) 10%, transparent); opacity: 0; transition: opacity 140ms ease; }
+.aim[data-there]:not([data-lost]) .aim-ring { opacity: 1; transition-duration: 220ms; }
+.aim-note { max-width: 260px; padding: 7px 12px; border-radius: 14px; background: light-dark(#0a0a0a, #f2f2f2); color: light-dark(#fff, #0b0b0b); font-size: 13px; line-height: 1.35; width: max-content; text-wrap: pretty; box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.35); opacity: 0; scale: 0.92; transition: opacity 140ms ease, scale 200ms var(--ease); }
+.aim[data-say]:not([data-lost]) .aim-note { opacity: 1; scale: 1; }
+@media (prefers-reduced-motion: reduce) { .aim-note { scale: 1; transition-property: opacity; } }

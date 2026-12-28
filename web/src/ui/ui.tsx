@@ -1,6 +1,6 @@
 /** Mattoni dell'interfaccia: cursore, pulsante a icona, menu, suggerimenti, avvisi. */
 import type { LucideIcon } from "lucide-react";
-import { X } from "lucide-react";
+import { ExternalLink, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { t } from "../i18n.ts";
@@ -19,6 +19,9 @@ export function Icon(p: { icon: LucideIcon; size?: number }) {
   return <I size={p.size ?? 18} strokeWidth={1.6} aria-hidden />;
 }
 
+/** What deletes or leaves Plak is pressed by the user: Claude's arrow (pointer/page.ts) can only point at it. */
+export const yours = (icon?: LucideIcon, keys?: string): "" | undefined => (icon === Trash2 || icon === ExternalLink || keys === "⌫" ? "" : undefined);
+
 /** Due segni nello stesso posto: uno cede all'altro. */
 export function Glyphs({ on, a, b }: { on: boolean; a: ReactNode; b: ReactNode }) {
   return <span className="glyphs" data-on={on ? "" : undefined}><span>{a}</span><span>{b}</span></span>;
@@ -32,7 +35,7 @@ export function IconButton(p: {
   const size = p.size ?? (p.small ? 16 : 18);
   return (
     <button ref={p.ref} type="button" className={cx("ico", p.small && "s", p.quiet && "quiet", p.className)} aria-label={p.label} aria-pressed={p.pressed}
-      aria-haspopup={p.menu ? "menu" : undefined} disabled={p.disabled} style={p.style} data-tip={p.label} data-keys={p.keys} onClick={p.onClick}>
+      aria-haspopup={p.menu ? "menu" : undefined} disabled={p.disabled} style={p.style} data-tip={p.label} data-keys={p.keys} data-yours={yours(p.icon)} onClick={p.onClick}>
       {p.other ? <Glyphs on={!!p.pressed} a={<Icon icon={p.icon} size={size} />} b={<Icon icon={p.other} size={size} />} /> : <Icon icon={p.icon} size={size} />}
     </button>
   );
@@ -135,13 +138,13 @@ export function Slider(p: {
 // --- menu ---------------------------------------------------------------------------
 export interface MenuItem { label: string; hint?: string; icon?: LucideIcon; keys?: string; run: () => void; disabled?: boolean; checked?: boolean; depth?: number }
 export type MenuEntry = MenuItem | "-" | { title: string };
-interface MenuState { items: MenuEntry[]; x: number; y: number; label: string; right?: boolean; up?: number; keys?: boolean }
+interface MenuState { items: MenuEntry[]; own?: boolean; x: number; y: number; label: string; right?: boolean; up?: number; keys?: boolean }
 const useMenu = create<{ m: MenuState | null }>()(() => ({ m: null }));
 export const closeMenu = (): void => useMenu.setState({ m: null });
 export function openMenu(at: { x: number; y: number } | HTMLElement, label: string, items: MenuEntry[]): void {
   if (at instanceof HTMLElement) {
     const r = at.getBoundingClientRect(), right = r.left > innerWidth / 2;
-    useMenu.setState({ m: { items, label, x: right ? r.right : r.left, y: r.bottom + 6, right, up: r.top - 6, keys: at.matches(":focus-visible") } });
+    useMenu.setState({ m: { items, label, x: right ? r.right : r.left, y: r.bottom + 6, right, own: !!at.closest(".dock"), up: r.top - 6, keys: at.matches(":focus-visible") } });
   } else useMenu.setState({ m: { items, label, x: at.x, y: at.y } });
 }
 
@@ -193,11 +196,11 @@ export function MenuHost() {
     e.stopPropagation();
   };
   return (
-    <div ref={ref} popover="auto" tabIndex={-1} className="menu" role="menu" aria-label={shown?.label} onKeyDown={keys}
+    <div ref={ref} popover="auto" tabIndex={-1} className="menu" role="menu" data-yours={shown?.own ? "" : undefined} aria-label={shown?.label} onKeyDown={keys}
       onToggle={(e) => { if (e.newState === "closed") { if (useMenu.getState().m === shown) closeMenu(); if (document.activeElement === document.body) back.current?.focus({ preventScroll: true }); } }}
       onContextMenu={(e) => e.preventDefault()}>
       {shown?.items.map((it, i) => it === "-" ? <hr key={i} /> : "title" in it ? <div key={i} className="title">{it.title}</div> : (
-        <button key={i} type="button" role={it.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={it.checked} tabIndex={-1} disabled={it.disabled} style={it.depth ? { paddingLeft: 10 + 18 * it.depth } : undefined}
+        <button key={i} type="button" role={it.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={it.checked} tabIndex={-1} data-yours={yours(it.icon, it.keys)} disabled={it.disabled} style={it.depth ? { paddingLeft: 10 + 18 * it.depth } : undefined}
           onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
           onClick={() => { closeMenu(); it.run(); }}>
           {it.icon && <Icon icon={it.icon} size={16} />}

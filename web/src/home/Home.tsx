@@ -82,7 +82,7 @@ export function Home() {
             </div>
           ) : !error && (
             <div className="ways">
-              <button type="button" className="btn" onClick={() => chooseFile(began)}><Icon icon={FileAudio} size={16} />{t("Choose a file")}</button>
+              <button type="button" className="btn" data-yours="" onClick={() => chooseFile(began)}><Icon icon={FileAudio} size={16} />{t("Choose a file")}</button>
               <button type="button" className="btn" onClick={() => void newProject()}><Icon icon={Plus} size={16} />{t("Start from scratch")}</button>
               <button type="button" className="btn" aria-pressed={asking} onClick={() => { setAsking(true); input.current?.focus(); }}><Icon icon={Drum} size={16} />{t("Describe a beat")}</button>
             </div>

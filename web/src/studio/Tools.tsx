@@ -118,7 +118,7 @@ function Ideas({ ideas, gone, mark, drop, keep }: { ideas: Idea[]; gone: string[
           </div>
           <div className="acts">
             {i.stato !== "fatta" && // it
-              <button type="button" className="btn line" onClick={() => void send(i.attrezzo, (code) => ideaIssue(i, code)).then((ok) => { if (ok) mark(i, "mandata"); }) /* it */}>{t("Open an issue")}</button>}
+              <button type="button" className="btn line" data-yours="" onClick={() => void send(i.attrezzo, (code) => ideaIssue(i, code)).then((ok) => { if (ok) mark(i, "mandata"); }) /* it */}>{t("Open an issue")}</button>}
             <Copy idea={i} />
             <button type="button" className="btn" onClick={() => mark(i, i.stato === "fatta" ? "vista" : "fatta") /* it */}>{t(i.stato === "fatta" ? "Not done" : "Done##idea") /* it */}</button>
             <button type="button" className="btn" onClick={() => drop(i)}>{t("Remove")}</button>

@@ -8,7 +8,7 @@ import * as act from "../state/actions.ts";
 import { set, useStore } from "../state/store.ts";
 import { commit } from "../state/sync.ts";
 import type { Track } from "../types.ts";
-import { Icon, IconButton, Slider } from "../ui/ui.tsx";
+import { Icon, IconButton, Slider, yours } from "../ui/ui.tsx";
 import { Effects, Value } from "./Effects.tsx";
 import { loadInstruments } from "./Instruments.tsx";
 import { Side } from "./SidePanel.tsx";
@@ -47,7 +47,7 @@ export function TrackPanel({ t: track }: { t: Track; narrow: boolean }) {
   );
 }
 function Act({ icon, run, children, off }: { icon: Parameters<typeof Icon>[0]["icon"]; run: () => void; children: string; off?: boolean }) {
-  return <li><button type="button" disabled={off} onClick={run}><Icon icon={icon} size={16} />{children}</button></li>;
+  return <li><button type="button" disabled={off} data-yours={yours(icon)} onClick={run}><Icon icon={icon} size={16} />{children}</button></li>;
 }
 
 function Name({ t: track, ink }: { t: Track; ink: string }) {

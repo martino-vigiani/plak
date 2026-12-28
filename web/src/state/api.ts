@@ -122,6 +122,8 @@ export const api = {
   ask: (projectId: string) => call<{ ask: Ask | null }>("GET", `/ask?projectId=${encodeURIComponent(projectId)}`),
   answer: (id: string, choice: number) => call<unknown>("POST", `/ask/${encodeURIComponent(id)}`, { choice }),
   pieceUrl: (id: string, start: number, end: number) => `/api${p(id)}/piece?start=${start}&end=${end}`,
+  screenClaim: (id: string, why?: string) => call<{ go: boolean }>("POST", `/ui/screen/${id}/claim`, { why }),
+  screenAnswer: (id: string, lines: string[]) => call<unknown>("POST", `/ui/screen/${id}`, { lines }),
   agentSend: (projectId: string, text: string, model?: string, images: string[] = [], tags: Tag[] = [], effort?: string, web = true, helpers = true) => call<unknown>("POST", "/agent/message", { projectId, text, ...(model ? { model } : {}), ...(images.length ? { images } : {}), ...(tags.length ? { tags } : {}), ...(effort ? { effort } : {}), ...(web ? {} : { web }), ...(helpers ? {} : { helpers }) }),
   agentActive: () => call<{ projectId: string | null; label: string }[]>("GET", "/agent/active"),
   agentCancel: (projectId: string) => call<unknown>("POST", "/agent/cancel", { projectId }),

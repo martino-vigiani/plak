@@ -28,6 +28,7 @@ from .attrezzi import proposte, scaffale
 from .core import handlers as core_handlers
 from .core import assets, files, jobs, lang, paths, pulizia, saved
 from .core.asks import Asks
+from .core.screen import Screen
 from .core.errors import NotFound, PlakError, detail_of, readable, unavailable
 from .core.guard import LocalOnly
 from .core.hub import Hub
@@ -119,6 +120,19 @@ class AskBody(Body):
 
 class AnswerBody(Body):
     choice: int
+
+
+class ScreenBody(Body):
+    project_id: str | None = None     # the page must be showing this song, or one of its variants
+    steps: list[dict[str, Any]] = Field(max_length=12)
+
+
+class ScreenClaim(Body):
+    why: Literal["hidden", "elsewhere", "off"] | None = None
+
+
+class ScreenResult(Body):
+    lines: list[str] = Field(max_length=400)
 
 
 class RetractBody(Body):
@@ -636,6 +650,31 @@ async def ui_command(request: Request, body: dict[str, Any]):
     return {"ok": bool(hub.clients), "delivered": len(hub.clients)}
 
 
+@api.post("/ui/screen")
+async def ui_screen(request: Request, body: ScreenBody):
+    """Moves Claude's arrow in the window in front, and answers with what it found. `why` says when no window could."""
+    hub: Hub = request.app.state.hub
+    if not hub.clients:
+        return {"why": "none"}
+
+    async def gone() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    room = await run_in_threadpool(_room, body.project_id) if body.project_id else None
+    return await request.app.state.screen.run(hub._push, {"projectId": body.project_id, "room": room, "steps": body.steps}, gone)
+
+
+@api.post("/ui/screen/{ident}/claim")
+async def claim_screen(request: Request, ident: str, body: ScreenClaim):
+    return {"go": request.app.state.screen.claim(ident, body.why)}
+
+
+@api.post("/ui/screen/{ident}")
+async def answer_screen(request: Request, ident: str, body: ScreenResult):
+    return {"ok": request.app.state.screen.answer(ident, body.model_dump())}
+
+
 def _room(project_id: str) -> str:
     from plak.agent import store as talks
 
@@ -821,6 +860,7 @@ def create_app(*, port: int | None = None, renderer: Renderer | None = None) -> 
     app = FastAPI(title="Plak", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = Hub()
     app.state.asks = Asks()
+    app.state.screen = Screen()
     app.state.missing = _load_modules(app)
     app.include_router(api)
 
