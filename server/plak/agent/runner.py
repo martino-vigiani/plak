@@ -68,8 +68,9 @@ class Chat:
         for name, task in self._runs.items():
             if not task.done():
                 tools = self._current[name].tools if name in self._current else []
-                who = f"{tools[-1]['helper']}: " if tools and tools[-1].get("helper") else ""
-                out.append({"projectId": self._where.get(name), "label": who + tools[-1]["label"] if tools else t("Thinking##chat")})
+                now = next((x for x in reversed(tools) if x.get("ok") is None), tools[-1] if tools else None)     # helpers side by side: one still at work
+                who = f"{now['helper']}: " if now and now.get("helper") else ""
+                out.append({"projectId": self._where.get(name), "label": who + now["label"] if now else t("Thinking##chat")})
         return out
 
     def history(self, project_id: str | None) -> dict[str, Any]:
