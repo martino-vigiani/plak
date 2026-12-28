@@ -2,6 +2,8 @@
 
 `generate_audio` (job `generate.neural`). The model (ACE-Step 1.5 XL turbo) runs on the Mac, free. It makes **finished audio, not notes**: for a part to adjust note by note use `write_part` or `add_accompaniment`; to move a melody cleanly to another instrument use `convert_track`.
 
+The model is optional and big: it never downloads by itself. If it is missing the tool generates nothing and tells you how to offer it; the user starts the download from “Disk space”.
+
 ## Which mode
 
 | `mode` | When | What it listens to | What happens in the project |

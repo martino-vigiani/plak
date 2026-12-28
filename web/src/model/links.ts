@@ -1,8 +1,9 @@
 /**
  * I rimandi che Claude scrive nelle risposte: `[testo](plak:…)`.
  * `1:14` un istante · `1:14-1:29` un tratto · `?solo=trk_a,trk_b` o `?without=trk_a` (anche `only`, `senza`) quali tracce · `trk_a` una traccia ·
- * `prj_x/` davanti, un altro progetto.
+ * `prj_x/` davanti, un altro progetto. `models` opens “Disk space”, where the models are downloaded.
  */
+export const MODELS = "plak:models";
 export interface Link { project?: string; start?: number; end?: number; track?: string; solo?: string[]; without?: string[] }
 
 const T = String.raw`\d{1,3}:[0-5]\d(?:[.,]\d{1,3})?`;

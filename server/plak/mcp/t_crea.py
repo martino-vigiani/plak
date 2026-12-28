@@ -1,6 +1,7 @@
 """Creare musica: strumenti, parti scritte, beat, accompagnamenti, conversioni, generazione neurale."""
 from __future__ import annotations
 
+import os
 from typing import Any, Literal
 
 import anyio.to_thread
@@ -158,7 +159,7 @@ async def genera_neurale(ctx: Context, description: str = "",
                          variation: float = 0.5, versions: int = 1, lyrics: str = "", language: str = "",
                          seed: int | None = None, keep_original: bool = False, new_project: bool = False,
                          bpm: float = 0, key: str = "", project: str = "") -> str:
-    """New audio from a local neural model, which cannot be edited note by note: only if the user asks for it or for a sung part. For everything else `run_code` with `sounds`, `write_part`, `create_beat`. The first time read_guide("neural").
+    """New audio from an optional local model, which cannot be edited note by note: only if the user asks for it, or for new words sung by a voice, which nothing else here can do. For everything else `run_code` with `sounds`, `write_part`, `create_beat`. Not installed? It says how to offer it. The first time read_guide("neural").
 
     description: IN ENGLISH, the wanted instrument first, then genre and mood.
     mode: new · similar (a variant) · layer (one more instrument) · redo (regenerates start/end) · continue (extends) · style (same song, another style).
@@ -191,12 +192,26 @@ async def genera_neurale(ctx: Context, description: str = "",
         return params, pid
 
     params, pid = await anyio.to_thread.run_sync(prepare)
+    if offer := await anyio.to_thread.run_sync(_offer):
+        return offer
     job = await anyio.to_thread.run_sync(studio.start_job, "generate.neural", params, pid)
     job = await studio.follow(ctx, job["id"])
     check(job)
     if job["status"] != "done":
         return pending(job)
     return await anyio.to_thread.run_sync(_generated, job.get("result") or {}, pid)
+
+
+def _offer() -> str:
+    """The model is optional and takes gigabytes: whoever is using Plak decides, with a click. Empty = it is there."""
+    if "neural" not in (studio.demone.get("/api/health").get("missing") or {}):
+        return ""
+    size = next((m["download"] for m in studio.demone.get("/api/models") if m["id"] == "neural"), 0)
+    where = "`[download the model](plak:models)`, a link that opens the window with the button" if os.environ.get("PLAK_CHAT") \
+        else f"in the dashboard ({studio.demone.base}), “Disk space” in the menu with the three dots"
+    return (f"Nothing was generated: the model that makes new audio is not on this Mac. It is optional{f', a {size / 1e9:.0f} GB download' if size else ''}, and only the user can start it.\n"
+            "Everything you can make without it (notes, beats, instruments, sounds from code, the voices already in the songs), make now, without mentioning the model. "
+            f"If something they asked for really needs it, say in one sentence what is left out and that they can get it, with the size: {where}. If they say no, don't bring it up again.")
 
 
 def _generated(result: dict[str, Any], pid: str | None) -> str:
