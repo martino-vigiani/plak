@@ -64,7 +64,7 @@ export function App() {
         {dialog === "attrezzi" && // it
           <Tools />}
         {dialog === "ideas" && <Tools ideas />}
-        {dialog === "space" && <Space />}
+        {(dialog === "space" || dialog === "models") && <Space models={dialog === "models"} />}
         {dialog === "sheet" && <Sheet />}
         {dialog === "look" && <Look />}
       </Suspense></Guard>

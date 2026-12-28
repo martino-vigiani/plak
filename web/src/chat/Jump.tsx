@@ -18,7 +18,7 @@ export function Jump({ href, bare, children }: { href: string; bare?: boolean; c
   const other = useStore((s) => (where && where !== s.projectId ? (s.projects?.find((p) => p.id === where)?.name ?? null) : null));
   const long = useStore((s) => (!where || where === s.projectId ? s.project?.duration : s.projects?.find((p) => p.id === where)?.duration) ?? Infinity);
   const who = useStore((s) => (link ? names(link, (id) => s.project?.tracks.find((x) => x.id === id)?.name ?? (id.startsWith("trk_") ? "" : id)) : ""));
-  if (href === MODELS) return <button type="button" className="jump" onClick={() => set({ dialog: "space" })}><Download size={11} aria-hidden /><span className="cut">{children}</span></button>;
+  if (href === MODELS) return <button type="button" className="jump" onClick={() => set({ dialog: "models" })}><Download size={11} aria-hidden /><span className="cut">{children}</span></button>;
   if (!link || (bare && (link.start as number) >= long)) return <>{children}</>;
   const time = link.start === undefined ? "" : link.end === undefined ? t("from {time}", { time: clock(link.start) }) : `${clock(link.start)}–${clock(link.end)}`;
   const tip = [on ? t("Stop") : time ? t("Listen {time}", { time }) : link.track ? t("Show the track") : t("Open the project"), !on && who, !on && other && t("in “{name}”", { name: other })].filter(Boolean).join(" · ");

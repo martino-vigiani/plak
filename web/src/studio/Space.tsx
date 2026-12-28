@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../i18n.ts";
 import { bytes, num } from "../model/format.ts";
 import { active } from "../model/work.ts";
@@ -11,9 +11,9 @@ import { cx, IconButton } from "../ui/ui.tsx";
 
 const CLEAN = "clean", TRASH = "trash";
 
-/** What Plak keeps on this Mac, and what can go: work files, trash, models. */
-export default function Space() {
-  const { ref, onClose } = useModal("space");
+/** What Plak keeps on this Mac, and what can go: work files, trash, models. `models`: opened to download the optional one, which is at the end. */
+export default function Space({ models: straight }: { models: boolean }) {
+  const { ref, onClose } = useModal(straight ? "models" : "space"), last = useRef<HTMLUListElement>(null);
   const [disk, setDisk] = useState<Disk | null>(null), [models, setModels] = useState<Model[] | null>(null), [error, setError] = useState("");
   // Whoever is asked “sure?”, and whoever is being freed right now.
   const [sure, setSure] = useState(""), [busy, setBusy] = useState("");
@@ -26,6 +26,12 @@ export default function Space() {
     const id = setInterval(() => void api.models().then(setModels, () => {}), 1000);
     return () => clearInterval(id);
   }, [working]);
+  const shown = !!disk && !!models;
+  useEffect(() => {
+    if (!straight || !shown) return;
+    last.current?.scrollIntoView({ block: "end" });
+    last.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [straight, shown]);
   const free = (id: string, how: () => Promise<unknown>) => {
     setSure(""); setBusy(id); setError("");
     void how().catch((e: Error) => setError(e.message)).then(load).then(() => setBusy(""));
@@ -57,7 +63,7 @@ export default function Space() {
           <p className="lead">{t("Each one downloads by itself the first time it is needed. Removing one frees its space until then.")}</p>
           <ul>{models.filter((m) => !m.optional).map(row)}</ul>
           <p className="lead">{t("This one is optional: it downloads only if you ask. Everything else works without it.")}</p>
-          <ul>{models.filter((m) => m.optional).map(row)}</ul>
+          <ul ref={last}>{models.filter((m) => m.optional).map(row)}</ul>
         </section>}
       </div>
     </dialog>
