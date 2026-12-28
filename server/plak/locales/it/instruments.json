@@ -336,7 +336,6 @@
  "  {id:34s} {regions:5d} regions {files:5d} files  {low}-{high}  max drift {drift:5.1f} cent{extra}": "  {id:34s} {regions:5d} regioni {files:5d} file  {low}-{high}  scarto max {drift:5.1f} cent{extra}",
  "  no loop {n}": "  senza ciclo {n}",
  "  {id:34s} {regions:5d} regions {hits:5d} hits  keys {keys}": "  {id:34s} {regions:5d} regioni {hits:5d} colpi  tasti {keys}",
- "  {name}: skipped, missing {files}": "  {name}: salto, mancano {files}",
  "  {stop:18s} {name:5s} {pipes} pipes {low}-{high}  A = {hz:.1f} Hz": "  {stop:18s} {name:5s} {pipes} canne {low}-{high}  A = {hz:.1f} Hz",
  "stops not found: {stops}": "registri non trovati: {stops}",
  "  {id:20s} {n} hits": "  {id:20s} {n} colpi",

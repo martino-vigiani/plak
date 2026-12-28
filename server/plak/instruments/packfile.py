@@ -146,29 +146,45 @@ class Reader:
 
 
 @contextmanager
-def only_one() -> Iterator[None]:
-    """One writer at a time: the installer, or the daemon that converts. The other gets BlockingIOError."""
+def only_one(wait: bool = False) -> Iterator[None]:
+    """One writer at a time: the installer, which waits for its turn, or the daemon that converts, which gets BlockingIOError."""
     folder().mkdir(parents=True, exist_ok=True)
     fd = os.open(folder(), os.O_RDONLY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         yield
     finally:
         os.close(fd)
 
 
+def installed(name: str, sources: str) -> bool:
+    """The pack is whole and comes from these sources. Packs made before December 2026 do not say theirs: they stay."""
+    d = folder()
+    try:
+        index = (d / f"{name}.json").read_bytes()
+        if json.loads(index).get("fonti", sources) != sources:  # it
+            return False
+        if (d / f"{name}.i16").exists():
+            return True
+        with Reader(d / f"{name}.flacs", index):
+            return True
+    except (OSError, ValueError, Damaged):
+        return False
+
+
 # --- from the old format to the new one ---------------------------------------------------------
 
 def ours() -> bool:
-    """Only the folder inside Plak's own home is rewritten: with PLAK_INSTRUMENTS, or behind a link, the packs may belong to someone else."""
-    return instruments_dir().resolve() == home().resolve() / "instruments"
+    """Only the real folder inside Plak's own home is ever rewritten. With PLAK_INSTRUMENTS, or behind a link, the packs may belong to
+    someone else (a test daemon reads the user's): they are played as they are, the old format too."""
+    return not os.environ.get("PLAK_INSTRUMENTS") and folder().resolve() == home().resolve() / "instruments/packs"
 
 
 def old() -> list[str]:
     """Packs that still have the bare PCM, the smallest first: each one frees the room for the next."""
     if not ours():
         return []
-    return [p.stem for p in sorted(folder().glob("*.i16"), key=lambda p: p.stat().st_size) if p.with_suffix(".json").exists()]
+    return [p.stem for p in sorted(folder().glob("*.i16"), key=lambda p: p.stat().st_size) if p.with_suffix(".json").exists() and not p.is_symlink()]
 
 
 def convert(name: str) -> dict[str, int]:

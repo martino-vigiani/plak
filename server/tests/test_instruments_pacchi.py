@@ -183,13 +183,30 @@ def test_damaged_pack(packs):
     assert f.read_bytes() == good and not (packs / "x.i16").exists()
 
 
-def test_only_plaks_own_folder(packs, tmp_path, monkeypatch):
-    monkeypatch.setenv("PLAK_INSTRUMENTS", str(tmp_path / "instruments"))
-    monkeypatch.setenv("PLAK_HOME", str(tmp_path / "other"))
+@pytest.mark.parametrize("how", ["variable", "variable on the home itself", "link to instruments", "link to packs"])
+def test_only_plaks_own_folder(packs, tmp_path, monkeypatch, how):
+    """Someone else's packs are played as they are: no conversion, no thread, not one file written, changed or removed."""
+    before, _ = play()
+    if how.startswith("variable"):
+        monkeypatch.setenv("PLAK_INSTRUMENTS", str(tmp_path / "instruments"))
+    if how != "variable on the home itself":
+        monkeypatch.setenv("PLAK_HOME", str(tmp_path / "other"))
+        (tmp_path / "other/instruments").mkdir(parents=True)
+    if how == "link to instruments":
+        (tmp_path / "other/instruments").rmdir()
+        (tmp_path / "other/instruments").symlink_to(tmp_path / "instruments")
+    elif how == "link to packs":
+        (tmp_path / "other/instruments/packs").symlink_to(packs)
+
+    def state():
+        return [(f.name, f.stat().st_mtime_ns, f.stat().st_ino, f.stat().st_size) for f in sorted(packs.iterdir())], packs.stat().st_mtime_ns
+    was = state()
     assert packfile.old() == []
+    c = conversion.Conversion(lambda: False, calm=0, look=.01)
+    assert c.thread.ident is None
     with pytest.raises(PermissionError):
         packfile.convert("x")
-    assert (packs / "x.i16").exists()
+    assert np.array_equal(before, play()[0]) and state() == was
 
 
 def test_it_waits_for_calm(packs):
@@ -207,6 +224,7 @@ def test_it_waits_for_calm(packs):
 def test_the_builder_writes_the_new_format(packs):
     from plak.instruments import campioni
     x = np.random.default_rng(3).normal(0, .2, (5000, 2)).astype(np.float32)
+    (packs / ".x.0123abcd.flacs.tmp").write_bytes(b"a conversion left halfway")
     p = campioni.Pacco(packs, "x")
     p.campione(x, 44_100)
     p.strumenti["s"] = {"regioni": [], "lo": 0, "hi": 1}

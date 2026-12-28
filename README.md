@@ -37,7 +37,7 @@ plak
 ```
 
 The first song also downloads the audio models (about 5 GB, once).
-For the sampled instruments (piano, strings, organ…, about 6 GB) run `./install.sh --instruments`.
+For the sampled instruments (piano, strings, organ…, about 2.4 GB on disk, 8 GB to download) run `./install.sh --instruments`.
 
 ## Use
 

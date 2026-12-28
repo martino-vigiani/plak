@@ -37,7 +37,7 @@ plak
 ```
 
 Con la prima canzone si scaricano anche i modelli audio (circa 5 GB, una volta sola).
-Per gli strumenti campionati (pianoforte, archi, organo…, circa 6 GB): `./install.sh --instruments`.
+Per gli strumenti campionati (pianoforte, archi, organo…, circa 2,4 GB sul disco, 8 GB da scaricare): `./install.sh --instruments`.
 
 ## Usare
 

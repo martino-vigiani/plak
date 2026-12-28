@@ -175,19 +175,20 @@ def _rock(p, src: Path):
     da_kit(p, "drums.rock", "Wilkinson Audio/Naked Drums/Stereo/Naked Drums CR.sfz", src / "batteria-rock", velocita=(18, 44, 66, 86, 104, 122), giri=5)  # it
 
 
+# The order keeps few sources on the disk at once: whoever shares a library sits next to the others, the big ones do not meet.
 PACCHI = {
-    "organo": (["organo-burea"], _organo),
-    "elettroniche": ([], _elettroniche),
     "pianoforte": (["salamander"], _salamander),  # it
+    "percussioni": (["vcsl"], _percussioni),
     "tastiere": (["vcsl", "rhodes", "epiani", "fp-button-accordion-HN"], _tastiere),
-    "archi": (["sso"], _archi),  # it
-    "fiati": (["sso", "vcsl", "sax"], _fiati),
-    "voci": (["coro-s", "coro-a", "coro-t", "coro-b", "sso"], _voci),  # it
+    "mondo": (["vcsl", "vcsl-salterio", "erhu", "cetra", "zither", "tagelharpa", "fp-bagpipe", "fp-hang-D-minor", "fp-glass"], _mondo),
     "corde": (["fp-spanish-classical-guitar", "shiny", "fp-electric-guitar-FSBS-clean", "fp-electric-guitar-FSBS-jazz", "fp-electric-guitar-FSBS-dist1", "fp-electric-guitar-FSBS-dist2",
                "emily", "fp-ukulele1", "gtown", "ganjo", "growlybass", "fp-electric-bass-YR", "meatbass", "sneakybass", "vcsl"], _corde),
     "intonate": (["sso", "vcsl", "steeldrum"], _intonate),
-    "mondo": (["vcsl", "vcsl-salterio", "erhu", "cetra", "zither", "tagelharpa", "fp-bagpipe", "fp-hang-D-minor", "fp-glass"], _mondo),
-    "percussioni": (["vcsl"], _percussioni),
-    "batteria-jazz": (["batteria-jazz"], _jazz),  # it
+    "fiati": (["sso", "vcsl", "sax"], _fiati),
+    "archi": (["sso"], _archi),  # it
+    "voci": (["coro-s", "coro-a", "coro-t", "coro-b", "sso"], _voci),  # it
     "batteria-rock": (["batteria-rock"], _rock),  # it
+    "batteria-jazz": (["batteria-jazz"], _jazz),  # it
+    "elettroniche": ([], _elettroniche),
+    "organo": (["organo-burea"], _organo),
 }

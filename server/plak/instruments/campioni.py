@@ -281,7 +281,8 @@ class Pacco:
         t.write_bytes(indice)
         n = self.file.close(indice)
         os.replace(t, self.dir / f"{self.nome}.json")
-        (self.dir / f"{self.nome}.i16").unlink(missing_ok=True)
+        for vecchio in (self.dir / f"{self.nome}.i16", *self.dir.glob(f".{self.nome}.*.flacs.tmp")):    # also a conversion left halfway
+            vecchio.unlink(missing_ok=True)
         return n
 
 

@@ -2,8 +2,12 @@
 """Installa le librerie di strumenti di Plak, in modo ripetibile.
 
   cd server && uv run python ../scripts/install-instruments.py            tutto
-  … --solo salamander,sso     solo alcune fonti        … --passo scarica|costruisci|tara|licenze|pulisci
+  … --solo pianoforte,sso     solo alcuni pacchi, o quelli fatti con certe fonti: si rifanno
+  … --rifai                   rifà anche i pacchi che ci sono già
   … --blocca                  riscrive gli sha256 nel file delle fonti (dopo una verifica a mano)
+
+Un pacco alla volta: scarica le sue fonti, lo costruisce e toglie le fonti che non servono più a nessuno, così sul disco non sta mai
+tutto insieme. Interrotto, riprende dal pacco dov'era.
 
 Gli archivi sono dati non fidati: si leggono, non si esegue nulla di ciò che contengono.
 """
@@ -36,6 +40,7 @@ SRC = cache_dir() / "instruments-src"
 AGENTE = "plak-installer/1.0"
 TLS = ssl.create_default_context(cafile=certifi.where())
 MAX_ESTRATTO = 6_000_000_000  # difesa dalle bombe di compressione
+SPACE = 5_000_000_000   # the most that sources and packs take together while it works, plus some room
 
 
 def say(en: str, it: str, /, **values: object) -> str:
@@ -164,6 +169,8 @@ def scarica(fonti: list[dict], blocca: bool) -> None:
             d = SRC / f["id"]
             scarica_git(f, d)
             h = impronta_cartella(d)
+        elif f["sha256"] and extracted(SRC / f["id"]) == f["sha256"]:
+            h = f["sha256"]
         else:
             a = SRC / f["file"]
             scarica_http(f["url"], a)
@@ -179,9 +186,23 @@ def scarica(fonti: list[dict], blocca: bool) -> None:
         if not f["sha256"] and not blocca:
             raise SystemExit(say("{id}: no sha256 in the sources file", "{id}: sha256 mancante nel file delle fonti", id=f["id"]))
         f["sha256"] = h
-        if f["tipo"] == "http" and zip_o_tar(f["file"]):
+        if f["tipo"] == "http" and zip_o_tar(f["file"]) and (SRC / f["file"]).exists():
             estrai(SRC / f["file"], SRC / f["id"])
+            (SRC / f["id"] / ".fatto").write_text(h)
+            (SRC / f["file"]).unlink()      # the archive and what was in it do not stay together
         print(f"  ok {f['id']:32s} {h[:16]}  {time.time() - t:6.1f}s", flush=True)
+
+
+def extracted(d: Path) -> str:
+    """The sha256 of the archive this folder comes from, or nothing."""
+    p = d / ".fatto"
+    return p.read_text() if p.exists() else ""
+
+
+def throw_away(f: dict) -> None:
+    shutil.rmtree(SRC / f["id"], ignore_errors=True)
+    if f["tipo"] == "http":
+        (SRC / f["file"]).unlink(missing_ok=True)
 
 
 def zip_o_tar(nome: str) -> bool:
@@ -224,40 +245,57 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=say("""Installs Plak's instrument libraries; running it again is safe.
 
   cd server && uv run python ../scripts/install-instruments.py            everything
-  … --solo salamander,sso     only some sources        … --passo scarica|costruisci|tara|licenze|pulisci   one step
+  … --solo pianoforte,sso     only some packs, or those made from some sources: they are made again
+  … --rifai                   makes again the packs already there, too
   … --blocca                  rewrites the sha256 values in the sources file (after checking by hand)
+
+One pack at a time: it downloads its sources, builds it and removes the sources nobody needs any more, so the disk never holds everything
+at once. If it stops, it goes on from the pack where it was.
 
 The archives are untrusted data: they are read, nothing inside them is run.
 """, __doc__.replace("{", "{{").replace("}", "}}")), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--solo", default="")
-    ap.add_argument("--passo", choices=["scarica", "costruisci", "tara", "licenze", "pulisci"])
+    ap.add_argument("--rifai", action="store_true")
     ap.add_argument("--blocca", action="store_true")
-    ap.add_argument("--tieni", action="store_true", help=say("keep the downloaded archives at the end", "non cancella gli archivi scaricati alla fine"))
+    ap.add_argument("--tieni", action="store_true", help=say("keep the downloaded sources at the end", "non cancella le fonti scaricate alla fine"))
     a = ap.parse_args()
+    from plak.instruments import build, calibra, packfile
+    from plak.instruments.ricette import PACCHI
     tutte = json.loads(FONTI.read_text())
-    scelte = [f for f in tutte if not a.solo or f["id"] in a.solo.split(",")]
-    passi = [a.passo] if a.passo else ["scarica", "costruisci", "tara", "licenze"] + ([] if a.tieni else ["pulisci"])
-    for passo in passi:
-        print(f"== {passo}", flush=True)
-        if passo == "scarica":
-            try:
-                scarica(scelte, a.blocca)
-            finally:
-                if a.blocca:
-                    FONTI.write_text(json.dumps(tutte, ensure_ascii=False, indent=1) + "\n")
-        elif passo == "costruisci":
-            from plak.instruments import build
-            solo = set(a.solo.split(",")) if a.solo else None
-            if not solo or "base" in solo:
-                base()
-            build.costruisci(SRC, instruments_dir(), solo)
-        elif passo == "tara":
-            from plak.instruments import calibra
-            calibra.tara()
-        elif passo == "licenze":
-            licenze(tutte)
-        elif passo == "pulisci":
-            shutil.rmtree(SRC, ignore_errors=True)
+    fonti, solo = {f["id"]: f for f in tutte}, set(filter(None, a.solo.split(",")))
+    if ignoti := solo - {"base", *PACCHI, *fonti}:
+        raise SystemExit(say("Unknown names: {names}", "Nomi sconosciuti: {names}", names=", ".join(sorted(ignoti))))
+
+    def mark_of(pack: str) -> str:
+        return hashlib.sha256("".join(fonti[f]["sha256"] for f in PACCHI[pack][0]).encode()).hexdigest()[:16]
+
+    def wanted(name: str, sources: list[str], there: bool) -> bool:
+        return bool({name, *sources} & solo) if solo else a.rifai or not there
+    di_base = ["gm", "gm-licenza", "ir-york"]
+    d = instruments_dir()
+    lavori = [("base", di_base)] if wanted("base", di_base, (d / "MuseScore_General.sf2").exists() and (d / "riverberi/chiesa.npy").exists()) else []
+    lavori += [(n, elenco) for n, (elenco, _) in PACCHI.items() if wanted(n, elenco, packfile.installed(n, mark_of(n)))]
+    if lavori and shutil.disk_usage(d).free < SPACE:
+        raise SystemExit(say("At least {size} GB of free space are needed while it works; most of it is given back at the end.",
+                             "Mentre lavora servono almeno {size} GB liberi; alla fine ne restituisce la maggior parte.", size=round(SPACE / 1e9)))
+    for i, (nome, elenco) in enumerate(lavori):
+        print(f"== {i + 1}/{len(lavori)} {nome}", flush=True)
+        try:
+            scarica([fonti[f] for f in elenco], a.blocca)
+        finally:
+            if a.blocca:
+                FONTI.write_text(json.dumps(tutte, ensure_ascii=False, indent=1) + "\n")
+        base() if nome == "base" else build.costruisci(SRC, nome, mark_of(nome))
+        if not a.tieni:
+            dopo = {f for _, altri in lavori[i + 1:] for f in altri}
+            for f in set(elenco) - dopo:
+                throw_away(fonti[f])
+    if da_tarare := calibra.da_tarare({n for n, _ in lavori}):
+        print(say("== volumes and tuning", "== volumi e intonazione"), flush=True)
+        calibra.tara(da_tarare)
+    licenze(tutte)
+    if not a.tieni:
+        shutil.rmtree(SRC, ignore_errors=True)
 
 
 if __name__ == "__main__":
