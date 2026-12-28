@@ -45,6 +45,7 @@ MEMORIA = 3 << 30
 DISCO = 1500 << 20
 RIGA = 8 << 20              # una richiesta più lunga di così non è una richiesta
 RICHIESTE, CAMBI, SUONI = 20_000, 60, 64
+TRIED, PLAYS, MODELS = 500, 200, 12      # changes on trial copies and variants, notes played, times a large model or a full report is asked for
 SUONO_IN_TUTTO = 60 * 60 * 48_000
 STAMPE = 32_000
 
@@ -72,21 +73,28 @@ PROFILO = """(version 1)
 class AttrezzoError(PlakError):
     """L'attrezzo si è fermato. Il messaggio dice dove e perché, `detail` ha anche ciò che aveva stampato."""
 
+    said: str = ""      # what the tool itself wrote for whoever uses it (its ValueError, or Plak's refusal), without lines of code
+
 
 def esegui(codice: str, azione: str, parametri: dict[str, Any], ospite: Ospite, *, secondi: int = SECONDI,
-           memoria: int = MEMORIA, annullato: Callable[[], bool] = lambda: False) -> dict[str, str]:
-    """Fa girare `esegui` o `prova` dell'attrezzo, o uno script così com'è (`codice`), e restituisce {testo, stampe}."""
+           memoria: int = MEMORIA, annullato: Callable[[], bool] = lambda: False, name: str = "", person: bool = False) -> dict[str, str]:
+    """Fa girare `esegui` o `prova` dell'attrezzo, o uno script così com'è (`codice`), e restituisce {testo, stampe}.
+    `name`: the tool's own, so that it does not call itself. `person`: someone reads the answer, in their language, and not Claude."""
     if not os.access(CHIUDI, os.X_OK):
         raise AttrezzoError(t("This Mac has no sandbox for tools, so they can’t be used"))
     casa = Path(tempfile.mkdtemp(prefix="attrezzo-", dir=paths.cache_dir()))
-    giro = None
+    giro, done = None, False
     try:
         giro = _Giro(codice, casa.resolve(), ospite, secondi, memoria, annullato)
         giro.chi = t("The program") if azione == "codice" else t("The tool")
-        return giro.corri({"codice": codice, "azione": azione, "parametri": parametri, "progetto": ospite.lavoro})  # it
+        ospite.deadline = giro.nato + max(AL_MASSIMO, secondi)
+        fatto = giro.corri({"codice": codice, "azione": azione, "parametri": parametri, "progetto": ospite.lavoro, "name": name, "person": person})  # it
+        done = True
+        return fatto
     finally:
         if giro:
             giro.chiudi()
+        ospite.tidy(failed=not done)
         files.remove(casa, paths.cache_dir())
 
 
@@ -131,6 +139,7 @@ class _Giro:
         self.scade += secondi
         self.pesato = 0.0
         self.richieste = self.cambi = self.suoni = self.suonato = 0
+        self.tried = self.plays = self.models = 0
 
     def corri(self, ordine: dict[str, Any]) -> dict[str, str]:
         self._manda(ordine)
@@ -270,11 +279,23 @@ class _Giro:
         for chiave, va in forma.items():
             if not va(dati[chiave]):
                 raise PlakError(t("“{key}” isn’t valid for “{name}”", key=chiave, name=nome))
-        if nome == "applica":
+        if nome == "applica" and dati["progetto"] != self.ospite.lavoro:  # it
+            self.tried += 1
+            if self.tried > TRIED:
+                raise PlakError(t("Too many changes on trial copies (at most {n})", n=TRIED))
+        elif nome == "applica":
             self.cambi += 1
             if self.cambi > CAMBI:
                 raise PlakError(t("Too many history steps (at most {n}): pass all operations to “apply” at once", n=CAMBI))
-        if nome in ("nuovo_audio", "intona"):
+        if nome in ("play", "instruments"):
+            self.plays += 1
+            if self.plays > PLAYS:
+                raise PlakError(t("Too many notes played for one tool: at most {n} times", n=PLAYS))
+        if nome in ("check", "analyze", "transcribe", "separate"):
+            self.models += 1
+            if self.models > MODELS:
+                raise PlakError(t("Too much measuring for one tool: “{name}” and the like at most {n} times", name=nome, n=MODELS))
+        if nome in ("nuovo_audio", "intona", "analyze", "separate"):
             self.suoni += 1
             suono = self._prendi(dati["audio"]["npy"])
             self.suonato += len(suono)
@@ -327,9 +348,12 @@ class _Giro:
         if tipo == "ModuleNotFoundError":
             perche = t("{why} (tools only have numpy, scipy and the standard library)", why=perche)
         if not dove:
-            return self._errore(t("{who} stopped: {why}", who=self.chi, why=perche))
-        righe = " → ".join(t("line {n} “{code}”", n=n, code=self.righe_codice[n - 1].strip()[:160]) for n in dove)
-        return self._errore(t("{who} stopped at {lines}: {why}", who=self.chi, lines=righe, why=perche))
+            errore = self._errore(t("{who} stopped: {why}", who=self.chi, why=perche))
+        else:
+            righe = " → ".join(t("line {n} “{code}”", n=n, code=self.righe_codice[n - 1].strip()[:160]) for n in dove)
+            errore = self._errore(t("{who} stopped at {lines}: {why}", who=self.chi, lines=righe, why=perche))
+        errore.said = messaggio if tipo in ("", "ValueError") else ""
+        return errore
 
 
 # --- controlli su ciò che arriva -----------------------------------------------------------
@@ -350,6 +374,20 @@ def _file(v: Any) -> bool:
     return isinstance(v, dict) and set(v) == {"npy"} and isinstance(v["npy"], str) and bool(re.fullmatch(r"[a-z0-9]{1,24}\.npy", v["npy"], re.A))
 
 
+def _maybe(va: Callable[[Any], bool]) -> Callable[[Any], bool]:
+    return lambda v: v is None or va(v)
+
+
+def _positive(v: Any) -> bool:
+    return _numero(v) and v >= 0
+
+
+def _note_list(v: Any) -> bool:
+    return isinstance(v, list) and 0 < len(v) <= 5000 and all(
+        isinstance(n, dict) and set(n) == {"pitch", "start", "duration", "velocity"} and type(n["pitch"]) is int and 0 <= n["pitch"] <= 127
+        and _positive(n["start"]) and _positive(n["duration"]) and 0.001 <= n["duration"] <= 600 and _positive(n["velocity"]) and n["velocity"] <= 1 for n in v)
+
+
 FORME: dict[str, dict[str, Callable[[Any], bool]]] = {
     "progetto": {"progetto": _testo},  # it
     "trova": {"progetto": _testo, "quale": _testo},  # it
@@ -365,6 +403,19 @@ FORME: dict[str, dict[str, Callable[[Any], bool]]] = {
     "applica": {"progetto": _testo, "etichetta": _testo, "operazioni": lambda v: isinstance(v, list) and 0 < len(v) <= 5000 and all(isinstance(o, dict) for o in v)},  # it
     "nuovo_audio": {"progetto": _testo, "audio": _file},  # it
     "avanza": {"quanto": _numero, "testo": _testo},  # it
+    "span": {"project": _testo, "when": lambda v: _testo(v) or _numero(v)},
+    "bars": {"project": _testo},
+    "notes": {"project": _testo, "track": _testo, "start": _positive, "end": _maybe(_positive)},
+    "instruments": {"text": _testo},
+    "play": {"instrument": _testo, "notes": _note_list},
+    "check": {"project": _testo, "start": _positive, "end": _positive, "at": _maybe(_positive)},
+    "analyze": {"audio": _file},
+    "transcribe": {"project": _testo, "track": _testo, "start": _positive, "end": _maybe(_positive)},
+    "separate": {"audio": _file},
+    "trial": {"project": _testo},
+    "discard": {"project": _testo},
+    "variant": {"name": _testo},
+    "tool": {"name": _testo, "params": lambda v: isinstance(v, dict) and len(v) <= 60},
 }
 
 
