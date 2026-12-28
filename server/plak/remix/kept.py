@@ -220,7 +220,7 @@ def _heard(old: Project, x: Track | None, new: Project, y: Track | None, a: floa
     n, block = max(len(one), len(two)), SAMPLE_RATE // 4
     one, two = (np.pad(v, ((0, n - len(v)), (0, 0))) for v in (one, two))
     size = lambda v: float(np.sqrt(np.mean(np.square(v, dtype=np.float64)))) if len(v) else 0.0  # noqa: E731
-    least = max(3e-4, 0.03 * (size(one) or size(two)))
+    least = max(3e-4, 0.01 * (size(one) or size(two)))      # what is written already differs: this only drops what nobody hears
     moved = [a + i / SAMPLE_RATE for i in range(0, n, block) if size(one[i:i + block] - two[i:i + block]) > least]
     return lang.t("{seconds} s, from {start} to {end}##change", seconds=f"{len(moved) / 4:.1f}", start=clock(moved[0]), end=clock(min(b, moved[-1] + 0.25))) if moved else ""
 
