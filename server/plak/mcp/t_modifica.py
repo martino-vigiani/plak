@@ -39,26 +39,15 @@ def _target(project: dict[str, Any], ref: str) -> str:
     return tracks.find(project, ref, studio.selected())["id"]
 
 
-def _named(project: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
-    """Accetta nomi di traccia dove il contratto vuole un id."""
+def _named(op: dict[str, Any]) -> dict[str, Any]:
+    """The other ways Claude writes the track of an operation."""
     op = dict(op)
     if op.get("op") == "marker.add" and isinstance(op.get("marker"), dict):
         op["marker"] = {**op["marker"], "by": "claude"}
     ref = op.get("trackId") or op.pop("track_id", None) or op.pop("traccia", None)  # it
     if not ref and isinstance(op.get("track"), str):      # in `track.add` è la traccia intera, non un nome
         ref = op.pop("track")
-    if ref and not str(ref).startswith("trk_"):
-        op["trackId"] = tracks.find(project, ref, studio.selected())["id"]
-    elif ref:
-        op["trackId"] = ref
-    if (target := op.get("target")) and not str(target).startswith("trk_"):
-        op["target"] = _target(project, target)
-    for holder in (op.get("effect"), op.get("patch")):
-        if isinstance(holder, dict) and isinstance(holder.get("params"), dict):
-            source = holder["params"].get("source")
-            if source and not str(source).startswith("trk_"):
-                holder["params"]["source"] = tracks.find(project, source)["id"]
-    return op
+    return {**op, "trackId": ref} if ref else op
 
 
 @tool("edit_project")
@@ -76,7 +65,7 @@ def modifica(operations: list[dict[str, Any]], label: str, project: str = "") ->
     master.update{patch:{gainDb,limiter,ceilingDb}}
     marker.add{marker:{start,end?,text}} · marker.update{markerId,patch} · marker.remove{markerId}"""
     song = studio.project(project)
-    ops = [_named(song, op) for op in operations]
+    ops = tracks.resolve([_named(op) for op in operations], song, _target)
     after = studio.apply(song["id"], ops, label)
     count = "1 operation" if len(ops) == 1 else f"{len(ops)} operations"
     return (f"Done: {fmt.quote(label)} ({count}, revision {after['revision']}). "

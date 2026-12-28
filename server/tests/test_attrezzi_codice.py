@@ -84,3 +84,38 @@ def test_frase_e_ascolta(store, brano, monkeypatch):  # noqa: F811
     fatto = corri(store, brano, "' '.join(w['text'] for w in o.ascolta(3.8, 7.2))")
     assert fatto["testo"] == finto.VERSI[1]
     assert recinto.FORME.keys() == set(recinto.Ospite.RICHIESTE)
+
+
+def test_a_whole_track_and_written_times_are_fine(store, brano):  # noqa: F811
+    code = ("v = o.track('vocals')\na = o.audio(v, 'bar 1', 'bar 2')\n"
+            "[len(a), o.level(v, 0, 2) == o.level(v['id'], 'bar 1', 'bar 2'), len(o.audio(v, 'bars 1-2')), len(o.notes(o.track('keys'), 'chorus')) > 0, len(o.audio('everything', 0, 1))]")
+    assert corri(store, brano, code)["testo"] == "[96000, true, 192000, true, 48000]"
+    with pytest.raises(JobError, match="traccia.*ndarray"):
+        corri(store, brano, "o.transcribe(o.audio('vocals', 0, 1))")
+
+
+def test_answers_with_any_key(store, brano):  # noqa: F811
+    assert corri(store, brano, "{(1, 'Voce'): np.float32(2), 3: [{(4, 5): 6}]}")["testo"] == '{"1 Voce": 2.0, "3": [{"4 5": 6}]}'
+
+
+def test_a_trial_without_with_disappears_too(store, brano):  # noqa: F811
+    before = store.get_json(brano)
+    code = "a = o.trial()\na.apply([{'op': 'track.update', 'trackId': 'Basso', 'patch': {'gainDb': -20}}], 'x')\n[a.track('bass')['gainDb'], o.track('bass')['gainDb'] > -20]"
+    assert corri(store, brano, code)["testo"] == "[-20.0, true]"
+    assert store.get_json(brano) == before and not [p for p in paths.projects_dir().iterdir() if p.name.startswith(HIDDEN) and p.name != brano]
+
+
+def test_an_error_gives_the_values_and_the_helpers(store, brano):  # noqa: F811
+    with pytest.raises(JobError) as wrong:
+        corri(store, brano, "import numpy\ndef f(rows, k):\n    x = np.zeros((900, 2))\n    return x[rows[k]] + rows['b']\nf({'a': 1234}, 'a')")
+    assert "riga 4" in str(wrong.value) and "rows = {'a': 1234}" in wrong.value.detail and "x = array [900, 2]" in wrong.value.detail
+    with pytest.raises(JobError, match="non ha «loudness».*level.*new_part"):
+        corri(store, brano, "o.loudness()")
+
+
+def test_a_track_added_and_named_in_one_go(store, brano):  # noqa: F811
+    code = ("o.apply([{'op': 'track.add', 'track': {'name': 'Organo a scatti', 'kind': 'midi', 'instrument': 'organ.church.tutti'}},"
+            "{'op': 'effect.add', 'target': 'Organo a scatti', 'effect': {'type': 'duck', 'params': {'source': 'Voce', 'amountDb': 4}}},"
+            "{'op': 'effect.add', 'target': 'Basso', 'effect': {'type': 'duck', 'params': {'source': 'Organo a scatti', 'amountDb': 4}}}], 'x')\n"
+            "[o.track('bass')['effects'][-1]['params']['source'] == o.track('Organo a scatti')['id'], len(o.track('Organo a scatti')['effects'])]")
+    assert corri(store, brano, code)["testo"] == "[true, 1]"

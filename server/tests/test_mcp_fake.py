@@ -559,6 +559,17 @@ def test_modifica_con_nomi(fake, song):
     assert song.now().revision == before and song.track("Basso").pan == 0.5  # atomica
 
 
+def test_a_new_track_is_named_by_the_operations_after_it(fake, song):
+    ok("edit_project", label="Prova", operations=[
+        {"op": "track.add", "track": {"name": "Organo a scatti", "kind": "audio", "role": "fx"}},
+        {"op": "effect.add", "target": "Organo a scatti", "effect": {"type": "filter", "params": {"mode": "hp", "freq": 150}}},
+        {"op": "track.update", "trackId": "Organo a scatti", "patch": {"name": "Singhiozzo"}},
+        {"op": "effect.add", "target": "basso", "effect": {"type": "duck", "params": {"source": "Singhiozzo"}}}])
+    made = song.track("Singhiozzo")
+    assert made.effects[0].type == "filter" and song.track("Basso").effects[-1].params["source"] == made.id
+    assert "Singhiozzo" in bad("edit_project", label="x", operations=[{"op": "track.remove", "trackId": "Nessuno"}])
+
+
 def test_mixa(song):
     text = ok("mix_tracks", changes=[{"track": "drums", "change_db": -3, "mute": True},
                                    {"track": "Basso", "pan": -0.2, "solo": True},

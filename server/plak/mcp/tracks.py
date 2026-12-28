@@ -1,6 +1,7 @@
 """Trovare una traccia da come la chiama una persona: id, nome, ruolo, sinonimi."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from . import fmt
@@ -79,6 +80,36 @@ def find(project: dict[str, Any], ref: str, selected: str | None = None) -> dict
         if found:
             return found[0]
     raise ToolError(f"No track {fmt.quote(ref)}. There are: {listing(project)}.")
+
+
+def resolve(ops: list[dict[str, Any]], project: dict[str, Any], look: Callable[[dict[str, Any], str], str]) -> list[dict[str, Any]]:
+    """Operations where a track can be written by name, also one that an earlier operation of the same list adds or renames.
+    `look(project, name)` → id."""
+    from plak.core.models import new_id
+
+    song, out = {**project, "tracks": [dict(x) for x in project["tracks"]]}, []
+
+    def named(ref: Any) -> Any:
+        return ref if not isinstance(ref, str) or not ref or ref == "master" or ref.startswith("trk_") else look(song, ref)
+
+    for given in ops:
+        op = dict(given)
+        for key in ("trackId", "target"):
+            if op.get(key):
+                op[key] = named(op[key])
+        for key in ("effect", "patch"):
+            held = op.get(key)
+            if isinstance(held, dict) and isinstance(params := held.get("params"), dict) and params.get("source"):
+                op[key] = {**held, "params": {**params, "source": named(params["source"])}}
+        if op.get("op") == "track.add" and isinstance(op.get("track"), dict):
+            op["track"] = {"id": new_id("trk"), **op["track"]}      # the id is chosen here, so the next operations can use it
+            song["tracks"].append({"role": "other", "mute": False, "name": "", **op["track"]})
+        elif op.get("op") == "track.update" and isinstance(op.get("patch"), dict):
+            for x in song["tracks"]:
+                if x["id"] == op.get("trackId"):
+                    x.update({k: v for k, v in op["patch"].items() if k in ("name", "role", "mute")})
+        out.append(op)
+    return out
 
 
 def is_drums(track: dict[str, Any]) -> bool:

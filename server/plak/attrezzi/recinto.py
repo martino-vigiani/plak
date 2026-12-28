@@ -351,7 +351,8 @@ class _Giro:
             errore = self._errore(t("{who} stopped: {why}", who=self.chi, why=perche))
         else:
             righe = " → ".join(t("line {n} “{code}”", n=n, code=self.righe_codice[n - 1].strip()[:160]) for n in dove)
-            errore = self._errore(t("{who} stopped at {lines}: {why}", who=self.chi, lines=righe, why=perche))
+            values = _pulito(g["values"], 500) if isinstance(g.get("values"), str) else ""
+            errore = self._errore(t("{who} stopped at {lines}: {why}", who=self.chi, lines=righe, why=perche), t("There: {values}", values=values) if values else "")
         # a ValueError that Python raised by itself (“could not convert string to float”) says nothing to a person
         errore.said = messaggio if not tipo or tipo == "ValueError" and dove and self.righe_codice[dove[-1] - 1].strip().startswith("raise ") else ""
         return errore

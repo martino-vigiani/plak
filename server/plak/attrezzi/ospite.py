@@ -72,10 +72,10 @@ class Ospite:
     def _progetto(self, progetto: str) -> dict[str, Any]:
         return self._json(progetto)
 
-    def _trova(self, progetto: str, quale: str) -> str:
+    def _trova(self, progetto: str, quale: str, brano: dict[str, Any] | None = None) -> str:
         from plak.mcp import tracks
 
-        brano, voluta = self._json(progetto), str(quale)
+        brano, voluta = brano or self._json(progetto), str(quale)
         # «vocals» trova anche la traccia che si chiama «Voce», prima di cercare per ruolo (dove le tracce possono essere più d'una)
         if (parole := tracks.ROLE_WORDS.get(voluta)) and not any(tracks.fold(x["name"]) == voluta for x in brano["tracks"]):
             uguali = [x for x in brano["tracks"] if tracks.fold(x["name"]) in parole]
@@ -150,17 +150,12 @@ class Ospite:
 
     def _applica(self, progetto: str, operazioni: list[dict[str, Any]], etichetta: str) -> None:
         self._mio(progetto)
-        operazioni = [self._nomi(progetto, op) for op in operazioni]
+        from plak.mcp import tracks
+
+        operazioni = tracks.resolve(operazioni, self._json(progetto), lambda brano, nome: self._trova(progetto, nome, brano))
         fatto = self.store.apply_json(progetto, operazioni, label=str(etichetta)[:80], author=self.autore)
         if progetto == self.lavoro:
             self.passi.append(json.loads(fatto)["revision"])
-
-    def _nomi(self, progetto: str, op: dict[str, Any]) -> dict[str, Any]:
-        """Dove va l'id di una traccia vale anche il suo nome."""
-        for k in ("trackId", "target"):
-            if isinstance(ref := op.get(k), str) and ref != "master" and not ref.startswith("trk_"):
-                op = {**op, k: self._trova(progetto, ref)}
-        return op
 
     def _nuovo_audio(self, progetto: str, audio: np.ndarray) -> str:
         self._mio(progetto)
