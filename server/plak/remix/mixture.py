@@ -18,7 +18,7 @@ LEVEL = 1024                # frames of a step of `.peaks`
 SLOTS = 4                   # steps in a bar
 HEARD = 10 ** (-24 / 10)    # of the group's own loud moments: below this it is not playing
 CLOSE = 10 ** (-14 / 10)    # of the other backing: below this it is there but not heard
-VERSE = 7.5                 # bars: a whole verse is 8, less the breath
+VERSE = 6.0                 # bars from the first word to the last: a verse of 8 in lines of 2 ends its last one during the seventh
 
 
 def sides(p: Project, second: set[str] | None = None) -> tuple[list[str], list[list[Track]]]:

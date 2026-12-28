@@ -330,6 +330,14 @@ def test_the_plan_is_a_remix_and_a_transition_is_a_queue(store):
     assert report_job(ctx) == {} and report_job(ctx, plain)["mixture"]["kind"] == "queue"
 
 
+def test_eight_bars_sung_in_lines_are_a_whole_verse():
+    from plak.remix.mixture import SLOTS, VERSE, _turns
+
+    line = [1] * 3 + [0] * (2 * SLOTS - 3)      # three beats sung every two bars
+    who = np.array([0 if x else -1 for x in line * 4] + [1 if x else -1 for x in line * 4])
+    assert [v for v, _ in _turns(who)] == [0, 1] and all(bars >= VERSE for _, bars in _turns(who))
+
+
 def test_voices_that_swap_all_the_time():
     from plak.remix.mixture import SLOTS, _turns
 
