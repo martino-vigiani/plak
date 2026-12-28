@@ -663,7 +663,7 @@ def test_esporta_e_guida(fake, song):
     assert "/x/exports/Brano.wav" in ok("export_song", format="mp3", lufs=-14, start="strofa")
     assert fake.calls("POST", "/api/jobs")[0]["params"] == {
         "format": "mp3", "stems": False, "start": 0.0, "end": 8.0, "targetLufs": -14.0}
-    assert "-14 LUFS" in ok("read_guide", topic="mix")
+    assert "lufs=-14" in ok("read_guide", topic="mix")
     assert "organ.church.plenum" in ok("read_guide", topic="tools")
     whole, part = ok("read_guide", topic="usage"), ok("read_guide", topic="usage", part="remix")
     assert "base_start" in part and len(part) < len(whole) / 3
