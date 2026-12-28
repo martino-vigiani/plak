@@ -60,6 +60,7 @@ function commands(): Cmd[] {
   list.push(
     { name: t(dark ? "Light theme" : "Dark theme"), group: "Plak", words: "aspetto appearance theme", run: () => setTheme(dark ? "light" : "dark") }, // it
     { name: t("Tools and ideas"), group: "Plak", words: "claude su misura funzioni programmi tool custom functions programs", run: () => setTimeout(() => set({ dialog: "attrezzi" })) }, // it
+    { name: t("Helpers"), group: "Plak", words: "aiutanti subagenti subagents agents opinion parere claude", run: () => setTimeout(() => set({ dialog: "helpers" })) }, // it
     { name: t("Disk space"), group: "Plak", words: "spazio disco modelli cestino pulizia storage models trash clean download", run: () => setTimeout(() => set({ dialog: "space" })) }, // it
     { name: t("Shortcuts"), group: "Plak", keys: "?", run: () => setTimeout(() => set({ dialog: "shortcuts" })) },
     ...(Object.keys(LANGUAGES) as Language[]).map((k) => ({ name: t("Language: {name}", { name: LANGUAGES[k] }), group: "Plak", words: "lingua language italiano english inglese", run: () => setLanguage(k) })), // it

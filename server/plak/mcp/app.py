@@ -6,6 +6,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from . import helper
 from .stdio import Server
 
 # Da ciò che si chiede a ciò che si usa. In chat sta nelle istruzioni di sistema (agent/claude.py), da fuori qui sotto: una volta sola.
@@ -44,7 +45,8 @@ mcp = Server("plak", INSTRUCTIONS)
 def tool(name: str, *, read: bool = False, destructive: bool = False, strict: bool | None = None):
     """Registra uno strumento col suo nome, in inglese e con `_` fra le parole."""
     def register(fn: Callable[..., Any]) -> Callable[..., Any]:
-        mcp.add(fn, name, inspect.cleandoc(fn.__doc__ or ""), read=read, destructive=destructive, strict=strict)
+        if helper.has(name):
+            mcp.add(fn, name, inspect.cleandoc(fn.__doc__ or ""), read=read, destructive=destructive, strict=strict)
         return fn
 
     return register

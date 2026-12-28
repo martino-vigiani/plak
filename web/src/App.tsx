@@ -62,8 +62,8 @@ export function App() {
         {dialog === "commands" && <Commands />}
         {dialog === "shortcuts" && <Shortcuts />}
         {dialog === "attrezzi" && // it
-          <Tools />}
-        {dialog === "ideas" && <Tools ideas />}
+          <Tools open="tools" />}
+        {(dialog === "ideas" || dialog === "helpers") && <Tools key={dialog} open={dialog} />}
         {(dialog === "space" || dialog === "models") && <Space models={dialog === "models"} />}
         {dialog === "sheet" && <Sheet />}
         {dialog === "look" && <Look />}

@@ -23,6 +23,7 @@ from pydantic.alias_generators import to_camel
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
+from .agent import helpers
 from .attrezzi import proposte, scaffale
 from .core import handlers as core_handlers
 from .core import assets, files, jobs, lang, paths, pulizia, saved
@@ -132,6 +133,14 @@ class IdeaBody(Body):
 
 class IdeaState(Body):
     stato: str
+
+
+class HelperBody(Body):
+    name: str
+    description: str = ""
+    instructions: str = ""
+    can: str = "listen"
+    model: str = ""
 
 
 class UseBody(Body):
@@ -407,6 +416,23 @@ def mark_idea(quale: str, body: IdeaState):
 def remove_idea(quale: str):
     proposte.togli(quale)
     return {"ok": True}
+
+
+# --- helpers ---------------------------------------------------------------------
+
+@api.get("/helpers")
+def list_helpers():
+    return helpers.listing()
+
+
+@api.post("/helpers")
+def save_helper(body: HelperBody):
+    return JSONResponse(helpers.save(**body.model_dump()), 201)
+
+
+@api.delete("/helpers/{name}")
+def remove_helper(name: str):
+    return helpers.remove(name)
 
 
 # --- spartito ---------------------------------------------------------------------

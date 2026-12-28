@@ -12,6 +12,7 @@ from plak.core.lang import mark, t
 from plak.mcp.fmt import clean
 
 from .claude import PREFIX, WEB, unsafe
+from .helpers import AGENT, DESK
 from .labels import action, arg, label
 
 log = logging.getLogger("plak.agent")
@@ -36,6 +37,20 @@ MESSAGES = {
 
 
 PACE = 0.04     # secondi: le parole arrivano a raffiche, e ogni evento ridisegna la chat a tutte le finestre aperte
+
+
+SAID = 6000     # characters of a helper's report kept in the conversation
+
+
+def _plain(name: Any) -> str:
+    """A tool's name as it is read in Plak: `mcp__plak__read_notes` → `read_notes`."""
+    name = str(name or "").removeprefix(PREFIX).removeprefix(f"mcp__{DESK}__")
+    return WEB.get(name, name)
+
+
+def _text(block: dict[str, Any]) -> str:
+    raw = block.get("content")
+    return raw if isinstance(raw, str) else "\n".join(b.get("text", "") for b in raw or [] if isinstance(b, dict) and b.get("type") == "text")
 
 
 class Unsafe(Exception):
@@ -77,11 +92,36 @@ class Translator:
             self._emit({"kind": "text", "text": held})
 
     def feed(self, event: dict[str, Any]) -> None:
-        if event.get("parent_tool_use_id"):
+        if by := event.get("parent_tool_use_id"):
+            if helper := next((i for i in self.tools if i["id"] == by), None):
+                self._inside(helper, event)
             return
         handler = getattr(self, f"_on_{event.get('type')}", None)
         if handler:
             handler(event)
+
+    @property
+    def helping(self) -> bool:
+        return any(i["ok"] is None and "helper" in i for i in self.tools)
+
+    def _inside(self, helper: dict[str, Any], event: dict[str, Any]) -> None:
+        """What a helper does: its steps stay under its own."""
+        blocks = (event.get("message") or {}).get("content")
+        for block in blocks if isinstance(blocks, list) else []:
+            if event.get("type") == "assistant" and block.get("type") == "text":
+                helper["last"] = block.get("text", "")      # its last words are the report
+            elif event.get("type") == "assistant" and block.get("type") == "tool_use":
+                name = _plain(block.get("name"))
+                item = {"id": block.get("id"), "name": name, "label": label(name, block.get("input"), self.names), "ok": None, "args": block.get("input") or {}}
+                helper["inside"].append(item)
+                self.emit({"kind": "tool", "by": helper["id"], "id": item["id"], "name": name, "label": item["label"]})
+            elif event.get("type") == "user" and block.get("type") == "tool_result" and (
+                    item := next((i for i in helper["inside"] if i["id"] == block.get("tool_use_id")), None)):
+                item["ok"] = not block.get("is_error")
+                out = {"kind": "toolResult", "by": helper["id"], "id": item["id"], "ok": item["ok"]}
+                if item["ok"] and (made := self._made(item, _text(block))):
+                    out["made"], out["label"] = item["made"], item["label"] = made
+                self.emit(out)
 
     def _say(self, text: str) -> None:
         if not text:
@@ -145,14 +185,16 @@ class Translator:
             return
         for block in blocks:
             if block.get("type") == "tool_use":
-                name = str(block.get("name", "")).removeprefix(PREFIX)
-                name = WEB.get(name, name)
+                name = _plain(block.get("name"))
                 item = {"id": block.get("id"), "name": name, "label": label(name, block.get("input"), self.names), "ok": None,
                         "at": len(self.text),  # quanto aveva già detto: ciò che viene prima dell'ultimo passo non è la risposta
                         "args": block.get("input") or {}}
+                if name in AGENT:
+                    given = item["args"]
+                    item |= {"name": "helper", "helper": clean(given.get("subagent_type"), 40), "label": clean(given.get("description"), 90), "inside": [], "began": time.monotonic()}
                 self.tools.append(item)
                 self.answer = ""
-                self.emit({"kind": "tool", "id": item["id"], "name": name, "label": item["label"]})
+                self.emit({"kind": "tool", "id": item["id"], "name": item["name"], "label": item["label"], **({"helper": item["helper"]} if "helper" in item else {})})
             elif block.get("type") == "text" and message.get("id") not in self._streamed:
                 self._new_block = True
                 self._say(block.get("text", ""))
@@ -164,11 +206,14 @@ class Translator:
         for block in content:
             if block.get("type") != "tool_result":
                 continue
-            raw = block.get("content")
-            text = raw if isinstance(raw, str) else "\n".join(
-                b.get("text", "") for b in raw or [] if isinstance(b, dict) and b.get("type") == "text")
+            text = _text(block)
             ok = not block.get("is_error")
             item = next((i for i in self.tools if i["id"] == block.get("tool_use_id")), None)
+            if item and "helper" in item:
+                item["ok"], item["seconds"] = ok, round(time.monotonic() - item["began"])
+                item["said"] = (item.pop("last", "") if ok else "").strip()[:SAID]
+                self.emit({"kind": "toolResult", "id": item["id"], "ok": ok, "said": item["said"], "seconds": item["seconds"]})
+                continue
             if item:
                 item["ok"] = ok
                 done = action(item["name"], item["args"])

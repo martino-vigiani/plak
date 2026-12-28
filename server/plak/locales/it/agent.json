@@ -206,5 +206,21 @@
  "Search online##screen": "Cerca online",
  "Tools##screen": "Attrezzi",
  "Done##screen": "Finito",
- "Notify me when Claude is done##screen": "Avvisa quando Claude finisce"
+ "Notify me when Claude is done##screen": "Avvisa quando Claude finisce",
+ "Listens to what was made without knowing how, and says what doesn’t convince": "Ascolta ciò che è stato fatto senza sapere come, e dice cosa non convince",
+ "Studies the song and proposes two or three different directions": "Studia il brano e propone due o tre direzioni diverse",
+ "Makes a version of its own on a variant: several can work at the same time": "Fa una versione tutta sua su una variante: più d’uno può lavorare insieme",
+ "Builds a custom tool, tests it and gives it back working": "Costruisce un attrezzo su misura, lo prova e lo consegna funzionante",
+ "Searches through many songs and brings back only what matters": "Cerca fra tanti brani e riporta solo ciò che serve",
+ "Reads several web pages and comes back with facts and links": "Legge più pagine in rete e torna coi fatti e i link",
+ "A helper’s name is lowercase, with _ between words: “bass_player” (2 to 40 characters)": "Il nome di un aiutante è minuscolo, con _ fra le parole: «bass_player» (da 2 a 40 caratteri)",
+ "“{name}” is a built-in helper: choose another name": "«{name}» è un aiutante di serie: serve un altro nome",
+ "Write when Claude should call it": "Manca quando chiamarlo",
+ "Write how it should work": "Manca come deve lavorare",
+ "The instructions are too long: at most {n} characters": "Le istruzioni sono troppo lunghe: al massimo {n} caratteri",
+ "This helper isn’t valid": "Questo aiutante non è valido",
+ "There are already {n} helpers: remove some first": "Ci sono già {n} aiutanti: prima ne va tolto qualcuno",
+ "There is no helper “{name}”": "Non c’è nessun aiutante «{name}»",
+ "Looking at the helpers": "Guardo gli aiutanti",
+ "Preparing a helper": "Preparo un aiutante"
 }

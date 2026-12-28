@@ -68,7 +68,8 @@ class Chat:
         for name, task in self._runs.items():
             if not task.done():
                 tools = self._current[name].tools if name in self._current else []
-                out.append({"projectId": self._where.get(name), "label": tools[-1]["label"] if tools else t("Thinking##chat")})
+                who = f"{tools[-1]['helper']}: " if tools and tools[-1].get("helper") else ""
+                out.append({"projectId": self._where.get(name), "label": who + tools[-1]["label"] if tools else t("Thinking##chat")})
         return out
 
     def history(self, project_id: str | None) -> dict[str, Any]:
@@ -77,7 +78,7 @@ class Chat:
 
     def send(self, project_id: str | None, text: str, model: str, context: str, port: int,
              names: dict[str, str] | None = None, pictures: list[str] | None = None,
-             tags: list[dict[str, str]] | None = None, effort: str = "medium", web: bool = True) -> asyncio.Task:
+             tags: list[dict[str, str]] | None = None, effort: str = "medium", web: bool = True, auto: bool = True) -> asyncio.Task:
         """Mette in moto la risposta e torna subito; gli eventi arrivano da `emit`."""
         name = store.room(project_id)
         if model not in claude.MODELS:
@@ -96,7 +97,7 @@ class Chat:
             context += "\n<moved>From here on the user is in another version of the same song, the one in <dashboard>: work on this one.</moved>"
         data["seen"] = [*(data.get("seen") or []), _now(project_id)][-2:]
         store.save(project_id, data)
-        turn = (data, text, model, context, port, names or {}, effort, web)
+        turn = (data, text, model, context, port, names or {}, effort, web, auto)
         task = asyncio.get_running_loop().create_task(self._answer(project_id, *turn))
         self._runs[name], self._where[name], self._waiting[name], self._data[name] = task, project_id or None, [], data
         return task
@@ -202,18 +203,18 @@ class Chat:
             _signal(process, signal.SIGTERM)
 
     async def _answer(self, project_id: str | None, data: dict[str, Any], text: str, model: str,
-                      context: str, port: int, names: dict[str, str], effort: str, web: bool) -> None:
+                      context: str, port: int, names: dict[str, str], effort: str, web: bool, auto: bool) -> None:
         name, began = store.room(project_id), time.monotonic()
         translator = Translator(lambda event: self.emit(project_id, event))
         cancelled, trace = False, None
         try:        # il registro ci mette un attimo: chi annulla lì aspetta comunque la fine
             trace = self._traces[name] = await asyncio.to_thread(Trace, project_id, {
-                "text": text, "context": context, "model": model, "effort": effort, "web": web, "room": name, "sessionId": data.get("sessionId"),
-                "system": claude.system(web)})
-            translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web)
+                "text": text, "context": context, "model": model, "effort": effort, "web": web, "helpers": auto, "room": name, "sessionId": data.get("sessionId"),
+                "system": claude.system(web, auto)})
+            translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web, auto)
             if translator.stale_session:  # la sessione non c'è più (altro account, pulizia): si ricomincia
                 data["sessionId"] = None
-                translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web)
+                translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web, auto)
         except asyncio.CancelledError:
             cancelled = True
             translator = self._current.get(name, translator)
@@ -274,7 +275,7 @@ class Chat:
         return message
 
     async def _turn(self, name: str, project_id: str | None, data: dict[str, Any], text: str, model: str,
-                    context: str, port: int, names: dict[str, str], effort: str, web: bool) -> Translator:
+                    context: str, port: int, names: dict[str, str], effort: str, web: bool, auto: bool) -> Translator:
         translator = Translator(lambda event: self.emit(project_id, event), names, web)
         translator.heard = lambda message_id: self._heard(name, project_id, message_id, model)
         self._current[name] = translator
@@ -283,10 +284,10 @@ class Chat:
         binary = claude.executable()
         if not binary:
             raise FileNotFoundError("claude")
-        config = claude.mcp_config(name, project_id or "", _said(data), port, data.get("seen") or [])
+        config = claude.mcp_config(name, project_id or "", _said(data), port, data.get("seen") or [], web)
         shown = next((m.get("images") for m in reversed(data["messages"]) if m["role"] == "user"), None) or []
         process = await asyncio.create_subprocess_exec(
-            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web),
+            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web, auto),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=claude.workdir(), env=claude.environment(), limit=LINE_LIMIT, start_new_session=True,
         )
@@ -302,7 +303,7 @@ class Chat:
             await self._deliver(name)
             async with asyncio.timeout(timeout_total()):
                 while True:
-                    line = await asyncio.wait_for(process.stdout.readline(), timeout_idle(effort))
+                    line = await asyncio.wait_for(process.stdout.readline(), max(timeout_idle(effort), 900 if translator.helping else 0))
                     if not line:
                         break
                     try:
@@ -342,7 +343,8 @@ class Chat:
 
 
 def _kept(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{k: t[k] for k in ("id", "name", "label", "ok", "made", "at") if k in t} for t in tools]
+    keep = ("id", "name", "label", "ok", "made", "at", "helper", "said", "seconds")
+    return [{**{k: t[k] for k in keep if k in t}, **({"inside": _kept(t["inside"])} if t.get("inside") else {})} for t in tools]
 
 
 def _now(project_id: str | None) -> dict[str, Any]:

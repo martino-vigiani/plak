@@ -5,10 +5,10 @@ export type Panel = "track" | "master" | "add" | "instrument" | "history" | null
 export interface Range { start: number; end: number }
 export interface Selection extends Range { tracks: string[] }
 export interface Toast { id: number; text: string; tone?: "error"; action?: { label: string; run: () => void }; /** parla dell'ultima modifica: sparisce appena ne arriva un'altra */ edit?: boolean; ms: number }
-export interface ChatStep { id: string; name: string; label: string; state: "run" | "done" | "error"; /** L'id del progetto che è nato qui. */ made?: string }
+export interface ChatStep { id: string; name: string; label: string; state: "run" | "done" | "error"; /** L'id del progetto che è nato qui. */ made?: string; /** Who is working, if the step is a helper's; `inside` its own steps, `said` what it answered, `took` seconds. */ helper?: string; inside?: ChatStep[]; said?: string; took?: number }
 export type ChatPart = { kind: "text"; text: string; tags?: Tag[] } | { kind: "image"; url: string } | { kind: "step"; step: ChatStep };
 /** Ciò che si è indicato con «@» in un messaggio. Di una parte del brano l'id sono i secondi: «12.5-30». */
-export interface Tag { kind: "traccia" | "punto" | "progetto" | "salvato" | "attrezzo"; id: string; name: string } // it
+export interface Tag { kind: "traccia" | "punto" | "progetto" | "salvato" | "attrezzo" | "helper"; id: string; name: string } // it
 export interface ChatMessage { id: string; role: "user" | "claude"; parts: ChatPart[]; error?: string; cancelled?: boolean; /** Quanto ci ha messo, in secondi. */ took?: number; /** Il progetto di cui parla: tra le varianti dello stesso brano la conversazione è una. */ where?: string }
 /** Scritto mentre Claude lavora: aspetta che lo legga, e fino ad allora si può cambiare. */
 export interface Waiting { id: string; text: string; tags: Tag[]; images: string[] }
@@ -62,12 +62,14 @@ export interface State {
   effort: string;
   /** Claude può cercare online. Spento, lo strumento non gli viene dato. */
   web: boolean;
+  /** Claude may call its helpers on its own; off, only when asked. */
+  helpers: boolean;
   /** quando Claude ha cambiato il progetto l'ultima volta */
   aiAt: number;
   /** Cresce quando le quote di Claude sono cambiate. */
   quotaAt: number;
 
-  dialog: "commands" | "shortcuts" | "attrezzi" | "ideas" | "space" | "models" | "export" | "sheet" | "look" | null; // it
+  dialog: "commands" | "shortcuts" | "attrezzi" | "ideas" | "helpers" | "space" | "models" | "export" | "sheet" | "look" | null; // it
   /** la traccia di cui si vede lo spartito, o il lavoro che ne sta ricavando le note */
   sheet: string | null;
   theme: Theme;
@@ -83,7 +85,7 @@ export const useStore = create<State>()(() => ({
   conn: "connecting", capabilities: {}, projectId: null, family: null, projects: null, saved: null, place: "home", project: null, projectError: null, jobs: {}, work: {}, instruments: null,
   track: null, clips: [], selection: null, loop: null, looping: false, panel: null, roll: null,
   playing: false, buffering: false, engineError: null, follow: saved("follow", "1") === "1", snap: saved("snap", "1") === "1",
-  chat: [], chatBusy: false, waiting: [], chatOpen: false, room: null, shots: [], look: null, model: saved("model", ""), effort: saved("effort", "medium"), web: saved<string>("web", "1") !== "0", aiAt: 0, quotaAt: 0,
+  chat: [], chatBusy: false, waiting: [], chatOpen: false, room: null, shots: [], look: null, model: saved("model", ""), effort: saved("effort", "medium"), web: saved<string>("web", "1") !== "0", helpers: saved<string>("helpers", "1") !== "0", aiAt: 0, quotaAt: 0,
   dialog: null, sheet: null, theme: saved<Theme>("theme", "auto"), dark: false, toasts: [], touched: {}, arrived: {},
 }));
 
@@ -114,5 +116,7 @@ export const audible = (p: Project, id: string): boolean => {
 
 // Solo in sviluppo: lo stato si può leggere dalle prove automatiche.
 if (import.meta.env.DEV) (window as unknown as { plak: unknown }).plak = { get, set };
+/** From the next message Claude calls its helpers on its own, or only when asked. */
+export const switchHelpers = (on: boolean): void => { remember("helpers", on ? "1" : "0"); set({ helpers: on }); };
 /** Accende o spegne la rete per Claude, dal prossimo messaggio. */
 export const switchWeb = (on: boolean): void => { remember("web", on ? "1" : "0"); set({ web: on }); };

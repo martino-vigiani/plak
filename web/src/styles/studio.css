@@ -328,6 +328,16 @@ dialog.look .ico { position: absolute; top: 8px; right: 8px; background: var(--r
 .steps.all { interpolate-size: allow-keywords; }
 .steps.all .note { height: auto; min-height: 26px; padding-block: 3px; line-height: 20px; }
 .steps.all .note .cut { white-space: normal; overflow: visible; }
+/* A helper: its own row, and below it what it is doing now. Open, its steps and what it answered. */
+.steps .helper { display: grid; grid-template-columns: minmax(0, 1fr); }
+.steps .helper > button.did { width: fit-content; max-width: 100%; text-align: left; }
+.steps .helper > button.did > svg:last-child { transition: rotate 220ms var(--ease); }
+.steps .helper.open > button.did > svg:last-child { rotate: 90deg; }
+.steps .helper b { color: var(--ink); }
+.steps .helper.away > .did { height: 0; opacity: 0; }
+.steps .helper > .now, .steps .helper .inside { padding-left: 22px; }
+.steps .helper .inside { padding-bottom: 6px; }
+.steps .helper .words { margin: 4px 0 8px; }
 .did b { font-weight: 500; }
 .did .link { font: inherit; color: inherit; text-align: left; }
 .did small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -336,12 +346,12 @@ dialog.look .ico { position: absolute; top: 8px; right: 8px; background: var(--r
 .fold svg { transition: rotate 220ms var(--ease); }
 .fold[aria-expanded="true"] svg { rotate: 90deg; }
 
-@media (hover: hover) { :is(.fold, a.stone, .did .link):hover { color: var(--ink); } }
+@media (hover: hover) { :is(.fold, a.stone, .did .link, .helper > button.did:enabled):hover { color: var(--ink); } }
 .talk .stone { color: var(--ink); text-decoration: none; }
 @starting-style { .talk .live .steps .did { opacity: 0; height: 0; } }
 .talk .live .steps .did.done:not(.away) .lucide-check path { stroke-dasharray: 24; animation: draw 280ms var(--ease) both; }
-:root[data-by="key"] :is(.steps .did, .fold svg) { transition: none; }
-@media (prefers-reduced-motion: reduce) { .steps .did, .steps .did.away { transition: opacity 160ms ease; } .fold svg { transition: none; } }
+:root[data-by="key"] :is(.steps .did, .fold svg, .helper > button.did > svg) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .steps .did, .steps .did.away { transition: opacity 160ms ease; } :is(.fold, .helper > button.did) svg { transition: none; } }
 @keyframes draw { from { stroke-dashoffset: 24; } }
 .talk p + :is(ul, ol) { margin-top: -2px; }
 

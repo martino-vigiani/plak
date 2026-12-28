@@ -23,6 +23,7 @@ You don't need to know how to use a studio. You say what you want to hear and Cl
 - **Shows sheet music**: right and left hand for the piano, to print or open in MuseScore.
 - **Keeps versions**: try an idea in a variant, the original stays as it was. Save the sounds and moments you like and use them in other songs.
 - **Builds its own tools**: when something is missing Claude writes it, tests it and keeps it. The good ones can be proposed here as an issue, only if you send them.
+- **Asks for a second opinion**: Claude can call helpers, other Claudes with one job each. One listens with fresh ears, others make a version each at the same time. They never touch your song, you can write your own, and you decide if Claude calls them by itself.
 - **Exports** the whole song or the single tracks, in WAV, FLAC, MP3 or M4A.
 
 ## Install

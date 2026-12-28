@@ -2,7 +2,7 @@ import { t } from "../i18n.ts";
 import { api } from "./api.ts";
 import { loadAsk, put } from "./ask.ts";
 import { askOnce, ours, seen, useFinish } from "./finish.ts";
-import { get, oops, set, toast, type ChatMessage, type ChatPart, type Shot, type Tag, type Waiting } from "./store.ts";
+import { get, oops, set, toast, type ChatMessage, type ChatPart, type ChatStep, type Shot, type Tag, type Waiting } from "./store.ts";
 import { stepLabel, toolName } from "../chat/labels.ts";
 
 let n = 0, follow: string | null = null;
@@ -24,7 +24,7 @@ export async function send(text: string, shots: Shot[] = [], tags: Tag[] = []): 
   try { await post(projectId, said, shots, tags); } catch (e) { agentEvent({ kind: "error", message: (e as Error).message }); }
 }
 
-const post = (projectId: string, said: string, shots: Shot[], tags: Tag[]) => api.agentSend(projectId, said, get().model || undefined, shots.map((s) => s.data), tags, get().effort, get().web);
+const post = (projectId: string, said: string, shots: Shot[], tags: Tag[]) => api.agentSend(projectId, said, get().model || undefined, shots.map((s) => s.data), tags, get().effort, get().web, get().helpers);
 
 /** Un messaggio per chi sta già lavorando. In coda lo mette il server, che dice quando Claude lo ha letto. */
 async function add(projectId: string, text: string, shots: Shot[], tags: Tag[]): Promise<void> {
@@ -70,7 +70,12 @@ export async function reset(): Promise<void> {
   await api.agentReset(projectId).catch(oops);
 }
 
-const settleSteps = (p: ChatPart[]): ChatPart[] => p.map((x) => (x.kind === "step" && x.step.state === "run" ? { ...x, step: { ...x.step, state: "done" } } : x));
+const settleSteps = (p: ChatPart[]): ChatPart[] => p.map((x) => (x.kind === "step" && x.step.state === "run" ? { ...x, step: over(x.step) } : x));
+/** Nobody is working any more: neither the step nor, in a helper, its own. */
+const over = (s: ChatStep): ChatStep => ({ ...s, state: "done", ...(s.inside && { inside: s.inside.map((x) => (x.state === "run" ? { ...x, state: "done" as const } : x)) }) });
+/** When another step starts the one before is finished, but helpers work side by side: each says for itself when it is done. */
+const next = (p: ChatPart[]): ChatPart[] => p.map((x) => (x.kind === "step" && x.step.helper ? x : (settleSteps([x])[0] as ChatPart)));
+const within = (m: ChatMessage, by: string, f: (inside: ChatStep[]) => ChatStep[]): ChatMessage => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.step.id === by ? { ...p, step: { ...p.step, inside: f(p.step.inside ?? []) } } : p)) });
 function patch(f: (m: ChatMessage) => ChatMessage): void {
   set((s) => {
     const last = s.chat[s.chat.length - 1];
@@ -120,13 +125,17 @@ export function agentEvent(e: Record<string, unknown>): void {
     case "tool": {
       if (!get().chatBusy && get().chat.at(-1)?.cancelled) return;
       const name = toolName(str(e.name, e.tool)), sid = str(e.id, e.toolId) || id();
+      const step: ChatStep = { id: sid, name, label: str(e.label) || stepLabel(name, e.input), state: "run", ...(str(e.helper) && { helper: str(e.helper) }) };
       set({ chatBusy: true });
-      patch((m) => ({ ...m, parts: [...settleSteps(m.parts), { kind: "step", step: { id: sid, name, label: str(e.label) || stepLabel(name, e.input), state: "run" } }] }));
+      if (str(e.by)) patch((m) => within(m, str(e.by), (l) => [...l, step]));
+      else patch((m) => ({ ...m, parts: [...next(m.parts), { kind: "step", step }] }));
       return;
     }
     case "toolResult": {
       const sid = str(e.id, e.toolId), bad = e.ok === false || e.isError === true || e.error != null;
-      patch((m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && (sid ? p.step.id === sid : p.step.state === "run") ? { ...p, step: { ...p.step, label: str(e.label) || p.step.label, state: bad ? "error" : "done", ...(typeof e.made === "string" && { made: e.made }) } } : p)) }));
+      const ended = (s: ChatStep): ChatStep => ({ ...(s.helper ? over(s) : s), label: str(e.label) || s.label, state: bad ? "error" : "done", ...(typeof e.made === "string" && { made: e.made }), ...(str(e.said) && { said: str(e.said) }), ...(typeof e.seconds === "number" && { took: e.seconds }) });
+      if (str(e.by)) patch((m) => within(m, str(e.by), (l) => l.map((s) => (s.id === sid ? ended(s) : s))));
+      else patch((m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && (sid ? p.step.id === sid : p.step.state === "run") ? { ...p, step: ended(p.step) } : p)) }));
       return;
     }
     case "waiting": {
@@ -153,6 +162,11 @@ export function agentEvent(e: Record<string, unknown>): void {
   }
 }
 
+/** A step as the history keeps it. */
+const past = (s: Record<string, unknown>): ChatStep => ({
+  id: id(), name: toolName(str(s.name)), label: str(s.label) || stepLabel(str(s.name), s.input), state: s.ok === false ? "error" : "done", ...(typeof s.made === "string" && { made: s.made }),
+  ...(str(s.helper) && { helper: str(s.helper), said: str(s.said), took: Number(s.seconds) || 0, inside: ((s.inside ?? []) as Record<string, unknown>[]).map(past) }),
+});
 /** Testo e passi nell'ordine in cui sono arrivati: `at` è quanto era già stato detto quando è partito il passo. */
 function told(text: string, steps: Record<string, unknown>[], tags: unknown): ChatPart[] {
   const all = [...text], out: ChatPart[] = [];      // il server conta i caratteri interi, non le mezze emoji
@@ -160,7 +174,7 @@ function told(text: string, steps: Record<string, unknown>[], tags: unknown): Ch
   const say = (to: number) => { const piece = all.slice(from, to).join("").trim(); from = Math.max(from, to); if (piece) out.push({ kind: "text", text: piece, ...(Array.isArray(tags) && { tags }) }); };
   for (const s of steps) {
     if (typeof s.at === "number") say(s.at);
-    out.push({ kind: "step", step: { id: id(), name: toolName(str(s.name)), label: str(s.label) || stepLabel(str(s.name), s.input), state: s.ok === false ? "error" : "done", ...(typeof s.made === "string" && { made: s.made }) } });
+    out.push({ kind: "step", step: past(s) });
   }
   say(all.length);
   return out;

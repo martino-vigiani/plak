@@ -65,6 +65,7 @@ class Message(BaseModel):
     model: str | None = None
     effort: str | None = None
     web: bool = True
+    helpers: bool = Field(True, description="Claude may call its helpers on its own")
     images: list[str] = Field(default_factory=list, description="base64")
     tags: list[Tag] = Field(default_factory=list, max_length=40, description="what is pointed at with “@”")
 
@@ -93,7 +94,7 @@ async def message(body: Message, request: Request):
         seen = "\n".join(x for x in (screen, context.asked(body.project_id), about) if x)
         if chat.busy(body.project_id) and await chat.steer(body.project_id, body.text, seen, body.images, tags):
             return {"ok": True, "waiting": True}
-        chat.send(body.project_id, body.text, body.model or "opus", seen, port, names, body.images, tags, body.effort or "medium", body.web)
+        chat.send(body.project_id, body.text, body.model or "opus", seen, port, names, body.images, tags, body.effort or "medium", body.web, body.helpers)
     except Busy as exc:
         return _error(409, str(exc))
     except ValueError as exc:

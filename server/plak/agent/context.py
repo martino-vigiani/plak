@@ -10,6 +10,8 @@ from plak.mcp.fmt import clean, clock
 from plak.mcp.studio import normalize_ui
 from plak.mcp.timeline import Grid
 
+from . import helpers
+
 
 def quoted(value: object, limit: int) -> str:
     """Nomi presi da file e video: su una riga sola e senza i segni che aprono o chiudono un blocco."""
@@ -66,6 +68,7 @@ def tagged(text: str, tags: list[dict[str, str]], project_id: str | None) -> tup
     kept = {s["id"]: s for s in saved.listing()} if "salvato" in kinds else {}  # it
     kit = {a["nome"] for a in scaffale.elenco()} if "attrezzo" in kinds else set()  # it
     project = store.get(project_id).model_dump() if project_id and kinds & {"traccia", "punto"} else {"tracks": [], "markers": []}  # it
+    crew = {h["name"] for h in helpers.listing()} if "helper" in kinds else set()
     lines, good = [], []
     for tag in tags:
         kind, key, what = tag["kind"], tag["id"], ""
@@ -77,6 +80,8 @@ def tagged(text: str, tags: list[dict[str, str]], project_id: str | None) -> tup
         elif kind == "salvato" and (one := kept.get(key)):
             inside = ", ".join(f"“{quoted(q['name'], 40)}”" for q in one.get("pieces") or [])
             what = f"{f'saved set, made of {inside}:' if inside else 'saved item'} “{quoted(one['name'], 60)}” ({key})"
+        elif kind == "helper" and key in crew:
+            what = f"your helper `{key}`: hand it this task with `Agent`"
         elif kind == "attrezzo" and key == "search_web":
             what = "the web: search online and read the pages you need"
         elif kind == "attrezzo" and key in kit:

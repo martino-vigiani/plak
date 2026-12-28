@@ -241,7 +241,7 @@ function receive(m: Msg): void {
         else set(show);
       }
       const at = home(m.job), look = LOOKS[m.job.type];
-      if (fresh && look && at && at !== get().projectId && !get().chatBusy && get().work[at]?.state !== "run") tellOver(at, { state: "done", text: look.done, claude: false }, t("{done}: “{name}”", { done: look.done, name: named(at) }));
+      if (fresh && look && at && at !== get().projectId && !get().chatBusy && get().work[at]?.state !== "run" && get().work[m.job.chat ?? ""]?.state !== "run") tellOver(at, { state: "done", text: look.done, claude: false }, t("{done}: “{name}”", { done: look.done, name: named(at) }));
       if (fresh && here && m.job.type === "analyze") toast(t("Tempo, chords and sections updated"));
       // A riquadro chiuso il file pronto si annuncia da sé.
       if (fresh && m.job.type === "export" && get().dialog !== "export") {
@@ -283,7 +283,7 @@ function over(id: string, e: Record<string, unknown>, room?: string): void {
 /** Claude al lavoro in un progetto: si tiene il conto anche di quello aperto, che si può lasciare a metà. */
 function abroad(id: string, e: Record<string, unknown>): void {
   const away = id !== get().projectId, to = typeof e.projectId === "string" ? e.projectId : undefined;
-  const text = e.kind === "tool" ? String(e.label ?? "") : e.kind === "text" ? t("Writing##claude") : "";
+  const text = e.kind === "tool" ? `${e.helper ? `${e.helper}: ` : ""}${e.label ?? ""}` : e.kind === "text" ? t("Writing##claude") : "";
   if (text) { if (get().work[id]?.text !== text) set((s) => ({ work: { ...s.work, [id]: { state: "run", text, claude: true } } })); return; }
   if (e.kind !== "done" && e.kind !== "error") return;
   if (away && !e.cancelled && to !== get().projectId) {

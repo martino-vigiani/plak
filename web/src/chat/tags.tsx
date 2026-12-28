@@ -1,28 +1,28 @@
-import { AudioLines, Bookmark, Globe, MapPin, Wrench, type LucideIcon } from "lucide-react";
+import { AudioLines, Bookmark, Globe, MapPin, UsersRound, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
 import { clock, keyName, num } from "../model/format.ts";
-import { api, type Tool } from "../state/api.ts";
+import { api, type Helper, type Tool } from "../state/api.ts";
 import { writing } from "../state/places.ts";
 import { useStore, type Tag } from "../state/store.ts";
 import { Icon } from "../ui/ui.tsx";
 
 /** Una cosa che si può indicare con «@»: `hint` si legge accanto, `words` serve solo a trovarla. */
 interface Entry extends Tag { group: string; hint: string; words?: string; color?: string }
-const ICONS: Partial<Record<Tag["kind"], LucideIcon>> = { punto: MapPin, progetto: AudioLines, salvato: Bookmark, attrezzo: Wrench }; // it
+const ICONS: Partial<Record<Tag["kind"], LucideIcon>> = { punto: MapPin, progetto: AudioLines, salvato: Bookmark, attrezzo: Wrench, helper: UsersRound }; // it
 /** La rete: sta fra gli attrezzi, ma è di Claude. */
 export const NET = "search_web";
 /** Tutti i salvati insieme. Vale anche scritto per intero, senza sceglierlo dall'elenco. */
 const ALL: Tag = { kind: "salvato", id: "tutti", name: "bookmarks" };
-const FEW: Record<Tag["kind"], number> = { traccia: 12, punto: 8, progetto: 8, salvato: 6, attrezzo: 8 };       // quante se ne vedono senza aver scritto niente // it
+const FEW: Record<Tag["kind"], number> = { traccia: 12, punto: 8, progetto: 8, salvato: 6, attrezzo: 8, helper: 8 };       // quante se ne vedono senza aver scritto niente // it
 const plain = (s: string): string => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/_/g, " ");
 const short = (s: string): string => s.replace(/[\n@]+/g, " ").trim().slice(0, 60);
 
-let tools: Tool[] = [];
+let tools: Tool[] = [], helpers: Helper[] = [];
 function useEntries(on: boolean): Entry[] {
-  const project = useStore((s) => s.project), projects = useStore((s) => s.projects), saved = useStore((s) => s.saved), dark = useStore((s) => s.dark), web = useStore((s) => s.web), [kit, setKit] = useState(tools);
-  useEffect(() => { if (on) api.tools().then((l) => { tools = l; setKit(l); }).catch(() => {}); }, [on]);
+  const project = useStore((s) => s.project), projects = useStore((s) => s.projects), saved = useStore((s) => s.saved), dark = useStore((s) => s.dark), web = useStore((s) => s.web), [kit, setKit] = useState(tools), [crew, setCrew] = useState(helpers);
+  useEffect(() => { if (on) api.tools().then((l) => { tools = l; setKit(l); }).catch(() => {}), api.helpers().then((l) => { helpers = l; setCrew(l); }).catch(() => {}); }, [on]);
   return useMemo(() => {
     if (!on || !project) return [];
     const at = (a: number, b?: number | null) => (b ? `${clock(a)}–${clock(b)}` : clock(a)), seen = new Map<string, number>();
@@ -42,15 +42,16 @@ function useEntries(on: boolean): Entry[] {
       ...(saved ?? []).map((s): Entry => ({ kind: "salvato", id: s.id, name: s.name, group: t("Saved"), hint: s.pieces ? t("Set of {n}, from {name}", { n: s.pieces.length, name: s.projectName }) : s.projectName, words: [s.note, ...(s.pieces ?? []).map((p) => p.name)].join(" ") })), // it
       ...(web ? [{ kind: "attrezzo", id: NET, name: NET, group: t("Tools##claude"), hint: t("Searches online and reads pages"), words: "internet web online rete" } as Entry] : []), // it
       ...[...kit].sort((a, b) => Number(a.serie) - Number(b.serie)).map((x): Entry => ({ kind: "attrezzo", id: x.nome, name: x.nome, group: t("Tools##claude"), hint: x.descrizione })), // it
+      ...crew.map((h): Entry => ({ kind: "helper", id: h.name, name: h.name, group: t("Helpers"), hint: h.description, words: "helper subagent aiutante subagente" })), // it
     ].map((e) => ({ ...e, name: short(e.name) })).filter((e) => e.name);
-  }, [on, project, projects, saved, kit, dark, web]);
+  }, [on, project, projects, saved, kit, crew, dark, web]);
 }
 
 function search(all: Entry[], q: string): Entry[] {
   const words = plain(q).split(/\s+/).filter(Boolean);
   if (!words.length) { const n: Partial<Record<string, number>> = {}; return all.filter((e) => (n[e.kind] = (n[e.kind] ?? 0) + 1) <= FEW[e.kind]); }
   const found = all.flatMap((e) => {
-    const name = plain(e.name), rest = plain(`${e.group} ${e.words ?? ""} ${e.kind === "attrezzo" ? e.hint : ""}`);
+    const name = plain(e.name), rest = plain(`${e.group} ${e.words ?? ""} ${e.kind === "attrezzo" || e.kind === "helper" ? e.hint : ""}`);
     if (!words.every((w) => name.includes(w) || rest.includes(w))) return [];
     return [{ e, score: words.reduce((s, w) => s + (name.startsWith(w) ? 3 : name.includes(` ${w}`) ? 2 : name.includes(w) ? 1 : 0), 0) }];
   }).sort((a, b) => b.score - a.score).slice(0, 30);

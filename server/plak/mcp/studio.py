@@ -8,7 +8,7 @@ from typing import Any
 import anyio
 import anyio.to_thread
 
-from . import fmt, labels
+from . import fmt, helper, labels
 from .daemon import Demone
 from .stdio import Context, ToolError
 from .timeline import Grid, fold
@@ -72,6 +72,8 @@ class Studio:
         return data.get("projects", []) if isinstance(data, dict) else data
 
     def open(self, project_id: str, show: bool = True) -> None:
+        if helper.MODE:     # two helpers of the same kind share this process: each says its project on every call
+            return
         self.current = project_id
         if show and not os.environ.get("PLAK_CHAT_PROGETTO"):
             # nella chat di un progetto si cambia schermata solo a risposta finita (agent/runner.py), o sparirebbe sotto gli occhi
@@ -80,7 +82,7 @@ class Studio:
     def worked(self, project_id: str, show: bool = False) -> None:
         """Fuori dalla chat si resta sul progetto appena toccato. In chat `progetto` vale per quella chiamata e basta: se no la modifica dopo,
         che non lo ripete, finirebbe di là senza dirlo. Lì si cambia aprendo un progetto o creandolo."""
-        if not os.environ.get("PLAK_CHAT_PROGETTO"):
+        if not os.environ.get("PLAK_CHAT_PROGETTO") and not helper.MODE:
             self.open(project_id, show)
 
     def project_id(self, ref: str = "") -> str:

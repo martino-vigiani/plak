@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { language, plural, t } from "../i18n.ts";
 import { set, useStore, type ChatMessage, type ChatPart, type ChatStep } from "../state/store.ts";
 import { cx, Icon } from "../ui/ui.tsx";
+import { HelperRow } from "./HelperRow.tsx";
 
 /** The server’s sentences say what it is doing («Leggo le note», "Reading the notes"); here they come after «per», "to". */
 const ITALIAN = "Guardo guardare,Analizzo analizzare,Leggo leggere,Modifico modificare,Regolo regolare,Cambio cambiare,Scrivo scrivere,Creo creare,Genero generare,Ascolto ascoltare," // it
@@ -27,7 +28,7 @@ const used = (label: string): string => label.replace(RUNS, "").replace(/^l'attr
 /** Uno strumento che a Claude è mancato: l'ha lasciato scritto nelle proposte. */
 const idea = (label: string): string | undefined => ["Propongo uno strumento nuovo:", "Suggesting a new tool:"].find((x) => label.startsWith(x)); // it
 
-interface Row { id: string; name: string; label: string; key: string; n: number; bad: number; state: ChatStep["state"]; what: Set<string> }
+interface Row { id: string; name: string; label: string; key: string; n: number; bad: number; state: ChatStep["state"]; what: Set<string>; helper?: ChatStep }
 /** Ciò che Claude dice tra un passo e l'altro: sta coi passi, non con la risposta. */
 export interface Note { id: string; note: string }
 type Said = Extract<ChatPart, { kind: "text" }>;
@@ -35,7 +36,7 @@ type Said = Extract<ChatPart, { kind: "text" }>;
 export function divide(m: ChatMessage, live: boolean): { did: (ChatStep | Note)[]; born: ChatStep[]; answer: Said[] } {
   const last = m.parts.findLastIndex((p) => p.kind === "step"), did: (ChatStep | Note)[] = [], born: ChatStep[] = [], answer: Said[] = [];
   m.parts.forEach((p, i) => {
-    if (p.kind === "step") (stands(p.step) ? born : did).push(p.step);
+    if (p.kind === "step") { (stands(p.step) ? born : did).push(p.step); born.push(...(p.step.inside ?? []).filter((s) => s.made)); }
     else if (p.kind === "text") { if (i > last) answer.push(p); else did.push({ id: `n${i}`, note: p.text }); }
   });
   // Ha finito su un passo, senza altro da dire: vale l'ultima cosa che ha detto.
@@ -48,6 +49,7 @@ export function rows(steps: (ChatStep | Note)[]): (Row | Note)[] {
   const out: (Row | Note)[] = [];
   for (const s of steps) {
     if ("note" in s) { out.push(s); continue; }
+    if (s.helper) { out.push({ id: s.id, name: s.helper, label: s.label, key: s.id, n: 1, bad: Number(s.state === "error"), state: s.state, what: new Set(), helper: s }); continue; }
     const key = `${s.name} ${OWN.has(s.name) ? s.label : s.label.replace(QUOTES, "«»")}`, prev = out.at(-1), last = prev && "key" in prev ? prev : undefined, what = s.label.match(QUOTED) ?? [];
     if (last?.key === key) { last.n++; last.bad += Number(s.state === "error"); last.state = s.state; for (const w of what) last.what.add(w); }
     else out.push({ id: s.id, name: s.name, label: s.label, key, n: 1, bad: Number(s.state === "error"), state: s.state, what: new Set(what) });
@@ -70,9 +72,9 @@ export const THINKS: ChatStep = { id: "", name: "", label: t("Thinking"), state:
 const LIVE = 3;       // quanti se ne vedono mentre Claude lavora
 const span = (s: number): string => (s < 60 ? `${Math.max(1, s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 /** Una fila di passi, con ciò che ha detto facendoli. Mentre crescono si vedono gli ultimi; finiti, stanno in una riga che si apre. */
-export function Steps({ steps, live, took, say, onToggle }: { steps: (ChatStep | Note)[]; live: boolean; took?: number; say: (text: string) => ReactNode; onToggle: () => void }) {
-  const [open, setOpen] = useState(false), list = rows(steps), real = list.filter((r) => "key" in r), total = real.reduce((s, r) => s + r.n, 0);
-  const from = open || list.length === 1 ? 0 : live ? Math.max(0, list.length - LIVE) : list.length;
+export function Steps({ steps, live, took, say, tell, onToggle }: { steps: (ChatStep | Note)[]; live: boolean; took?: number; say: (text: string) => ReactNode; tell: (text: string) => ReactNode; onToggle: () => void }) {
+  const [open, setOpen] = useState(false), list = rows(steps), busy = list.findIndex((r) => "key" in r && r.helper?.state === "run"), real = list.filter((r) => "key" in r), total = real.reduce((s, r) => s + r.n + (r.helper?.inside?.length ?? 0), 0);
+  const from = open || list.length === 1 ? 0 : live ? Math.max(0, Math.min(list.length - LIVE, busy < 0 ? Infinity : busy)) : list.length;
   const away = list.slice(0, from).reduce((s, r) => s + ("key" in r ? r.n : 0), 0), bad = real.reduce((s, r) => s + r.bad, 0), names = [...new Set(real.filter((r) => !idea(r.label)).map((r) => (RUNS.test(r.label) ? used(r.label) : r.name)))].filter(Boolean);
   const fold = list.length > 1 && (!live || open || from > 0);
   return (
@@ -85,7 +87,7 @@ export function Steps({ steps, live, took, say, onToggle }: { steps: (ChatStep |
         </button>
       )}
       {/* La fila cresce solo in fondo: il posto fa da chiave, e il primo passo prende quello di «Ci penso». */}
-      {list.map((r, i) => "note" in r ? <p key={i} className={cx("did note", i < from && "away")} aria-hidden={i < from || undefined}><span className="cut">{say(r.note.replace(/\s+/g, " "))}</span></p> : (
+      {list.map((r, i) => "note" in r ? <p key={i} className={cx("did note", i < from && "away")} aria-hidden={i < from || undefined}><span className="cut">{say(r.note.replace(/\s+/g, " "))}</span></p> : r.helper ? <HelperRow key={r.id} step={r.helper} away={i < from} span={span} words={(s) => <Words row={rows([s])[0] as Row} />} tell={tell} onToggle={onToggle} /> : (
         <p key={i} className={cx("did", r.state, i < from && "away")} aria-hidden={i < from || undefined} inert={i < from}>
           {r.state === "run" ? <i className="pulse" /> : <Icon icon={r.bad === r.n ? CircleAlert : WEB.has(r.name) ? Globe : idea(r.label) ? Lightbulb : Check} size={14} />}<Words row={r} />{r.bad > 0 && <small>{r.n === 1 ? t("failed##step") : plural(r.bad, "{n} failed##one", "{n} failed##many")}</small>}
         </p>

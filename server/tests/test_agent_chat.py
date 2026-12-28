@@ -150,7 +150,7 @@ def test_eventi_argomenti_e_storia(fake, monkeypatch):
     args, env = call["args"], call["env"]
     assert "SEGRETO-123" not in " ".join(args)  # solo da stdin
     assert call["stdin"] == "<dashboard>x</dashboard>\n\nabbassa il basso SEGRETO-123"
-    assert args[args.index("--tools") + 1] == "WebSearch,WebFetch"  # la rete, e nient'altro di suo
+    assert args[args.index("--tools") + 1] == "Agent,WebSearch,WebFetch"  # gli aiutanti e la rete, e nient'altro di suo
     assert args[args.index("--setting-sources") + 1] == ""
     assert args[args.index("--model") + 1] == "claude-haiku-5-5"
     for flag in ("--strict-mcp-config", "--include-partial-messages", "--disable-slash-commands"):
@@ -625,7 +625,7 @@ def test_rete():
     assert args[args.index("--disallowedTools") + 1:][:2] == ["WebFetch(domain:localhost)", "WebFetch(domain:127.0.0.1)"]
     # spenta: gli strumenti non ci sono, e se ci fossero la chat si fermerebbe
     off = claude.command("claude", "opus", Path("x.json"), None, web=False)
-    assert off[off.index("--tools") + 1] == "" and "WebSearch" not in off and claude.OFFLINE in off[off.index("--system-prompt") + 1]
+    assert off[off.index("--tools") + 1] == "Agent" and "WebSearch" not in off and claude.OFFLINE in off[off.index("--system-prompt") + 1]
     assert claude.unsafe({"tools": ["WebSearch", "mcp__plak__get_status"]}, web=False) == ["WebSearch"]
     assert claude.unsafe({"tools": ["WebSearch", "WebFetch", "mcp__plak__get_status"]}) == []
     assert claude.unsafe({"tools": ["WebSearch", "Read", "WebFetchX"]}) == ["Read", "WebFetchX"]

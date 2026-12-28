@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleAlert, CornerUpRight, Globe, GlobeOff, Plus, RotateCcw, Square } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CircleAlert, CornerUpRight, Globe, GlobeOff, Plus, RotateCcw, Square, UsersRound } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n.ts";
 import { tone } from "../model/color.ts";
@@ -7,7 +7,7 @@ import { useAsk } from "../state/ask.ts";
 import { cancel, edit, reset, send } from "../state/chat.ts";
 import { ours, refocused, seen, useFinish } from "../state/finish.ts";
 import { writing } from "../state/places.ts";
-import { remember, set, trackById, useStore, switchWeb, type ChatMessage, type Waiting } from "../state/store.ts";
+import { remember, set, trackById, useStore, switchHelpers, switchWeb, type ChatMessage, type Waiting } from "../state/store.ts";
 import type { Project, Track } from "../types.ts";
 import { useLast } from "../ui/hooks.ts";
 import { cx, Icon, IconButton, openMenu } from "../ui/ui.tsx";
@@ -47,7 +47,7 @@ export function Dock() {
   const chat = useStore((s) => s.chat), busy = useStore((s) => s.chatBusy), open = useStore((s) => s.chatOpen);
   const project = useStore((s) => s.project), trackId = useStore((s) => s.track), picked = useStore((s) => !!s.selection);
   const agent = useStore((s) => s.capabilities.agent !== false), online = useStore((s) => s.conn === "online");
-  const model = useStore((s) => s.model || "opus"), effort = useStore((s) => s.effort), web = useStore((s) => s.web), dark = useStore((s) => s.dark), shots = useStore((s) => s.shots);
+  const model = useStore((s) => s.model || "opus"), effort = useStore((s) => s.effort), web = useStore((s) => s.web), helpers = useStore((s) => s.helpers), dark = useStore((s) => s.dark), shots = useStore((s) => s.shots);
   const asked = useAsk((s) => !!s.ask);
   const [text, setText] = useState(writing.text), [focus, setFocus] = useState(false), [touched, setTouched] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), root = useRef<HTMLDivElement>(null);
@@ -107,7 +107,7 @@ export function Dock() {
   };
   const waiting = useStore((s) => s.waiting);
   const last = chat.at(-1), step = last?.role === "claude" ? last.parts.findLast((p) => p.kind === "step" && p.step.state === "run") : undefined;
-  const status = busy ? (step?.kind === "step" ? step.step.label : last?.parts.length ? t("Writing") : t("Thinking")) : "";
+  const status = busy ? (step?.kind === "step" ? (step.step.helper ? `${step.step.helper}: ${step.step.inside?.at(-1)?.label ?? step.step.label}` : step.step.label) : last?.parts.length ? t("Writing") : t("Thinking")) : "";
   const said = new Set(chat.filter((m) => m.role === "user").flatMap((m) => m.parts.map((p) => p.kind === "text" ? p.text : "")));
   // Se ha appena finito mentre ci si scriveva, le idee non spingono via la risposta che si sta leggendo: tornano la prossima volta che si tocca la riga.
   const calm = useRef(false);
@@ -150,7 +150,8 @@ export function Dock() {
         {focus && !busy && <button type="button" className="model" aria-haspopup="menu" data-tip={t("Model and effort")} onClick={(e) => openMenu(e.currentTarget, t("Model and effort"), [
             { title: t("Model") }, ...MODELS.map(([k, label, hint]) => ({ label, hint, checked: model === k, run: () => { remember("model", k); set({ model: k }); box.current?.focus(); } })), "-",
             { title: t("Effort: higher thinks longer and uses more") }, ...EFFORTS.map(([k, label, hint]) => ({ label, hint, checked: effort === k, run: () => { remember("effort", k); set({ effort: k }); box.current?.focus(); } })), "-",
-            { label: t("Search online"), hint: web ? t("When it needs to") : t("Off: Claude can’t leave Plak"), icon: Globe, checked: web, run: () => { switchWeb(!web); box.current?.focus(); } }])}>
+            { label: t("Search online"), hint: web ? t("When it needs to") : t("Off: Claude can’t leave Plak"), icon: Globe, checked: web, run: () => { switchWeb(!web); box.current?.focus(); } },
+            { label: t("Helpers"), hint: helpers ? t("Claude calls them on its own") : t("Only when asked"), icon: UsersRound, checked: helpers, run: () => { switchHelpers(!helpers); box.current?.focus(); } }])}>
           {!web && <Icon icon={GlobeOff} size={14} />}
           {MODELS.find((m) => m[0] === model)?.[1]}<span className="effort">{EFFORTS.find((x) => x[0] === effort)?.[1]}</span><Icon icon={ChevronDown} size={14} /></button>}
         {busy && <button key="stop" type="button" className={cx("go stop", open && (text.trim() || shots.length > 0) && "second")} aria-label={t("Stop the reply")} data-tip={t("Stop")} onClick={() => void cancel()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden /></button>}
@@ -228,7 +229,7 @@ function Told({ m, live, onToggle }: { m: ChatMessage; live: boolean; onToggle: 
   const steps = live && !m.parts.length ? [THINKS] : did;
   return (
     <>
-      {steps.length > 0 && <Steps steps={steps} live={live} took={m.took} say={inline} onToggle={onToggle} />}
+      {steps.length > 0 && <Steps steps={steps} live={live} took={m.took} say={inline} tell={(text) => <Where value={{ project: m.where }}><Prose text={text} /></Where>} onToggle={onToggle} />}
       {born.map((s) => <Stone key={s.id} step={s} />)}
       <Where value={m.role === "claude" ? { project: m.where } : null}>{answer.map((p, k) => <div key={`a${k}`} className={cx("words", live && m.role === "claude" && "going")}><Prose text={p.tags?.length ? cut(p.text, p.tags).map((s, n) => (n % 2 ? `\u2063${s}\u2063` : s)).join("") : live ? p.text.replace(/\[([^\]\n]*)(?:\]\([^)\n]*)?$/, "$1") : p.text} /></div>)}</Where>
     </>

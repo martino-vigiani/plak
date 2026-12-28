@@ -5,6 +5,7 @@ import os
 import threading
 from typing import Any
 
+from . import helper
 from .stdio import ToolError
 
 
@@ -32,6 +33,7 @@ class Demone:
                 timeout: float | None = None) -> Any:
         import httpx
 
+        helper.check(method, path, body)
         kwargs: dict[str, Any] = {"params": params}
         if body is not None:
             kwargs["json"] = body
@@ -54,7 +56,9 @@ class Demone:
             raise ToolError(_message(response))
         if not response.content:
             return {}
-        return response.json()
+        answer = response.json()
+        helper.done(path, answer)
+        return answer
 
     def get(self, path: str, **kw) -> Any:
         return self.request("GET", path, **kw)

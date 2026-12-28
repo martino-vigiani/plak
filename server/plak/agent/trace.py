@@ -15,10 +15,11 @@ from typing import Any
 
 from ..core import paths
 from ..core.store import store as projects
+from .helpers import AGENT, DESK
 
 log = logging.getLogger("plak.agent")
 KEEP = 300          # richieste: le più vecchie se ne vanno
-NOISE = ("thinking_tokens", "status")       # conteggi che claude manda di continuo
+NOISE = ("thinking_tokens", "status", "task_progress")       # conteggi che claude manda di continuo
 
 
 def _copy(source: Path, to: Path) -> None:
@@ -129,6 +130,7 @@ def steps(rows: list[dict[str, Any]]) -> list[str]:
     """Pensieri, parole, strumenti con ciò che hanno ricevuto e restituito, e quanto ci hanno messo. `t`: secondi dall'inizio."""
     out: list[str] = []
     began: dict[str, tuple[float, str]] = {}
+    crew: dict[str, str] = {}       # the helpers, by the call that started them
     last = 0.0
     for r in rows:
         if r.get("type") == "steer":
@@ -138,24 +140,27 @@ def steps(rows: list[dict[str, Any]]) -> list[str]:
         if not isinstance(content, list):
             continue
         t = r["t"]
+        who = f"{crew.get(r['parent_tool_use_id'], 'helper')} " if r.get("parent_tool_use_id") else ""
         for b in content:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in AGENT:
+                crew[b["id"]] = str((b.get("input") or {}).get("subagent_type"))
             kind = b.get("type")
             if kind == "thinking":
-                out += [f"### {t:.0f}s · thinks ({t - last:.0f} s)", "", b.get("thinking") or "(text not available)", ""]
+                out += [f"### {t:.0f}s · {who}thinks ({t - last:.0f} s)", "", b.get("thinking") or "(text not available)", ""]
             elif kind == "text" and r.get("type") == "assistant":
-                out += [f"### {t:.0f}s · says", "", b["text"], ""]
+                out += [f"### {t:.0f}s · {who}says", "", b["text"], ""]
             elif kind == "tool_use":
-                began[b["id"]] = (t, b["name"].removeprefix("mcp__plak__"))
+                began[b["id"]] = (t, b["name"].removeprefix("mcp__plak__").removeprefix(f"mcp__{DESK}__"))
                 given = b["input"]
                 code = given.get("code") or given.get("codice")  # it
                 shown = {k: v for k, v in given.items() if k not in ("code", "codice")}  # it
-                out += [f"### {t:.0f}s · calls {began[b['id']][1]}", "", "```json", json.dumps(shown, ensure_ascii=False, indent=1), "```", ""]
+                out += [f"### {t:.0f}s · {who}calls {began[b['id']][1]}", "", "```json", json.dumps(shown, ensure_ascii=False, indent=1), "```", ""]
                 if code:
                     out += ["```python", str(code), "```", ""]
             elif kind == "tool_result":
                 start, name = began.get(b.get("tool_use_id", ""), (t, "?"))
                 body = b.get("content")
                 parts = [body] if isinstance(body, str) else [x.get("text") or f"[image {x.get('file') or (x.get('source') or {}).get('file', '')}]" for x in body or []]
-                out += [f"### {t:.0f}s · {name} answers (in {t - start:.1f} s){' · ERROR' if b.get('is_error') else ''}", "", "\n".join(parts), ""]
+                out += [f"### {t:.0f}s · {who}{name} answers (in {t - start:.1f} s){' · ERROR' if b.get('is_error') else ''}", "", "\n".join(parts), ""]
         last = t
     return out

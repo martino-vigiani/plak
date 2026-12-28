@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from . import fmt
+from . import fmt, helper
 from .app import tool
 from .stdio import ToolError
 from .studio import studio
@@ -43,7 +43,8 @@ def varianti(action: Literal["create", "move", "tree"] = "tree", name: str = "",
     studio.open(fresh["id"])
     where = f"Fork {header(fresh)}, born from {fmt.quote(origin['name'], 60)} ({pid})"
     if action == "create":
-        return f"{where}. The starting path stays as it is. You now work on the fork."
+        now = f"Yours to change: pass project=\"{fresh['id']}\" on every call" if helper.MODE else "You now work on the fork"
+        return f"{where}. The starting path stays as it is. {now}."
     what = f" ({', '.join(fmt.quote(e['label'], 60) for e in moved[:6])})" if moved else ""
     return f"{where}. The changes{what} are here now; the starting path went back to how it was before. You now work on the fork."
 

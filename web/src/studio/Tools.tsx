@@ -9,12 +9,13 @@ import { focusChat } from "../ui/focus.ts";
 import { useModal } from "../ui/hooks.ts";
 import { useFlow } from "../ui/motion.ts";
 import { cx, Icon, IconButton, Seg } from "../ui/ui.tsx";
+import { Helpers } from "./Helpers.tsx";
 
 
 /** Gli attrezzi che Claude si costruisce, e le funzioni che propone di aggiungere davvero. */
-export default function Tools({ ideas: first }: { ideas?: boolean }) {
-  const { ref, onClose } = useModal(first ? "ideas" : "attrezzi"); // it
-  const [tab, setTab] = useState<"tools" | "ideas">(first ? "ideas" : "tools");
+export default function Tools({ open: first }: { open: "tools" | "helpers" | "ideas" }) {
+  const { ref, onClose } = useModal(first === "tools" ? "attrezzi" : first); // it
+  const [tab, setTab] = useState(first);
   const [tools, setTools] = useState<Tool[] | null>(null), [ideas, setIdeas] = useState<Idea[] | null>(null), [error, setError] = useState("");
   // Un avviso «Annulla» starebbe sotto alla finestra: chi si toglie resta al suo posto, con «Annulla» accanto, finché non si chiude.
   const [gone, setGone] = useState<string[]>([]), out = useRef(gone);
@@ -44,12 +45,13 @@ export default function Tools({ ideas: first }: { ideas?: boolean }) {
       <div className="dhead"><h1 id="tools-t">{t("Tools")}</h1><IconButton icon={X} label={t("Close")} onClick={() => ref.current?.close()} /></div>
       <Seg role="group" aria-label={t("What to show")}>
         <button type="button" aria-pressed={tab === "tools"} onClick={() => setTab("tools")}>{t("Tools")}</button>
+        <button type="button" aria-pressed={tab === "helpers"} onClick={() => setTab("helpers")}>{t("Helpers")}</button>
         <button type="button" aria-pressed={tab === "ideas"} onClick={() => setTab("ideas")}>{t("Ideas")}{fresh > 0 && <span className="num" aria-label={plural(fresh, "{n} new", "{n} new##many")}>{`\u00a0${fresh}`}</span>}</button>
       </Seg>
       <div className="tbody" key={tab} aria-busy={!tools && !error}>
         {error && <p className="note" role="alert">{error}</p>}
         {tab === "tools" ? tools && <Shelf tools={tools} gone={gone} ask={ask} drop={drop} keep={keep} />
-          : ideas && <Ideas ideas={ideas} gone={gone} mark={mark} drop={(i) => setGone((g) => [...g, i.id])} keep={(i) => back(i.id)} />}
+          : tab === "helpers" ? <Helpers ask={ask} /> : ideas && <Ideas ideas={ideas} gone={gone} mark={mark} drop={(i) => setGone((g) => [...g, i.id])} keep={(i) => back(i.id)} />}
       </div>
     </dialog>
   );

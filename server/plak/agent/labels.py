@@ -18,7 +18,7 @@ _FIXED = {
     "search_youtube": mark("Searching YouTube"), "remix_songs": mark("Preparing the remix"), "read_lyrics": mark("Listening to the lyrics"),
     "check_transition": mark("Listening to the transition again"), "custom_tools": mark("Picking up a tool"),
     "dissolve_beats": mark("Blending one beat into the other"), "join_phrases": mark("Joining one voice to the other"),
-    "manage_projects": mark("Looking at the projects"),
+    "manage_projects": mark("Looking at the projects"), "manage_helpers": mark("Looking at the helpers"),
 }
 # Le azioni com'erano in italiano: stanno ancora nelle conversazioni già salvate.
 _OLD = {
@@ -41,6 +41,7 @@ _VERBS = {
                      "test": mark("Testing the tool"), "delete": mark("Deleting the tool"), "suggest": mark("Suggesting a new tool"),
                      "suggestions": mark("Looking at the suggestions")},
     "check_request": {"set": mark("Noting what you want"), "check": mark("Checking it’s what you asked for")},
+    "manage_helpers": {"list": mark("Looking at the helpers"), "save": mark("Preparing a helper")},
     "manage_forks": {"create": mark("Creating a fork"), "move": mark("Moving the change to a fork"), "tree": mark("Looking at the variants")},
     "control_playback": {"play": mark("Playing the song"), "pause": mark("Pausing"), "seek": mark("Moving the cursor"),
                          "loop": mark("Looping it"), "unloop": mark("Turning off the loop"), "select": mark("Selecting the track"),
@@ -169,6 +170,8 @@ def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] |
         return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "run_code":
         return t("Running my own code on the project") if arg(args, "apply", "applica") else t("Running my own code as a test")  # it
+    if name == "manage_helpers":
+        return t(_VERBS[name].get(done or "list", _FIXED[name]))
     if name == "check_request":
         return t(_VERBS[name].get(done or "check", mark("Checking the request")))
     if name == "manage_forks":

@@ -111,6 +111,9 @@ def compute_peaks(a: np.ndarray, pool: ThreadPoolExecutor | None = None) -> byte
     n = max(1, -(-len(a) // size))
     step = _BLOCK // size
     ranges = [(s, min(step, n - s)) for s in range(0, n, step)]
+    # Loaded before splitting the work: its first import from several threads at once can fail, and then scipy stays broken until restart.
+    import scipy.fft  # noqa: F401
+
     run = pool.map if pool else map
     parts = list(run(lambda r: _base_level(a, *r), ranges))
     lo, hi, energy, low, mid, high = (np.concatenate(c) for c in zip(*parts))
@@ -180,6 +183,8 @@ def loudness(a: np.ndarray, pool: ThreadPoolExecutor | None = None) -> float | N
     hop = SAMPLE_RATE // 10
     if len(a) < hop * 4:
         return None
+    import scipy.signal  # noqa: F401  # before the threads, as above
+
     run = pool.map if pool else map
     steps = sum(run(lambda c: _channel_power(a[:, c], hop), (0, 1)))
     blocks = np.convolve(steps, np.ones(4), "valid") / (hop * 4)

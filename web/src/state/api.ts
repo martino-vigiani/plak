@@ -39,6 +39,8 @@ export interface Ask { id: string; projectId: string; question: string; start: n
 
 /** Un piccolo programma di Claude: di serie, o fatto su misura e provato. */
 export interface Tool { nome: string; serie: boolean; descrizione: string; prova: { ok: boolean; messaggio: string } | null }
+/** Someone Claude hands a task to. `can`: gives an opinion, or works on a variant of its own (the built-in ones may do other things). */
+export interface Helper { name: string; description: string; instructions: string; can: string; model: "" | "opus" | "sonnet" | "haiku"; builtin: boolean }
 /** Una funzione che a Claude è mancata mentre lavorava. */
 export interface Idea { id: string; titolo: string; cosa: string; mancava: string; come: string; esempio: string; attrezzo: string; volte: number; stato: "nuova" | "vista" | "mandata" | "fatta" } // it
 
@@ -87,6 +89,9 @@ export const api = {
   dropTool: (name: string) => call<unknown>("DELETE", `/attrezzi/${encodeURIComponent(name)}`), // it
   keepTool: (name: string) => call<Tool>("POST", `/attrezzi/${encodeURIComponent(name)}/restore`), // it
   toolCode: (name: string) => call<{ codice: string }>("GET", `/attrezzi/${encodeURIComponent(name)}`).then((x) => x.codice), // it
+  helpers: () => call<Helper[]>("GET", "/helpers"),
+  saveHelper: ({ name, description, instructions, can, model }: Helper) => call<Helper>("POST", "/helpers", { name, description, instructions, can, model }),
+  dropHelper: (name: string) => call<Helper>("DELETE", `/helpers/${encodeURIComponent(name)}`),
   disk: () => call<Disk>("GET", "/disk"),
   cleanDisk: () => call<unknown>("POST", "/disk/clean"),
   emptyTrash: () => call<unknown>("DELETE", "/disk/trash"),
@@ -113,7 +118,7 @@ export const api = {
   ask: (projectId: string) => call<{ ask: Ask | null }>("GET", `/ask?projectId=${encodeURIComponent(projectId)}`),
   answer: (id: string, choice: number) => call<unknown>("POST", `/ask/${encodeURIComponent(id)}`, { choice }),
   pieceUrl: (id: string, start: number, end: number) => `/api${p(id)}/piece?start=${start}&end=${end}`,
-  agentSend: (projectId: string, text: string, model?: string, images: string[] = [], tags: Tag[] = [], effort?: string, web = true) => call<unknown>("POST", "/agent/message", { projectId, text, ...(model ? { model } : {}), ...(images.length ? { images } : {}), ...(tags.length ? { tags } : {}), ...(effort ? { effort } : {}), ...(web ? {} : { web }) }),
+  agentSend: (projectId: string, text: string, model?: string, images: string[] = [], tags: Tag[] = [], effort?: string, web = true, helpers = true) => call<unknown>("POST", "/agent/message", { projectId, text, ...(model ? { model } : {}), ...(images.length ? { images } : {}), ...(tags.length ? { tags } : {}), ...(effort ? { effort } : {}), ...(web ? {} : { web }), ...(helpers ? {} : { helpers }) }),
   agentActive: () => call<{ projectId: string | null; label: string }[]>("GET", "/agent/active"),
   agentCancel: (projectId: string) => call<unknown>("POST", "/agent/cancel", { projectId }),
   agentWithdraw: (projectId: string, id: string) => call<{ message: Waiting | null }>("POST", "/agent/withdraw", { projectId, id }),
