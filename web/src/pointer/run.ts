@@ -1,6 +1,7 @@
 /** Claude's steps on the page, one after the other. What came of them goes back to the server in English: only Claude reads it. */
 import { player } from "../audio/player.ts";
 import { api } from "../state/api.ts";
+import { byArrow } from "../state/chat.ts";
 import { get, set } from "../state/store.ts";
 import { view } from "../timeline/view.ts";
 import { closeMenu } from "../ui/ui.tsx";
@@ -66,9 +67,9 @@ async function one(s: Step): Promise<string> {
   if (yours(el)) throw new Miss(`“${nameOf(el)}” is for the user to press: you are pointing at it, tell them.`);
   if ((el as HTMLButtonElement).disabled) throw new Miss(`“${nameOf(el)}” is disabled right now.`);
   const before = snapshot(), name = nameOf(el);
-  if (s.do === "click") { await press(); el.click(); }
-  else if (s.do === "type") { await press(); type(el, s.text); }
-  else { await press(); choose(el, s.value); }
+  if (s.do === "click") { await press(); byArrow(() => el.click()); }
+  else if (s.do === "type") { await press(); byArrow(() => type(el, s.text)); }
+  else { await press(); byArrow(() => choose(el, s.value)); }
   await wait(380);
   lift();
   return `${s.do === "click" ? "Clicked" : s.do === "type" ? "Wrote in" : "Set"} “${name}”. ${changes(before)}`;

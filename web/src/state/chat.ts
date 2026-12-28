@@ -11,7 +11,12 @@ const id = () => `m${++n}`;
 /** Si va avanti nella conversazione: la risposta di prima non è più una novità. */
 function looked(projectId: string): void { const f = useFinish.getState().fresh; seen(f && ours(f, projectId, get().room) ? f.projectId : projectId); }
 
+/** While Claude's arrow presses or writes, nothing goes out in the user's name: what only the user may ask for depends on their messages. */
+let hands = false;
+export function byArrow(act: () => void): void { hands = true; try { act(); } finally { hands = false; } }
+
 export async function send(text: string, shots: Shot[] = [], tags: Tag[] = []): Promise<void> {
+  if (hands) return;
   const said = text.trim(), projectId = get().projectId;
   if ((!said && !shots.length) || !projectId) return;
   if (get().chatBusy) return add(projectId, said, shots, tags);

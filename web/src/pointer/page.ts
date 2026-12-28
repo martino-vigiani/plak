@@ -4,7 +4,7 @@ import { get } from "../state/store.ts";
 import { view } from "../timeline/view.ts";
 
 const CONTROLS = "button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=slider]";
-/** The chat, its menus and notices, what Claude itself may do (web, helpers), files, disk space, whatever leaves Plak or can't be undone: Claude points at them, only the user presses them. */
+/** The chat, its menus and notices, every field that ends up in a message to Claude, what Claude itself may do (web, helpers), files, disk space, whatever leaves Plak or can't be undone: Claude points at them, only the user presses them. */
 const YOURS = ".dock, .toasts, .commands, [data-yours], input[type=file], a[target=_blank], a[download], a[href]:not([href^='#'])";
 
 const refs = new WeakMap<Element, string>(), known = new Map<string, WeakRef<HTMLElement>>();

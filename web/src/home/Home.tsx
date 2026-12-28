@@ -64,7 +64,7 @@ export function Home() {
               <span className="num pct" aria-hidden>{Math.round(job.progress * 100)}%</span>
             </div>
           ) : (
-            <form className="paste" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+            <form className="paste" data-yours="" onSubmit={(e) => { e.preventDefault(); void go(); }}>
               <input ref={input} value={over ? "" : text} aria-label={t(asking ? "Describe a beat to Claude" : "A YouTube link, or a beat description")} aria-invalid={!!error} aria-describedby={error ? "start-err" : undefined}
                 placeholder={over ? t("Drop the file here") : asking ? ASK : t("Paste a YouTube link")} spellCheck={false} autoComplete="off" enterKeyHint="go"
                 onChange={(e) => { setText(e.target.value); setPulse((n) => n + 1); setError(null); }}
