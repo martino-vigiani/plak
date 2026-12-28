@@ -30,7 +30,7 @@ x = sounds.play(o, "strings", part, "bar 9", dynamics=[(0, .3), (12, .8), (16, .
 
 ## Which way
 
-- **A real instrument** (strings, violins, choir, organ, piano, bells, guitars): first `find_instruments` and `write_part`. It is sampled, sounds better than the computed one, and the notes can be seen and touched up.
+- **A real instrument** (strings, violins, choir, organ, piano, bells, guitars): first `find_instruments` and `write_part`. It is sampled, sounds better than the computed one, and the notes can be seen and touched up. From code: `o.new_part(name, instrument, notes)`, or `o.play(instrument, notes)` for just the sound.
 - **What the catalog doesn't have**: risers, impacts, synths, basses, growing tremolos, textures, a sound made just for that spot: here. Also a whole backing under a lone vocal, when the parts must be computed together.
 - Redoing a sound already in the song (lengthening it, continuing it): copy the song's audio with `o.audio` and reassemble it in time, instead of imitating it.
 - `generate_audio` is another model, which can't be corrected note by note: only if the user asks for it, or for a sung voice.

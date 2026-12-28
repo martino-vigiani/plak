@@ -12,7 +12,7 @@ from plak.music import frames
 from test_core_support import home, store  # noqa: F401
 
 CODE = '''"""Turns the bass down."""
-PARAMETERS = {"by": (3.0, "dB", (0.0, 40.0))}
+PARAMETERS = {"by": (3.0, "dB", [0.0, 40.0])}
 
 
 def run(o, by):
