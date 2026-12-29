@@ -56,7 +56,7 @@ def spoken(lines: list[tuple[float, str]], seconds: float, voice: str = "Alice",
     with tempfile.TemporaryDirectory() as tmp:
         for i, (at, text) in enumerate(lines):
             f = Path(tmp) / f"{i}.wav"
-            subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", str(f), "--data-format=LEF32@44100", text], check=True)
+            subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", str(f), "--data-format=LEF32@44100", text], check=True, timeout=120)
             x, sr = sf.read(f, dtype="float32")
             x = soxr.resample(x, sr * 2 ** (semitones / 12), SR)
             loud = np.flatnonzero(np.abs(x) > 0.01)

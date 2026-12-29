@@ -129,7 +129,7 @@ async def one(c: Case, n: int, out: Path, a: argparse.Namespace, songs: Path) ->
                             choice = c.reply(ask) if c.reply else None
                             choice = choice or _first(ask)
                             meta["asks"].append({**ask, "reply": choice})
-                            call(port, f"/ask/{ask['id']}", {"choice": choice})
+                            call(port, f"/ask/{ask['id']}", {"choice": ask["options"].index(choice) if choice in ask["options"] else 0})     # the app wants its place in the list
                         continue
                     if m.get("type") == "agent" and m.get("projectId") == pid and m["event"].get("kind") in ("done", "error"):
                         end = m["event"]["kind"]

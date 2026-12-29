@@ -115,7 +115,7 @@ def scored(out: Path, also: Path | None, with_judge: bool, again: bool, jobs: in
 def total(points: list[dict[str, Any]]) -> dict[str, Any]:
     by = {k: float(np.mean([p["score"] for p in points if p["kind"] == k])) for k in KINDS if any(p["kind"] == k for p in points)}
     use = {k: w for k, w in WEIGHT.items() if k in by}
-    return {"by": by, "score": 100 * sum(by[k] * w for k, w in use.items()) / max(1, sum(use.values())), "passed": all(p["score"] >= 0.75 for p in points if p["kind"] in MUST), "broken": any(p["kind"] == "broken" for p in points)}
+    return {"by": by, "score": 100 * sum(by[k] * w for k, w in use.items()) / max(1, sum(use.values())), "passed": all(p["score"] >= 0.75 for p in points if p["kind"] in (*MUST, "broken")), "broken": any(p["kind"] == "broken" for p in points)}
 
 
 def mean(rows: list[dict[str, Any]], pick) -> float:
