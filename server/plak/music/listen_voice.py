@@ -28,6 +28,7 @@ class Balance:
     """`db[i]`: vocals minus backing in the 4 s that start at `at[i]`, only while they sing (NaN: nobody does)."""
     at: np.ndarray
     db: np.ndarray
+    mid: np.ndarray           # the middle of what is sung in there: which section it belongs to
 
 
 def _db(power: np.ndarray | float) -> np.ndarray:
@@ -53,14 +54,15 @@ def balance(voice: np.ndarray, backing: np.ndarray) -> Balance:
     size = min(WINDOW, n)
     starts = np.arange(0, max(1, n - size + 1), HOP)
     on = singing(voice[:n])
-    out = np.full(len(starts), np.nan)
+    out, mid = np.full(len(starts), np.nan), starts / 10 + size / 20
     for i, a in enumerate(starts):
         here = on[a:a + size]
         if here.sum() >= max(3, SUNG * size):
             below = backing[a:a + size][here].mean()
             if _db(below) > -60:
+                mid[i] = (a + np.flatnonzero(here).mean()) / 10
                 out[i] = float(_db(voice[a:a + size][here].mean()) - _db(below))
-    return Balance(starts / 10, out)
+    return Balance(starts / 10, out, mid)
 
 
 def _median(x: np.ndarray) -> float | None:
@@ -77,7 +79,7 @@ def by_section(now: Balance, then: Balance | None, sections: list[dict[str, Any]
         pieces += [(label, a + (b - a) * i / count, a + (b - a) * (i + 1) / count) for i in range(count)]
     rows = []
     for label, a, b in pieces:
-        inside = (now.at + 2 >= a) & (now.at + 2 < b) & np.isfinite(now.db)
+        inside = (now.mid >= a) & (now.mid < b) & np.isfinite(now.db)
         if not inside.any():
             continue
         values = now.db[inside]

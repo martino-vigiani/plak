@@ -115,7 +115,7 @@ def _steps(every: str, start: str, end: str, track: list[str] | None, project: s
 @tool("listen_back", read=True)
 async def ascolta(start: str = "", end: str = "", track: list[str] | None = None, compare_with: str = "",
                   images: Literal["waves", "all", "none"] = "waves", every: str = "", project: str = "") -> list[Any]:
-    """Listens to the result: loudness, bands, out-of-key notes, rhythm, who plays and who is silent, problems with their remedy. After every change that can be heard, on the stretch touched. For the join between two voices: `check_transition`.
+    """Listens to the result: loudness, vocals against the backing, bands, out-of-key notes, rhythm, who plays, problems with their remedy. After every change that can be heard, on the stretch touched. For the join between two voices: `check_transition`.
 
     start/end: the part; empty = everything. track: only those. compare_with: “original” or a track. images: “waves” (who plays when), “all” adds spectrum and notes, only if you need them.
     every: instead of the report, the song instant by instant: one row per “bar”, “beat”, “1/2 beat” or number of seconds, with chord, words, bands, hits, and level and note of each track. For calculations on it, `o.timeline` in `run_code`."""
