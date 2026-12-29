@@ -44,6 +44,9 @@ def _vocals(rows: list[dict[str, Any]]) -> str:
         worst = f", worst {db(r['worstDb'])} at {fmt.clock(r['worstAt'])}" if r["worstDb"] <= r["db"] - 1.5 else ""
         was = f", original {db(r['originalDb'])}" if r.get("originalDb") is not None else ""
         told.append(f"{fmt.clean(r['section'], 24)} {fmt.clock(int(r['start']))}: {db(r['db'])}{worst}{was}".strip())
+    if more := rows[14:]:
+        low = min(more, key=lambda r: r["worstDb"])
+        told.append(f"{len(more)} more sung sections up to {fmt.clock(int(more[-1]['start']))}, lowest {db(low['worstDb'])} at {fmt.clock(low['worstAt'])}: listen there for them")
     return "Vocals vs backing while they sing, dB: " + " · ".join(told)
 
 
@@ -238,7 +241,8 @@ async def esporta(ctx: Context, format: Literal["wav24", "wav32", "flac", "mp3",
     return _result(job) if job["status"] == "done" else pending(job)
 
 
-def _result(job: dict[str, Any]) -> str:
+def _result(job: dict[str, Any], switch: bool = True) -> str:
+    """`switch`: a project born from this job becomes the one worked on."""
     result = job.get("result") or {}
     if job["type"] == "export" and result.get("path"):
         stems = result.get("stems") or []
@@ -256,15 +260,15 @@ def _result(job: dict[str, Any]) -> str:
     lines = [f"Job finished ({job['type']})."]
     if pid := result.get("projectId"):
         born = job["type"] in ("import.url", "import.file", "remix") and job.get("chat") == os.environ.get("PLAK_CHAT_PROGETTO")
-        studio.open(pid) if born else studio.worked(pid, show=True)     # in chat può essere un lavoro di un'altra conversazione
+        if switch:
+            studio.open(pid) if born else studio.worked(pid, show=True)     # in chat può essere un lavoro di un'altra conversazione
         lines.append(f"Project {pid}" + ("." if pid == studio.current else ", not the one you are working on: to switch to it `manage_projects` “open”."))
     lines += [fmt.clean(line, 300) for line in _flat({k: v for k, v in result.items() if k != "projectId"})[:20]]
     lines.append("Check with `read_project`, then `listen_back`.")
     return "\n".join(lines)
 
 
-_told: set[str] = set()      # jobs whose end this process has already reported: a second time, an import would switch project again
-OLD = 1800                   # and so would one of half an hour ago
+OLD = 1800      # a job of half an hour ago is no news
 
 
 @tool("wait_for_job")
@@ -284,19 +288,19 @@ async def aspetta(ctx: Context, job: str = "", seconds: int = PATIENCE) -> str:
     await anyio.to_thread.run_sync(studio.demone.ensure)
     if (found := await anyio.to_thread.run_sync(which)) is None:
         return "Nothing is running, and this chat has no finished job."
-    if not job and found["status"] in FINISHED and (found["id"] in _told or time.time() - found.get("created", 0) > OLD):
+    if not job and found["status"] in FINISHED and (found["status"] != "done" or found["id"] in studio.told or time.time() - found.get("created", 0) > OLD):
         made = (found.get("result") or {}).get("projectId")
         how = {"done": "finished well", "error": f"failed: {fmt.clean(found.get('error'), 200, quotes=True)}"}.get(found["status"], "was cancelled")
         return f"Nothing is running. The last job ({found['type']}) {how}{f', project {made}' if made else ''}."
+    # an import goes on to its project once, and only for who was waiting for it: later the user may be back on another song
+    switch = found["id"] not in studio.told and bool(job or found["status"] not in FINISHED or found["id"] in studio.left)
     state = await studio.follow(ctx, found["id"], max(1, min(seconds, PATIENCE)))
-    if state["status"] in FINISHED:
-        _told.add(state["id"])
     if state["type"].startswith("attrezzo") and state["status"] in FINISHED:
         from .t_attrezzi import esito
 
         return esito(state)
     check(state)
-    return await anyio.to_thread.run_sync(_result, state) if state["status"] == "done" else pending(state)
+    return await anyio.to_thread.run_sync(_result, state, switch) if state["status"] == "done" else pending(state)
 
 
 @tool("read_guide", read=True)

@@ -48,6 +48,8 @@ class Studio:
         # Nella chat della dashboard il progetto di partenza è quello della conversazione.
         self.current: str | None = os.environ.get("PLAK_CHAT_PROGETTO") or None
         self._ui_seen: str | None = self.current
+        self.told: set[str] = set()      # jobs whose end has been reported here, and those left while they ran
+        self.left: set[str] = set()
 
     # --- dashboard ---
 
@@ -199,6 +201,7 @@ class Studio:
                     pass  # chiamata fuori da una richiesta MCP
                 sent = progress
             if job["status"] in FINISHED or time.monotonic() >= deadline:
+                (self.told if job["status"] in FINISHED else self.left).add(job_id)
                 return job
             await anyio.sleep(pause)
             pause = min(pause * 1.3, 2.0)  # i lavori lunghi non si interrogano di continuo

@@ -263,6 +263,8 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(studio, "demone", daemon.Demone())
     monkeypatch.setattr(studio, "current", None)
     monkeypatch.setattr(studio, "_ui_seen", None)
+    monkeypatch.setattr(studio, "told", set())
+    monkeypatch.setattr(studio, "left", set())
     yield server_fake
     server.should_exit = True
     thread.join(5)
@@ -654,9 +656,6 @@ def test_the_voice_line_and_the_notes_are_short(fake, song):
 
 
 def test_waiting_for_nothing_tells_the_last_result(fake, song, monkeypatch):
-    from plak.mcp import t_uscita
-
-    monkeypatch.setattr(t_uscita, "_told", set())
     assert "Nothing is running" in ok("wait_for_job")
     ended = {"status": "done", "progress": 1.0, "message": "", "params": {}, "error": None, "_polls": 9}
     fake.jobs = {"job_a": {"id": "job_a", "type": "transcribe", "result": {"notes": 41}, "created": time.time() - 60, **ended},
@@ -665,8 +664,38 @@ def test_waiting_for_nothing_tells_the_last_result(fake, song, monkeypatch):
     assert text.startswith("Job finished (transcribe)") and "notes=41" in text      # another chat's job is not ours
     assert "already" not in text and "Nothing is running. The last job (transcribe) finished well" in ok("wait_for_job")
     fake.jobs["job_a"]["created"] -= 86400
-    monkeypatch.setattr(t_uscita, "_told", set())
+    studio.told.clear()
     assert "Nothing is running" in ok("wait_for_job")       # yesterday's import must not change project today
+
+
+def test_waiting_does_not_go_back_to_an_import_already_reported(fake, song, tmp_path):
+    (tmp_path / "a.wav").write_bytes(b"x")
+    mine = song.now().id
+    ok("import_song", source=str(tmp_path / "a.wav"))
+    made = studio.current
+    assert made != mine
+    ok("manage_projects", action="open", project=mine)
+    assert f"project {made}" in ok("wait_for_job") and studio.current == mine
+    studio.told.clear()                                       # as in the next message, when this process is another one
+    assert "not the one you are working on" in ok("wait_for_job") and studio.current == mine
+    studio.told.clear()
+    studio.left.add(max(fake.jobs))                           # but who was waiting for it goes on there
+    ok("wait_for_job")
+    assert studio.current == made
+
+
+@pytest.mark.parametrize("status,said", [("error", "failed: boom"), ("cancelled", "was cancelled")])
+def test_waiting_for_nothing_after_a_failure_is_an_answer(fake, song, status, said):
+    fake.jobs = {"job_a": {"id": "job_a", "type": "transcribe", "result": None, "created": time.time() - 60, "status": status, "progress": 1.0,
+                           "message": "", "params": {}, "error": "boom", "_polls": 9}}
+    text, error, _ = one("wait_for_job")
+    assert not error and "Nothing is running" in text and said in text
+
+
+def test_a_long_vocals_line_says_what_it_leaves_out(fake, song):
+    row = lambda i: {"section": "Verse", "start": 20.0 * i, "db": 0.0, "worstDb": -7.0 if i == 30 else -1.0, "worstAt": 20.0 * i, "originalDb": None}
+    fake.listen_report = {"metrics": {"vocals": [row(i) for i in range(50)]}, "findings": [], "images": {}}
+    assert "36 more sung sections up to 16:20, lowest -7 at 10:00" in one("listen_back")[0]
 
 
 def test_ascolta_dice_cosa_non_suona(fake, song):
