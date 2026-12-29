@@ -146,10 +146,10 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
     action, before = ACTIONS.get(action, action), asked.load(ctx.store, ctx.project_id)
     setting, early = action == "fissa", []
     if setting:
-        if not (request := " ".join(request.split())[:1200] or (before or {}).get("request", "")):
+        request, wants = " ".join(request.split())[:1200], asked.valid(expects)
+        again = bool(before) and (before.get("since") == since if since else request in ("", before["request"]))
+        if not (request := request or (before["request"] if again else "")):
             raise JobError(lang.t("The user’s request is missing"))
-        wants = asked.valid(expects)
-        again = bool(before) and (before.get("since") == since if since else before["request"] == request)
         revision, early = _start(ctx, since)
         data = {"projectId": ctx.project_id, "revision": revision, "request": request, "expects": wants, "since": since, "held": asked.hold(before, wants, again)}
     elif not (data := before):

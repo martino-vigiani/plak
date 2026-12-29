@@ -206,7 +206,7 @@ def test_words_under_their_reverb(store, sung, monkeypatch):  # noqa: F811
 
     def drowned(p, start, end, track_id=None, cancelled=None, listen=None, wet=False):
         wets.append(wet)
-        return [{"text": "mmm", "start": start, "end": end, "sure": 0.1}] if wet else real(p, start, end, track_id, cancelled, listen)
+        return [{"text": "mmm", "start": 4.5, "end": 5, "sure": 0.1}] if wet else real(p, start, end, track_id, cancelled, listen)
 
     monkeypatch.setattr(lyrics, "recognise", listen)
     monkeypatch.setattr(hear, "sung", drowned)
@@ -216,3 +216,26 @@ def test_words_under_their_reverb(store, sung, monkeypatch):  # noqa: F811
     store.apply(b.p.id, [{"op": "effect.add", "target": by(store.get(b.p.id), "Voce · Uno").id, "effect": {"type": "reverb", "params": {"mix": 1}}}])
     seen = look()
     assert not seen["ok"] and "mmm" in seen["saw"] and wets[-1]
+
+
+def test_a_part_moved_to_another_track_is_still_that_part(store, plain):  # noqa: F811
+    drums = plain.tracks[0]
+    store.apply(plain.id, [{"op": "track.update", "trackId": drums.id, "patch": {"name": "Batteria", "role": "drums"}}])
+    go(moves.check_job, store, plain.id, action="set", request="x", expects=[{"type": "level", "what": "Batteria", "start": 0, "end": 8, "how": "louder", "at_least": 2}])
+    clip = {"assetId": drums.clips[0].asset_id, "duration": 8}
+    store.apply(plain.id, [{"op": "track.update", "trackId": drums.id, "patch": {"mute": True}}, {"op": "track.add", "track": {"name": "Hits", "kind": "audio", "role": "drums", "gainDb": 3, "clips": [clip]}}])
+    store.apply(plain.id, [{"op": "clip.update", "trackId": drums.id, "clipId": drums.clips[0].id, "patch": {"muted": True}}])
+    seen = go(moves.check_job, store, plain.id)
+    assert seen["ok"] and "+3.0" in seen["rows"][0]["saw"]
+    store.apply(plain.id, [{"op": "track.update", "trackId": drums.id, "patch": {"name": "First hits", "mute": False}}])       # now the name fits both
+    assert go(moves.check_job, store, plain.id)["ok"]
+
+
+def test_set_again_without_repeating_the_request(store, plain):  # noqa: F811
+    want = [{"type": "same"}]
+    with pytest.raises(JobError, match="richiesta"):
+        go(moves.check_job, store, plain.id, action="set", expects=want)
+    go(moves.check_job, store, plain.id, action="set", request="softer", expects=want, since=5.0)
+    assert go(moves.check_job, store, plain.id, action="set", expects=want, since=5.0)["request"] == "softer"
+    with pytest.raises(JobError, match="richiesta"):        # another message: the old words are not its request
+        go(moves.check_job, store, plain.id, action="set", expects=want, since=9.0)

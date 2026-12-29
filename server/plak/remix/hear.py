@@ -66,7 +66,8 @@ def sung(p: Project, start: float, end: float, track_id: str | None = None, canc
         return [{**w, "start": round(w["start"] + a, 3), "end": round(w["end"] + a, 3)} for w in words if not more or start <= (w["start"] + w["end"]) / 2 + a <= end]
 
     words = hear(0, False)
-    known = sorted((w for t in tracks for v in lyrics.sheet(p, t.id) for w in v["words"] if start <= w["start"] and w["end"] <= end), key=lambda w: w["start"])
+    said = {(round(w["start"], 1), w["text"]): w for t in tracks for v in lyrics.sheet(p, t.id) for w in v["words"] if start <= w["start"] and w["end"] <= end}
+    known = [said[k] for k in sorted(said)]         # a doubled voice, or its reverb on a track of its own, says the same words once
     like = _like(words, known)
     # Mostly wrong is more often the model than the voice: a pause inside a word splits it in two, or the window starts badly. The same stretch in one
     # breath with a little more around it, then moved, and the best hearing counts.

@@ -194,6 +194,7 @@ class Exam:
         self.p, self.render, self.before, self.run, self.cancelled, self.listen = p, render, before, run, cancelled, listen
         self.grid = Grid(p.json_dict())
         self._heard: dict[tuple[float, float], list[dict[str, Any]]] = {}
+        self._wet: dict[int, list[dict[str, Any]]] = {}
 
     def look(self, e: dict[str, Any]) -> dict[str, Any]:
         """{text, ok, saw}. Un'attesa che non si può misurare non è rispettata, e dice perché."""
@@ -297,7 +298,10 @@ class Exam:
         """The words are sung, but under their echo and reverb they cannot be made out. The dry voice would never tell."""
         if not any(f.enabled and f.type in ("reverb", "delay", "crush", "chorus", "saturation") for t in hear.voices(self.p) for f in t.effects):
             return ""
-        words = hear.sung(self.p, hit["start"] - 0.5, hit["end"] + 1, None, self.cancelled, self.listen, wet=True)
+        k = int(hit["start"] // 25)       # in long stretches, shared by the expectations: one listen for each line would take minutes
+        if k not in self._wet:
+            self._wet[k] = hear.sung(self.p, k * 25 - 3, k * 25 + 34, None, self.cancelled, self.listen, wet=True)
+        words = [w for w in self._wet[k] if hit["start"] - 1.5 < w["start"] < hit["end"] + 1.5]
         near = next(iter(hear.match(words, text, 1)), None)
         return "" if near and near["like"] >= hear.SAME else lang.t("at {time} it is sung, but with the voice’s effects it comes across as “{heard}”", time=_clock(hit["start"]), heard=" ".join(w["text"] for w in words)[:200])
 
@@ -323,12 +327,18 @@ class Exam:
                 pass
         data = self.p.json_dict()
         named = rows or ([ref] if any(fold(t.name) == fold(ref) for t in self.p.tracks) else ref.split(","))
-        try:
-            return [tracks.find(data, str(r).strip())["id"] for r in named if str(r).strip()]
-        except Exception as exc:
-            if str(exc).startswith("No track ") and " is selected " not in str(exc):
-                raise NotThere(str(exc)) from None
-            raise
+        out: list[str] = []
+        for r in filter(None, (str(r).strip() for r in named)):
+            try:
+                out.append(tracks.find(data, r)["id"])
+            except Exception as exc:
+                if str(exc).startswith("Several tracks "):      # a part split over more tracks is still that part
+                    out += [t.id for t in self.p.tracks if f"({t.id})" in str(exc)]
+                elif str(exc).startswith("No track ") and " is selected " not in str(exc):
+                    raise NotThere(str(exc)) from None
+                else:
+                    raise
+        return out
 
     def _db(self, ids: list[str] | None, a: float, b: float, step: float) -> np.ndarray:
         audio = self.render(self.p, a, b, track_ids=ids, apply_master=ids is None)
@@ -367,10 +377,13 @@ class Exam:
         return 10 * float(np.log10(max(1e-10, float(np.mean(np.square(audio, dtype=np.float64))))))
 
     def _against(self, ids: list[str] | None, a: float, b: float, up: bool, least: float) -> tuple[bool, str]:
-        now, old = self._mean(self.p, ids, a, b), self.before()
-        if old is None:
-            return False, lang.t("{db} dB now", db=f"{now:.1f}")
+        if (old := self.before()) is None:
+            return False, lang.t("{db} dB now", db=f"{self._mean(self.p, ids, a, b):.1f}")
         was = self._mean(old, self._then(old, ids), a, b)
+        if ids:     # a part moved to a new track, or doubled there, is heard as the same part
+            roles = {t.role for t in self.p.tracks if t.id in ids} - {"other", "mix", "fx"}
+            ids = [*ids, *(y.id for x, y in kept.pairs(old, self.p) if x is None and y.role in roles and y.id not in ids)]
+        now = self._mean(self.p, ids, a, b)
         return (now - was) * (1 if up else -1) >= least - 0.05, lang.t("from {first} to {last} dB ({move})", first=f"{was:.1f}", last=f"{now:.1f}", move=f"{now - was:+.1f}")
 
     def _insieme(self, e: dict[str, Any]) -> tuple[bool, str]:
