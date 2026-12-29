@@ -14,6 +14,7 @@ from plak.core.lang import t
 SR = 48_000
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
 BLOCK = 10.0        # seconds of sound played in one go when a program asks for many short pieces
+BLOCKS = 48         # how many are kept, about 180 MB: a big project has twenty tracks, looked at side by side
 MICRO = 96 / SR     # the fade the engine gives to the edges of a cut clip (`MICRO` in engine/src/track.rs)
 
 
@@ -89,7 +90,8 @@ class Banco:
         self._chiama, self._id, self._use, self._person = chiama, progetto, use, person
         self._letto: dict[str, Any] | None = None
         self._known: dict[tuple, Any] = {}      # answers that hold until the project changes
-        self._sound: dict[tuple, Any] = {}      # blocks of sound: see `audio`
+        self._asked: dict[tuple, int] = {}      # how many short pieces of each track so far
+        self._sound: dict[tuple, np.ndarray] = {}       # blocks of sound, the least recently used first: see `audio`
 
     def _once(self, name: str, **data: Any) -> Any:
         """Each question goes to the other side: a program that asks “bar 9” for every note would spend minutes on it."""
@@ -166,22 +168,22 @@ class Banco:
         ref = self._ref(track)
         if b is not None and 0 <= a < b <= self.project["duration"] and b - a <= BLOCK / 2:
             # Many short pieces, one after the other: from the third on they come out of longer ones, already played.
-            asked = self._sound.setdefault((ref, dry), [0, {}])
-            asked[0] += 1
-            if asked[0] > 2:
-                return self._from_blocks(ref, dry, a, b, asked[1])
+            self._asked[ref, dry] = self._asked.get((ref, dry), 0) + 1
+            if self._asked[ref, dry] > 2:
+                return self._from_blocks(ref, dry, a, b)
         return self._chiama("audio", progetto=self._id, traccia=ref, da=a, a=b, asciutta=dry)
 
-    def _from_blocks(self, ref: str | None, dry: bool, a: float, b: float, blocks: dict[int, np.ndarray]) -> np.ndarray:
+    def _from_blocks(self, ref: str | None, dry: bool, a: float, b: float) -> np.ndarray:
         first, last = round(a * SR), round(b * SR)
         size, out = round(BLOCK * SR), []
         for n in range(first // size, (last - 1) // size + 1):
-            if n not in blocks:
-                while sum(len(kept[1]) for kept in self._sound.values()) >= 24:       # about 90 MB
-                    full = next(kept[1] for kept in self._sound.values() if kept[1])
-                    full.pop(next(iter(full)))
-                blocks[n] = self._chiama("audio", progetto=self._id, traccia=ref, da=n * BLOCK, a=min((n + 1) * BLOCK, self.project["duration"]), asciutta=dry)
-            out.append(blocks[n][max(0, first - n * size):last - n * size])
+            block = self._sound.pop((ref, dry, n), None)
+            if block is None:
+                while len(self._sound) >= BLOCKS:
+                    del self._sound[next(iter(self._sound))]
+                block = self._chiama("audio", progetto=self._id, traccia=ref, da=n * BLOCK, a=min((n + 1) * BLOCK, self.project["duration"]), asciutta=dry)
+            self._sound[ref, dry, n] = block
+            out.append(block[max(0, first - n * size):last - n * size])
         return np.concatenate(out)
 
     @_anche(traccia="track")
@@ -322,6 +324,7 @@ class Banco:
         self._letto = None
         self._known.clear()
         self._sound.clear()
+        self._asked.clear()
 
     @_anche(traccia="track", punti="points")
     def curve(self, track: str, points: list[tuple[float, float]], param: str = "gainDb") -> dict[str, Any]:

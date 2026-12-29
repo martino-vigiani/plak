@@ -381,3 +381,18 @@ def test_a_question_already_answered_is_not_asked_again():
     o.apply([], "x")
     o.seconds("bar 5")
     assert asked.count("secondi") == 2      # it  (after a change the answers may be others)
+
+
+def test_twenty_tracks_side_by_side_are_played_once_each():
+    from plak.attrezzi.banco import SR, Banco
+
+    asked = []
+
+    def other_side(name, **data):
+        asked.append(name)
+        return np.zeros((round((data["a"] - data["da"]) * SR), 2), np.float32) if name == "audio" else {"duration": 60.0, "tracks": []}
+    o = Banco(other_side, "prj_x")
+    for i in range(24):
+        for track in range(20):
+            o.audio(f"trk_{track}", i * 2.3, i * 2.3 + 2.3)
+    assert asked.count("audio") <= 20 * (2 + 6)
