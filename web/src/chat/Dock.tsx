@@ -14,7 +14,7 @@ import { cx, Icon, IconButton, openMenu } from "../ui/ui.tsx";
 import { Jump, Where } from "./Jump.tsx";
 import { Light } from "./Light.tsx";
 import { AskCard } from "./AskCard.tsx";
-import { divide, Steps, Stone, THINKS } from "./steps.tsx";
+import { divide, Steps, THINKS } from "./steps.tsx";
 import { cut, Ghost, TagList, useTags } from "./tags.tsx";
 import { attach, chooseImages, dropShots, isImage, look, Shots } from "./shots.tsx";
 
@@ -225,13 +225,12 @@ const Said = memo(function Said({ m, live, onToggle }: { m: ChatMessage; live: b
 
 /** Prima ciò che ha fatto, piegato in una riga; poi cosa è nato; poi la risposta. Finché lavora ciò che dice è grigio: diventa nero quando è la risposta. */
 function Told({ m, live, onToggle }: { m: ChatMessage; live: boolean; onToggle: () => void }) {
-  const { did, born, answer } = divide(m, live);
+  const { did, answer } = divide(m, live);
   // «Ci penso» sta già al posto del primo passo: quando arriva cambiano le parole, non le righe.
   const steps = live && !m.parts.length ? [THINKS] : did;
   return (
     <>
       {steps.length > 0 && <Steps steps={steps} live={live} took={m.took} say={inline} tell={(text) => <Where value={{ project: m.where }}><Prose text={text} /></Where>} onToggle={onToggle} />}
-      {born.map((s) => <Stone key={s.id} step={s} />)}
       <Where value={m.role === "claude" ? { project: m.where } : null}>{answer.map((p, k) => <div key={`a${k}`} className={cx("words", live && m.role === "claude" && "going")}><Prose text={p.tags?.length ? cut(p.text, p.tags).map((s, n) => (n % 2 ? `\u2063${s}\u2063` : s)).join("") : live ? p.text.replace(/\[([^\]\n]*)(?:\]\([^)\n]*)?$/, "$1") : p.text} /></div>)}</Where>
     </>
   );

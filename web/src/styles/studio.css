@@ -348,7 +348,7 @@ dialog.look .ico { position: absolute; top: 8px; right: 8px; background: var(--r
 
 @media (hover: hover) { :is(.fold, a.stone, .did .link, .helper > button.did:enabled):hover { color: var(--ink); } }
 .talk .stone { color: var(--ink); text-decoration: none; }
-@starting-style { .talk .live .steps .did { opacity: 0; height: 0; } }
+@starting-style { .talk .live .steps .did:not(.stone) { opacity: 0; height: 0; } }
 .talk .live .steps .did.done:not(.away) .lucide-check path { stroke-dasharray: 24; animation: draw 280ms var(--ease) both; }
 :root[data-by="key"] :is(.steps .did, .fold svg, .helper > button.did > svg) { transition: none; }
 @media (prefers-reduced-motion: reduce) { .steps .did, .steps .did.away { transition: opacity 160ms ease; } :is(.fold, .helper > button.did) svg { transition: none; } }
