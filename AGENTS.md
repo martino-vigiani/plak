@@ -15,4 +15,5 @@ Traps:
 - `web/dist` is what 4888 serves: a build arrives at the first reload.
 - The beat volumes (`music/patterns_levels.py`) depend on `instruments/taratura.json`: if it changes, they must be measured again. <!-- it -->
 - Tests: `cd server && ../scripts/heavy.sh uv run pytest -q tests/test_<module>*.py`; `cd web && npm run check`; `cd engine && ../scripts/heavy.sh cargo test --release`.
+- Changing what Claude reads or its tools: measure it with `bench/` (`bench/README.md`), before and after.
 - Before committing run both language checks: `python3 scripts/check-language.py` and `node web/check-language.mjs`.
