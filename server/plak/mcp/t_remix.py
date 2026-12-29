@@ -44,7 +44,8 @@ def _parts(names: list[str], project: dict[str, Any]) -> list[str]:
 
 def _where(project: dict[str, Any], text: str, *, end: bool, bars: float = 0) -> tuple[float, bool]:
     """(secondi, preciso?). Parole cantate («taglia un dito», anche senza virgolette) → la fine o l'inizio della frase. `bars`: how many will be sung
-    from there. Of words sung more than once, the ones with the most to sing after them: not the last chorus, which the song leaves halfway."""
+    from there. Of words sung more than once, the first with enough to sing after them: the start of the chorus, not its
+    third line nor the last one of the song."""
     plain = str(text).strip()
     quoted = plain[:1] in "«\"“'" and plain[-1:] in "»\"”'"
     if not quoted:
@@ -62,8 +63,8 @@ def _where(project: dict[str, Any], text: str, *, end: bool, bars: float = 0) ->
         raise ToolError(f"I don't hear {fmt.quote(words, 80)} in {name}" + (f". Closest: {near}" if near else "") + ". Read the lyrics with `read_lyrics` and use its words, or its times.")
     if bars:
         size, said = bars * studio.grid(project).bar_length, [w["start"] for v in got.get("lines") or [] for w in v["words"]]
-        same = [h for h in hits if h["like"] >= hits[0]["like"] - 0.05]
-        hits = sorted(same, key=lambda h: (-sum(h["start"] <= t < h["start"] + size for t in said), h["start"]))
+        same = {h["start"]: (h, sum(h["start"] <= t < h["start"] + size for t in said)) for h in hits if h["like"] >= hits[0]["like"] - 0.05}
+        hits = [h for _, (h, n) in sorted(same.items()) if n >= 0.6 * max(n for _, n in same.values())]
     return hits[0]["end" if end else "start"], True
 
 
