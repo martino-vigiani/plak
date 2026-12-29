@@ -143,9 +143,11 @@ class Map:
         best = int(np.argmin(around + 0.12 * far))
         return float(at[best] / FINE + self.song.first), bool(around[best] < 0.12)
 
-    def edge(self, k: float, before: float, after: float, *, end: bool) -> tuple[float, bool] | None:
+    def edge(self, k: float, before: float, after: float, *, end: bool) -> tuple[float, float] | None:
         """The best place near `k` for a voice to start (or `end`): where a line does, with air on the other side. At the end air counts more: the recognition
-        sometimes gives a line the first word of the next one, and then it stops on a word that means nothing."""
+        sometimes gives a line the first word of the next one, and then it stops on a word that means nothing. With it, how poor a place it is (0 = a line, on time)."""
+        if not self.words:
+            return None
         found, (line, pause) = [], (0.4, 1.0) if end else (0.8, 0.5)
         borders = {round(b if end else a, 4) for a, b in self.lines}
         for i in range(-1, len(self.words)):
@@ -155,21 +157,29 @@ class Map:
                 air = min(1.0, max(0.0, then - last) * self.song.bar / 0.3)
                 live = min(1.0, self.gap(last, then)[1] / 0.12)      # words run together, whatever their times say: a cut there is heard
                 found.append((0.6 * abs(at - k) + line * (round(at, 4) not in borders) + pause * (1 - air) + 0.5 * live, last, then))
-        if not found or not self.words:
+        if not found:
             return None
         cost, last, then = min(found)
         if (then - last) * self.song.bar < 0.12:
-            return self.gap(last, then)[0], cost < 0.9
+            return self.gap(last, then)[0], cost
         middle = (last + then) / 2
-        return min(last + 0.08, middle) if end else max(then - 0.08, middle), cost < 0.9
+        return min(last + 0.08, middle) if end else max(then - 0.08, middle), cost
 
     def opens(self, k: float, before: float, after: float) -> tuple[float, bool]:
         """Da dove far partire la voce attorno a `k`: dall'inizio di un verso se si sanno le parole, se no da un respiro."""
-        return (self.words and self.edge(k, before, after, end=False)) or self.breath(k, before, after)
+        at = self.edge(k, before, after, end=False)
+        return (at[0], at[1] < 0.9) if at else self.breath(k, before, after)
 
     def closes(self, k: float, before: float, after: float) -> tuple[float, bool]:
         """Dove fermarla attorno a `k`: alla fine di un verso, se no in un respiro."""
-        return (self.words and self.edge(k, before, after, end=True)) or self.breath(k, before, after)
+        at = self.edge(k, before, after, end=True)
+        return (at[0], at[1] < 0.9) if at else self.breath(k, before, after)
+
+    def whole(self, k: float, n: float) -> float:
+        """How much `n` bars from `k` are lines sung from start to end (0-2), cut as `Weaver.say` does."""
+        if not self.words:
+            return float(self.opens(k, 0.35, 0.3)[1]) + self.closes(k + n, 0.6, 0.2)[1]
+        return sum(max(0.0, 1 - at[1] / 2) if at else 0.5 for at in (self.edge(k, 0.35, min(1.0, n / 4), end=False), self.edge(k + n, min(1.2, n / 3), 0.05, end=True)))
 
     def holes(self, g: str, a: float, n: float) -> float:
         """Quante battute del tratto sono vuote (0-1), se di solito quel gruppo suona."""

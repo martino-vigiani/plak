@@ -21,9 +21,9 @@ from .phrases import GROUPS, PHRASE, SLOTS, Map, alike, group, sits, twins
 
 BEAT = 0.25
 CLOSE = 0.45            # how well the other melody has to sit on these chords to be played
-LEVELS = {"hook": -0.5, "drums": -4.0}       # against the same part of the song that leads the scene
+LEVELS = {"hook": 0.5, "drums": -4.0}       # against the same part of the song that leads the scene
 LOUD = -8.0             # LUFS before the limiter, at most: it catches peaks, it does not press
-TUNE = 8.0              # LUFS under the voice: a melody is not left further down than this while they sing
+TUNE = 6.0              # LUFS under the voice: a melody is not left further down than this while they sing
 ROOM = {"bass": 0.0, "drums": -1.0}      # LUFS against the voice, at most
 OVERLAP = 0.004         # bars: two pieces of a melody cross instead of leaving a hole
 OPEN_LP, OPEN_HP = 21000.0, 20.0
@@ -142,8 +142,7 @@ class Weaver:
         for k in m.starts():
             if k + n > m.song.last or (sung := m.sung(k, n)) < 0.25:
                 continue
-            clean = m.opens(k, 0.35, 0.3)[1] + m.closes(k + n, 0.6, 0.2)[1]
-            score = sung + 0.5 * clean + 0.9 * m.fresh("vocals", k, n) + (0.8 if chorus else -0.6) * m.chorus(k, n) + 0.2 * m.loud("vocals", k, n)
+            score = (1.5 if n <= PHRASE else 1) * sung + 0.8 * m.whole(k, n) + 0.9 * m.fresh("vocals", k, n) + (0.8 if chorus else -0.6) * m.chorus(k, n) + 0.2 * m.loud("vocals", k, n)
             if bed is not None:
                 score += 1.6 * sits(m.chroma(k, n, "vocals"), bed)
             if done is not None and abs(k - done) < 0.7:        # the same singer goes on with the song
@@ -394,7 +393,7 @@ class Weaver:
     def lay(self, who: int, k: int, at: int, n: float, s: Scene, *, bass: int) -> None:
         m = self.maps[who]
         low = m.lufs_at("music", k, n) + level(self.maps, "music", who) if s.voice is not None and m.has("music") else 0.0
-        lift = min(4.0, max(0.0, next((x.lufs["vocals"] for x in self.maps if x.has("vocals")), 0.0) - TUNE - low)) if low else 0.0
+        lift = min(6.0, max(0.0, next((x.lufs["vocals"] for x in self.maps if x.has("vocals")), 0.0) - TUNE - low)) if low else 0.0
         for g in ("bass", "music"):
             if g == "bass" and bass < 1:
                 continue                    # senza basso: quando torna, si sente

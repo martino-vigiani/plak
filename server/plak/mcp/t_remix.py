@@ -332,8 +332,8 @@ def _scene(s: dict[str, Any], heard: dict[str, Any]) -> str:
         said += f"; drums of {s['drumsOf']} only, the two sets do not land together"
     voices = s["voices"][:6]
     said += "; " + " / ".join(f"{v['song']} sings {fmt.quote(v['words'], 120)} from {stamp(v['at'])}" for v in voices) if voices else "; no voice"
-    if "voice" in heard:
-        said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-3, heard["voice"] - 2) else "")
+    if voices and "voice" in heard:
+        said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-5, heard["voice"] - 2) else "")
     for what, want, got in s.get("asked") or []:
         said += f"; you asked {what} from {stamp(want)}: " + (f"it starts at {stamp(got)}, where the {'bar' if what == 'base' else 'word'} does" if got is not None else "it found no room")
     return said + "."
