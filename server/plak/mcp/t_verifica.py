@@ -45,6 +45,8 @@ def show(job: dict[str, Any]) -> str:
     minor = [f for f in result["faults"] if f["severity"] == "lieve"]  # it
     for f in [f for f in result["faults"] if f not in minor[2:]][:12]:
         lines.append(f"- [{fmt.SEVERITY.get(f['severity'], f['severity'])}] {when(f['start'], f['end'])}: {fmt.clean(f['text'], 260, quotes=True)}. Fix: {f['remedy']}.")
+    if len(minor) < len(result["faults"]):
+        lines.append("Fix the severe and medium ones; any that stays, on purpose or not, is told to the user.")
     if len(minor) > 2:
         lines.append(f"- {len(minor) - 2} more minor ones: {', '.join(when(f['start']) for f in minor[2:8])}")
     lines += [f"Note: {fmt.clean(n, 240, quotes=True)}." for n in list(dict.fromkeys(result["notes"]))[:6]]

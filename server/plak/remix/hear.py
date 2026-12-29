@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from typing import Any
 
 import numpy as np
@@ -13,6 +14,7 @@ from plak.core.models import Project, Track
 from plak.music import lyrics
 
 LONGEST = 40.0
+CLEAR = 0.65        # a hearing further than this from the known words is tried again
 SAME = 0.75         # sotto questa somiglianza sono altre parole: «gli do io» somiglia per il 61% a «taglia un dito»
 
 
@@ -45,8 +47,8 @@ def tongue(tracks: list[Track]) -> str:
 
 
 def sung(p: Project, start: float, end: float, track_id: str | None = None, cancelled: Callable[[], bool] | None = None,
-         listen: Callable[..., dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Riascolta le voci a secco fra `start` e `end`: [{text, start, end, sure}] in secondi del progetto."""
+         listen: Callable[..., dict[str, Any]] | None = None, wet: bool = False) -> list[dict[str, Any]]:
+    """Riascolta le voci a secco fra `start` e `end`: [{text, start, end, sure}] in secondi del progetto. `wet`: with their effects, as they are heard."""
     from plak.core import mixdown
 
     start, end = max(0.0, start), min(end, p.duration)
@@ -54,10 +56,33 @@ def sung(p: Project, start: float, end: float, track_id: str | None = None, canc
         raise HearError(lang.t("Too much at once: {seconds} seconds at most", seconds=f"{LONGEST:g}"))
     if end - start < 0.1 or not (tracks := voices(p, track_id)):
         return []
-    dry = [t.model_copy(update={"effects": [], "mute": False, "solo": False, "automation": {k: v for k, v in t.automation.items() if k == "gainDb"}}) for t in tracks]
-    audio = mixdown.render(p.model_copy(update={"tracks": dry}), start, end, track_ids=[t.id for t in dry], apply_master=False)
-    words = lyrics.exact(audio, tongue(tracks), cancelled, listen or recognise)
-    return [{**w, "start": round(w["start"] + start, 3), "end": round(w["end"] + start, 3)} for w in words]
+    dry = [t.model_copy(update={"mute": False, "solo": False, **({} if wet else {"effects": [], "automation": {k: v for k, v in t.automation.items() if k == "gainDb"}})}) for t in tracks]
+    p, ear, language = p.model_copy(update={"tracks": dry}), listen or recognise, tongue(tracks)
+
+    def hear(more: float, whole: bool) -> list[dict[str, Any]]:
+        a, b = max(0.0, start - more), min(p.duration, end + more)
+        audio = mixdown.render(p, a, b, track_ids=[t.id for t in dry], apply_master=False)
+        words = ear(audio, language, cancelled=cancelled)["words"] if whole else lyrics.exact(audio, language, cancelled, ear)
+        return [{**w, "start": round(w["start"] + a, 3), "end": round(w["end"] + a, 3)} for w in words if not more or start <= (w["start"] + w["end"]) / 2 + a <= end]
+
+    words = hear(0, False)
+    said = {(round(w["start"], 1), w["text"]): w for t in tracks for v in lyrics.sheet(p, t.id) for w in v["words"] if start <= w["start"] and w["end"] <= end}
+    known = [said[k] for k in sorted(said)]         # a doubled voice, or its reverb on a track of its own, says the same words once
+    like = _like(words, known)
+    # Mostly wrong is more often the model than the voice: a pause inside a word splits it in two, or the window starts badly. The same stretch in one
+    # breath with a little more around it, then moved, and the best hearing counts.
+    for more, whole in ((1.0, True), (0.5, False)) if len(known) > 2 else ():
+        if like >= CLEAR:
+            break
+        again = hear(more, whole)
+        if (better := _like(again, known)) > like + 0.1:
+            words, like = again, better
+    return words
+
+
+def _like(words: list[dict[str, Any]], known: list[dict[str, Any]]) -> float:
+    one, two = (lyrics.bare(" ".join(w["text"] for w in side)) for side in (words, known))
+    return SequenceMatcher(None, one, two, autojunk=False).ratio()
 
 
 def match(words: list[dict[str, Any]], wanted: str, limit: int = 5) -> list[dict[str, Any]]:

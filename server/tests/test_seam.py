@@ -192,6 +192,59 @@ def test_basso_che_manca(bench):
     assert bench.look(6)["faults"] == []
 
 
+def test_the_backing_drops_when_a_voice_comes_in(bench):
+    """Two songs of a remix: the second voice enters at 6.5, its beat only two bars later. The first one's pad goes on, very low."""
+    full, low = bench.asset(pad(24, 300, 0.2)), bench.asset(pad(24, 500, 0.02))
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.95)])
+    bench.track("Voce · Due", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    bench.track("Altro · Uno", "other", [clip(low, 0, 24)])
+    bench.track("Batteria · Uno", "synth", [clip(full, 0, 6.5)])
+    late = bench.track("Batteria · Due", "synth", [clip(full, 10.5, 10)])
+    found = [f for f in bench.look(6.4)["faults"] if f["kind"] == "base"]
+    assert len(found) == 1 and found[0]["severity"] == "grave" and found[0]["start"] == pytest.approx(6.5, abs=0.1) and "«Due»" in found[0]["text"]
+    bench.p = bench.store.apply(bench.p.id, [{"op": "track.remove", "trackId": late}])
+    bench.track("Batteria · Due", "synth", [clip(full, 6.5, 10)])
+    assert bench.look(6.4)["faults"] == []
+
+
+def test_the_backing_that_never_comes_back(bench):
+    full = bench.asset(pad(24, 300, 0.2))
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.95)])
+    voice = bench.track("Voce · Due", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    bench.track("Batteria · Uno", "synth", [clip(full, 0, 6.5)])
+    assert "base" not in kinds(bench.look(6.4))         # a last line on its own: the song is ending
+    bench.p = bench.store.apply(bench.p.id, [{"op": "clip.add", "trackId": voice, "clip": clip(bench.two, at, 5, 0.45)} for at in (12, 18, 24)])
+    found = [f for f in bench.look(6.4)["faults"] if f["kind"] == "base"]
+    assert len(found) == 1 and found[0]["severity"] == "grave"
+
+
+def test_the_song_may_drop_by_itself(bench):
+    """A verse quieter than what comes before, in the same recording and with no cut, is how the song goes."""
+    fall = pad(24, 300, 0.2)
+    fall[int(6.5 * SR):] *= 0.2
+    bench.track("Voce", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    bench.track("Altro", "other", [clip(bench.asset(fall), 0, 24)])
+    assert "base" not in kinds(bench.look(6.5))
+
+
+def test_no_excuse_for_a_missing_bass(bench):
+    a = bench.asset(pad(20, 60))
+    bench.track("Altro", "other", [clip(bench.asset(pad(20)), 0, 20)])
+    bench.track("Basso", "bass", [clip(a, 0, 5), clip(a, 10, 9, 10)])
+    fault = next(f for f in bench.look(7)["faults"] if "basso" in f["text"])
+    assert fault["severity"] == "media" and "voluto" not in fault["remedy"]
+    bench.track("Voce · Due", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    fault = next(f for f in bench.look(7)["faults"] if "basso" in f["text"])
+    assert fault["severity"] == "grave" and "«Due»" in fault["text"]
+
+
+def test_a_window_heard_badly_is_moved(bench):
+    handoff(bench)
+    answers = iter(["tutto sbagliato davvero", " ".join(FIRST[4:] + SECOND[:7])])
+    r = bench.look(6.2, heard=lambda audio, language: {"words": [{"text": t} for t in next(answers).split()]})
+    assert r["faults"] == [] and r["reading"]["like"] > 0.95
+
+
 # --- colpi ---
 
 def drums(b, late=0.0, second=None, first=None, together=True):

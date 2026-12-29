@@ -19,6 +19,8 @@ from plak.music import lyrics, onsets
 from plak.music.listen_project import _is_percussion
 
 HOP = SAMPLE_RATE // 100        # 10 ms
+DROP = 4.0                      # dB: the backing losing this much under an entrance is heard as a hole
+CLEAR = 0.6                     # a hearing further than this from the words is tried again
 GONE = 0.35                     # sotto -9 dB rispetto al resto della voce una sillaba non si capisce più
 RANK = {"grave": 0, "media": 1, "lieve": 2}
 STEPS = ("lieve", "media", "grave")
@@ -109,7 +111,7 @@ def inspect(p: Project, at: float, around: float, render: Render, recognise: Cal
     near = [q for q in pieces if q.end > lo and q.start < hi]
     for q in near:
         _measure(p, q, lo, hi, render)
-    faults = [*_words(near, lo, hi), *_overlaps(near, lo, hi), *_holes(p, lo, hi, render), *_bass(p, lo, hi, render), *_drums(p, at, lo, hi, render)]
+    faults = [*_words(near, lo, hi), *_overlaps(near, lo, hi), *_holes(p, pieces, lo, hi, render), *_bass(p, pieces, lo, hi, render), *_backing(p, pieces, lo, hi, render), *_drums(p, at, lo, hi, render)]
     notes = []
     if swap := _swap(p, pieces, at):
         notes.append(swap["text"])
@@ -362,7 +364,47 @@ def _swap(p: Project, pieces: list[Piece], at: float) -> dict[str, Any] | None:
 
 # --- buchi ---
 
-def _holes(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, Any]]:
+def _said(pieces: list[Piece]) -> list[tuple[float, float, Piece]]:
+    """(start, end, piece) of each sung word, or of the whole piece if its lyrics are not known."""
+    return sorted(((max(w.start, q.start), min(w.end, q.end), q) for q in pieces for w in (q.words or [Word("", q.start, q.end, q)]) if q.start <= (w.start + w.end) / 2 <= q.end), key=lambda s: s[0])
+
+
+def _entrances(p: Project, pieces: list[Piece], lo: float, hi: float) -> list[tuple[float, str]]:
+    """(when, who) each time a voice starts singing after at least a bar without it."""
+    said, out = _said(pieces), []
+    for i, (start, _, q) in enumerate(said):
+        if lo <= start <= hi and start - max((s[1] for s in said[:i] if s[2].clips[0].asset_id == q.clips[0].asset_id), default=-np.inf) > _bar(p):
+            out.append((start, q.who))
+    return out
+
+
+def _backing(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render) -> list[dict[str, Any]]:
+    """The whole backing that drops when a voice comes in: the first 4 bars against the bar before. Only where the backing was cut or its volume drawn: a verse
+    quieter than the chorus before it, in the same recording, is how the song goes."""
+    band = [t for t in audible(p) if not any(t is q.track for q in pieces)]
+    marks = [x for t in band for x in (*(x for c in t.clips if not c.muted for x in (c.start, c.start + c.duration)), *(k.time for k in t.automation.get("gainDb", [])))]
+    bar, out = _bar(p), []
+    # past the last backing the song is ending, unless they sing on for long
+    ending = bool(marks) and max((e for _, e, _ in _said(pieces)), default=0) - max(marks) <= 4 * bar
+    for at, who in _entrances(p, pieces, lo, hi):
+        end = at + 4 * bar
+        if at < bar or not marks or ending and max(marks) < end or out and at < out[-1]["end"]:
+            continue
+        level = _level(render(p, at - bar, end, track_ids=[t.id for t in band], apply_master=False), HOP * 10) ** 2
+        size = max(1, round(bar * 10))
+        bars = [10 * np.log10(np.mean(x) + 1e-10) for x in (level[i:i + size] for i in range(0, len(level), size)) if len(x) >= size / 2]
+        if len(bars) < 2 or bars[0] < -45:
+            continue
+        low = [i for i, x in enumerate(bars[1:]) if bars[0] - x > DROP]
+        if low and any(abs(x - at - low[0] * bar) < bar for x in marks):
+            deep, last = bars[0] - min(bars[1:]), low[-1] + 1
+            out.append(_fault("base", "grave" if deep > (6 if len(low) > 2 else 9) else "media", at + low[0] * bar, at + last * bar,
+                              lang.t("when “{voice}” comes in the whole backing drops by {db} dB compared with the bar before", voice=who, db=round(deep)),
+                              lang.t("start the drums and bass of the new part together with the voice, or let the old ones play on until they do")))
+    return out
+
+
+def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render) -> list[dict[str, Any]]:
     a, b = max(0.0, lo - 5), min(p.duration, hi + 5)
     level = _level(render(p, a, b, apply_master=True), HOP * 5)      # 50 ms
     out = []
@@ -374,7 +416,8 @@ def _holes(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, A
             continue        # un tratto rado (sola batteria, colpi staccati) tace di continuo: è il suo modo di suonare
         if end > lo and start < hi:
             out.append(_fault("buco", "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
-                              lang.t("move the clips closer or cover the gap with a tail, unless the pause is on purpose")))
+                              lang.t("move the clips closer or cover the gap with a tail, unless the pause is on purpose") if end - start <= _bar(p) and not _entrances(p, pieces, start + 0.05, end - 0.05) else
+                              lang.t("move the clips closer or cover the gap with a tail")))
     # il calo si giudica su un movimento intero, sennò lo spazio fra due colpi sembrerebbe un buco
     beat = max(4, round(60 / p.bpm * 20))
     if len(level) < 4 * beat:
@@ -395,7 +438,7 @@ def _holes(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, A
     return out
 
 
-def _bass(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, Any]]:
+def _bass(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render) -> list[dict[str, Any]]:
     """Il basso che sparisce per più di una battuta proprio dove cambiano le clip. Una pausa dentro la stessa registrazione è del brano."""
     basses = [t for t in audible(p) if t.role == "bass"]
     a, b, bar = max(0.0, lo - 8), min(p.duration, hi + 8), _bar(p)
@@ -410,8 +453,10 @@ def _bass(p: Project, lo: float, hi: float, render: Render) -> list[dict[str, An
     for (_, s), (e, _) in zip(on, on[1:]):
         start, end = a + s / 10, a + e / 10
         if end - start > bar * 1.1 and end > lo and start < hi and any(start - 0.3 <= t <= end + 0.3 for t in edges):
-            out.append(_fault("buco", "media", start, end, lang.t("the bass is missing for {seconds} s ({bars} bars)", seconds=_n(round(end - start, 1)), bars=_n(round((end - start) / bar, 1))),
-                              lang.t("extend the bass that is ending, or start the other one where it is already playing (in a build this may be on purpose)")))
+            said = lang.t("the bass is missing for {seconds} s ({bars} bars)", seconds=_n(round(end - start, 1)), bars=_n(round((end - start) / bar, 1)))
+            enters = next((who for _, who in _entrances(p, pieces, start - 0.3, end - 0.5)), None)
+            out.append(_fault("buco", "grave" if enters else "media", start, end, lang.t("{fault}, right where “{voice}” starts singing", fault=said, voice=enters) if enters else said,
+                              lang.t("extend the bass that is ending, or start the other one where it is already playing")))
     return out
 
 
@@ -523,16 +568,21 @@ def _read(p: Project, near: list[Piece], lo: float, hi: float, render: Render, r
     # fra due voci che non si toccano si mette una pausa: tenute insieme dall'eco, il modello si ferma alla prima
     pauses = [(end, w.start) for v, w in turns if w.start - (end := max(x.stop for x in said if x.start <= v.start)) > 0.3]
 
-    def listen(tracks: list[Track]) -> list[dict[str, Any]]:
-        q = p.model_copy(update={"tracks": tracks})
-        audio = _spaced(render(q, a, b, track_ids=[t.id for t in tracks], apply_master=False), [min(end + 0.6, (end + start) / 2) - a for end, start in pauses],
-                        [start - a - 0.1 for _, start in pauses])
+    def listen(tracks: list[Track], more: float = 0.0) -> list[dict[str, Any]]:
+        q, first = p.model_copy(update={"tracks": tracks}), max(0.0, a - more)
+        audio = _spaced(render(q, first, min(p.duration, b + more), track_ids=[t.id for t in tracks], apply_master=False), [min(end + 0.6, (end + start) / 2) - first for end, start in pauses],
+                        [start - first - 0.1 for _, start in pauses])
         return recognise(audio, next(iter(tongues)) if len(tongues) == 1 else "")["words"]
 
     voices = list({q.track.id: q.track for q in near}.values())
     got = listen(voices)
     order = _order(said)
     like, bad = _compare(order, got)
+    if len(order) > 2 and like < CLEAR:      # mostly wrong is often the window: moved a little, the same voice is understood
+        again = listen(voices, 0.7)
+        better, less = _compare(order, again)
+        if better > like + 0.1:
+            got, like, bad = again, better, less
     text = []
     for i, w in enumerate(order):
         if i and w.piece.track.id != order[i - 1].piece.track.id:

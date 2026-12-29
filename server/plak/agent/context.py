@@ -138,11 +138,12 @@ def asked(project_id: str | None) -> str:
     if not project_id or not (data := wishes.load(store, project_id)):
         return ""
     setting = data.get("action") in ("fissa", "set")  # it
+    held = f"\nStill true from before: {quoted(kept, 400)}" if (kept := wishes.still(data)) else ""
     if not setting and data.get("rows") and all(r["ok"] for r in data["rows"]):
-        return f"<request>\nWritten down with `check_request`: “{quoted(data['request'], 600)}”. At the last check all expectations were met ({len(data['rows'])}): if they now ask for something else, this one is closed.\n</request>"
+        return f"<request>\nWritten down with `check_request`: “{quoted(data['request'], 600)}”. At the last check all expectations were met ({len(data['rows'])}): if they now ask for something else, this one is closed.{held}\n</request>"
     rows = "\n".join(f"{'✓' if r['ok'] else '✗'} {quoted(r['text'], 200)}" for r in data.get("rows", []))
     when = "as it was before you started" if setting else "at the last check"
-    return f"<request>\nWritten down with `check_request`: “{quoted(data['request'], 600)}”. Expectations, {when}:\n{rows}\n</request>"
+    return f"<request>\nWritten down with `check_request`: “{quoted(data['request'], 600)}”. Expectations, {when}:\n{rows}{held}\n</request>"
 
 
 async def build(port: int, project_id: str | None) -> tuple[str, dict[str, str]]:

@@ -1,6 +1,8 @@
 """Unire bene: sciogliere una base nell'altra, attaccare una voce all'altra, controllare ciò che l'utente ha chiesto."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any, Literal
 
 import anyio.to_thread
@@ -13,7 +15,7 @@ from .t_parole import stamp
 
 # Ciò che dice Claude (in inglese) → ciò che i lavori si aspettano.
 CURVES = {"smooth": "dolce", "straight": "dritta"}  # it
-WAYS = {"rises": "cresce", "falls": "cala", "silent": "tace", "plays": "suona", "steady": "costante"}  # it
+WAYS = {"rises": "cresce", "falls": "cala", "silent": "tace", "plays": "suona", "steady": "costante", "louder": "louder", "quieter": "quieter"}  # it
 EVERYTHING = ("everything", "all", "the mix", "the whole mix", "whole mix")
 # tipo detto da Claude: (tipo del lavoro, campi che servono, campi in più), ognuno {nome inglese: nome del lavoro}
 EXPECTED = {
@@ -100,27 +102,35 @@ async def attacca(ctx: Context, after: str = "", then: str = "", until: str = ""
 
 @tool("check_request")
 async def richiesta(ctx: Context, action: Literal["set", "check"] = "check", request: str = "", expected: list[dict[str, Any]] | None = None, project: str = "") -> str:
-    """Checks that the result is what the user asked for, not just that it sounds clean. `set` before touching anything: the request in their words and the measurable expectations; it also says how things are now. `check` when the work is done: measures and listens again point by point.
+    """Checks that the result is what the user asked for, not just that it sounds clean. `set` before touching anything: the request in their words and the measurable expectations; it says how things are now and which expectations prove nothing. `check` when the work is done, once the changes have gone through: measures and listens again point by point.
 
     Use it for requests with a precise spot, some words, a before and after, or something that must not change. expected, 1 to 12, about what must be heard and not the steps you will take:
     - {type:"follows", after:"cut a finger", then:"heading out", within:1}: the second words come right after the first (within: seconds)
     - {type:"heard"|"not_heard", text, start?, end?}: sung words
-    - {type:"level", what, start, end, how:"rises"|"falls"|"silent"|"plays"|"steady"}: a track, a song of the remix or “everything”
+    - {type:"level", what, start, end, how, at_least?}: a track, a song of the remix or “everything”. how: "louder"|"quieter" than before the work (1 dB or more; at_least changes it); "rises"|"falls" from the start of the stretch to its end (3 dB, at_least); "steady" (within 4 dB, at_least); "silent" (under -50 dB); "plays" (over -45 dB for 80% of it: only that there is sound, not that it is good)
     - {type:"together", one, other, start, end}: two backings or tracks are heard together for at least half the stretch
-    - {type:"same", start?, end?, tracks?}: nothing changed there since you set it
+    - {type:"same", start?, end?, tracks?}: notes, clips, volumes and effects there are as before the user's message
     - {type:"code", text, code}: Python as in `run_code`; the last line is True if fine, or [True, numbers]
     In a new project (a remix just made) set it there."""
-    if action == "set" and not (request.strip() and expected):
-        raise ToolError("To set it, give `request` (in the user's words) and `expected`.")
+    if action == "set" and not expected:
+        raise ToolError("To set it, give `expected`, and `request` in the user's words.")
     rows = [_expectation(e, i) for i, e in enumerate(expected or [], 1)] if action == "set" else []
     if len(rows) > 12:
         raise ToolError("Give 1 to 12 expectations.")
 
     @_for(project)
     def params(found: dict[str, Any]) -> dict[str, Any]:
-        return {"action": "fissa", "request": request, "expects": rows} if action == "set" else {"action": "controlla"}  # it
+        return {"action": "fissa", "request": request, "expects": rows, **({"since": told} if (told := _told()) else {})} if action == "set" else {"action": "controlla"}  # it
 
     return await _run(ctx, "request.check", params)
+
+
+def _told() -> float | None:
+    """When the user's last message arrived: the chat writes it down then (`agent/claude.py`, `tell`)."""
+    try:
+        return Path(os.environ["PLAK_CHAT_TESTO"]).stat().st_mtime
+    except (KeyError, OSError):
+        return None
 
 
 def _expectation(e: dict[str, Any], number: int) -> dict[str, Any]:
@@ -197,10 +207,31 @@ def _join(r: dict[str, Any], pid: str) -> str:
 
 
 def _asked(r: dict[str, Any], pid: str) -> str:
-    rows = [f"{'✓' if x['ok'] else '✗'} {fmt.clean(x['text'], 200)}: {fmt.clean(x['saw'], 400)}" for x in r["rows"]]
-    if r["action"] == "fissa":  # it
-        return "\n".join(["Request set. How things are now, before touching anything:", *rows,
-                          "If something to achieve is already ✓, or an expectation does not measure what the user wanted, correct it and set again. When the work is done: action “check”."])
-    bad = sum(not x["ok"] for x in r["rows"])
-    head = "All as asked." if not bad else f"{bad} of {len(rows)} {'does' if bad == 1 else 'do'} not hold: fix and check again. If it cannot be done, tell the user in plain words."
-    return "\n".join([f"Request: {fmt.quote(r['request'], 300)}. {head}", *rows])
+    def row(x: dict[str, Any], sign: str = "") -> str:
+        return f"{sign or ('✓' if x['ok'] else '✗')} {fmt.clean(x['text'], 200)}: {fmt.clean(x['saw'], 400)}" + (f" [{fmt.clean(x['note'], 240)}]" if x.get("note") else "")
+
+    rows, held = r["rows"], r.get("held", [])
+    if r["action"] != "fissa":  # it
+        bad = sum(not x["ok"] for x in rows)
+        head = "The song was still changing while this was measured, so it proves nothing: check again when the other work is over." if r.get("late") else "All as asked." if not bad else f"{bad} of {len(rows)} {'does' if bad == 1 else 'do'} not hold: fix and check again. If it cannot be done, tell the user in plain words."
+        lines = [f"Request: {fmt.quote(r['request'], 300)}. {head}", *map(row, rows)]
+        if lost := [x for x in held if not x["ok"]]:
+            lines += ["Asked in earlier messages and not true now. If this request does not undo them, put them back or tell the user:", *(row(x) + ("" if x["was"] else " (it was not met before either)") for x in lost)]
+        elif held and not r.get("late"):
+            lines.append(f"Earlier requests still hold ({len(held)}).")
+        return "\n".join(lines)
+    part = {k: [x for x in rows if x["state"] == k] for k in ("reach", "done", "keep", "broken")}
+    lines = ["Request set. How things are now:"]
+    for key, title, sign in (("reach", "To achieve (✗ is normal now):", ""), ("done", "Already true: they only show that nothing gets lost. One that is what the user asked for does not measure it: change it.", ""),
+                             ("keep", "To keep, compared at the end with the song as it was when the user wrote:", "="), ("broken", "Cannot be measured as written: correct them and set again, unless they are about something you are still to make.", "✗")):
+        if part[key]:
+            lines += [title, *(f"= {fmt.clean(x['text'], 200)}" if key == "keep" else row(x, sign) for x in part[key])]
+    if not part["reach"] and not part["broken"] and not r.get("born"):       # in a song made for this request the work is done already
+        lines.append("Warning: nothing here is still to achieve, so a “check” would pass with no work done. Add what will be different when they have what they asked for.")
+    elif part["reach"] and all(x["sound"] for x in part["reach"]):
+        lines.append("Warning: “plays” only proves there is sound. Add what makes it what they asked for: where it is silent, how loud against the rest, which notes or chords.")
+    if r.get("early"):
+        lines.append(f"Warning: already changed since their message ({', '.join(fmt.quote(x, 40) for x in r['early'][-3:])}): what is ✓ may be your own work, and “to keep” looks at the song before that.")
+    if held:
+        lines.append(f"From earlier requests, checked too: {fmt.clean('; '.join(x['text'] for x in held), 400)}.")
+    return "\n".join([*lines, "When the work is done: action “check”."])
