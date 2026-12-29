@@ -213,11 +213,11 @@ def _asked(r: dict[str, Any], pid: str) -> str:
     rows, held = r["rows"], r.get("held", [])
     if r["action"] != "fissa":  # it
         bad = sum(not x["ok"] for x in rows)
-        head = "All as asked." if not bad else f"{bad} of {len(rows)} {'does' if bad == 1 else 'do'} not hold: fix and check again. If it cannot be done, tell the user in plain words."
+        head = "The song was still changing while this was measured, so it proves nothing: check again when the other work is over." if r.get("late") else "All as asked." if not bad else f"{bad} of {len(rows)} {'does' if bad == 1 else 'do'} not hold: fix and check again. If it cannot be done, tell the user in plain words."
         lines = [f"Request: {fmt.quote(r['request'], 300)}. {head}", *map(row, rows)]
         if lost := [x for x in held if not x["ok"]]:
             lines += ["Asked in earlier messages and not true now. If this request does not undo them, put them back or tell the user:", *(row(x) + ("" if x["was"] else " (it was not met before either)") for x in lost)]
-        elif held:
+        elif held and not r.get("late"):
             lines.append(f"Earlier requests still hold ({len(held)}).")
         return "\n".join(lines)
     part = {k: [x for x in rows if x["state"] == k] for k in ("reach", "done", "keep", "broken")}

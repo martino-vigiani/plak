@@ -109,19 +109,27 @@ def _made(ctx: JobContext) -> list[tuple[int, bool]]:
     return [(h["revision"], h["undone"]) for h in ctx.store.history(ctx.project_id)]
 
 
-def _quiet(ctx: JobContext, longest: float = 30) -> list[tuple[int, bool]]:
-    """Waits for the changes still on their way (a job, or a call sent together with this one) and returns those there are."""
+def _busy(ctx: JobContext) -> bool:
+    """Something may still change the song. The heavy jobs are waited for by getting in line behind them."""
     from plak.core.jobs import REGISTRY
 
-    end, manager = time.monotonic() + longest, getattr(ctx, "_manager", None)
+    manager = getattr(ctx, "_manager", None)
+    return bool(manager) and any(j.project_id == ctx.project_id and j.status in ("queued", "running") and j.type in REGISTRY and not REGISTRY[j.type].heavy
+                                 and j.type not in ("request.check", "export") for j in manager.list())
+
+
+def _quiet(ctx: JobContext, longest: float = 30) -> bool:
+    """Waits for the changes still on their way (a job, or a call sent together with this one). False if they are not over yet. Never from the heavy queue:
+    a light job may be in line there (`JobContext.alone`)."""
+    end = time.monotonic() + longest
     while True:
-        # the heavy ones are in line behind this one: waiting for them would never end
-        busy = manager and any(j.project_id == ctx.project_id and j.status in ("queued", "running") and j.type in REGISTRY and not REGISTRY[j.type].heavy for j in manager.list())
-        made = _made(ctx)
+        busy, made = _busy(ctx), _made(ctx)
         time.sleep(0.3)
         ctx.check()
-        if time.monotonic() > end or not busy and _made(ctx) == made:
-            return made
+        if not busy and _made(ctx) == made:
+            return True
+        if time.monotonic() > end:
+            return False
 
 
 def _start(ctx: JobContext, since: float | None) -> tuple[int, list[str]]:
@@ -131,7 +139,7 @@ def _start(ctx: JobContext, since: float | None) -> tuple[int, list[str]]:
     return (done[0]["revision"] - 1 if done else p.revision), [h["label"] for h in done]
 
 
-@job("request.check", heavy=True)
+@job("request.check")       # it waits as a light job, and measures in the queue of the heavy ones
 def check_job(ctx: JobContext, action: str = "controlla", request: str = "", expects: list[dict[str, Any]] | None = None, since: float | None = None) -> dict[str, Any]:
     """`since`: when the user's message arrived."""
     from plak.attrezzi.handlers import codice_job
@@ -155,30 +163,38 @@ def check_job(ctx: JobContext, action: str = "controlla", request: str = "", exp
     elif not (data := before):
         raise JobError(lang.t("No request is pinned here: the “set” action comes first"))
     held = [] if setting else data.get("held", [])
-    if any(e["tipo"] in asked.SUNG for e in [*data["expects"], *(h["expect"] for h in held)]):
-        _read(ctx, 0.4)
+    every = [*data["expects"], *(h["expect"] for h in held)]
 
     def run(code: str) -> str:
         return codice_job(SimpleNamespace(store=ctx.store, project_id=ctx.project_id, progress=lambda *_: None, check=ctx.check, cancelled=ctx.cancelled), code)["testo"]
 
     compare = not setting and any(e["tipo"] in ("uguale", "livello") for e in data["expects"])
-    for _ in range(2):          # changed while it was being measured: once more
-        made = _quiet(ctx)
+
+    def measure() -> tuple[list[tuple[int, bool]], list[dict[str, Any]]]:
+        if any(e["tipo"] in asked.SUNG for e in every):
+            _read(ctx, 0.4)
+        made = _made(ctx)
         settle(ctx.store, ctx.project_id, ctx.cancelled)
         with draft(ctx.store, data["projectId"], data["revision"]) if compare else nullcontext() as old:
             exam = asked.Exam(ctx.store.get(ctx.project_id), mixdown.render, before=lambda: ctx.store.get(old) if old else None, run=run, cancelled=ctx.cancelled)
-            every = [*data["expects"], *(h["expect"] for h in held)]
             rows = []
             for i, e in enumerate(every):
                 ctx.check()
                 ctx.progress(0.4 + 0.58 * i / len(every), lang.t("Checking the request"))
                 rows.append(exam.look(e))
-        if _made(ctx) == made:
+        if setting:
+            exam.plan(data["expects"], rows)
+        return made, rows
+
+    for _ in range(2):          # changed while it was being measured: once more
+        quiet = _quiet(ctx)
+        made, rows = getattr(ctx, "alone", lambda work: work())(measure)
+        late = _busy(ctx) or _made(ctx) != made
+        if not late or not quiet:
             break
     rows, promised = rows[:len(data["expects"])], rows[len(data["expects"]):]
-    if setting:
-        exam.plan(data["expects"], rows)
     data = {**data, "rows": rows, "checked": time.time(), "action": action}
-    asked.save(ctx.project_id, data)
-    return {"action": action, "request": data["request"], "rows": rows, "ok": all(r["ok"] for r in rows), "early": early, "born": bool(since and ctx.store.get(ctx.project_id).created > since),
+    if setting or not late:         # a measure of a song still changing is not the last word on it
+        asked.save(ctx.project_id, data)
+    return {"action": action, "request": data["request"], "rows": rows, "ok": not late and all(r["ok"] for r in rows), "late": late, "early": early, "born": bool(since and ctx.store.get(ctx.project_id).created > since),
             "held": [{**r, "was": h["was"]} for h, r in zip(held, promised)] if held else [{"text": asked.tell(h["expect"])} for h in data.get("held", [])]}

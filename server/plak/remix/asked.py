@@ -152,14 +152,22 @@ def _alike(a: str, b: str) -> bool:
     return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b, autojunk=False).ratio() >= hear.SAME)
 
 
+def _brings(new: dict[str, Any], gone: str) -> bool:
+    """The new joint has the words that were to disappear in it, also across its two halves."""
+    said, gone = (" ".join(lyrics.bare(x).split()) for x in (f"{new['prima']} {new['poi']}", gone))
+    return bool(gone) and (f" {gone} " in f" {said} " or any(SequenceMatcher(None, lyrics.bare(new[k]), gone, autojunk=False).ratio() >= hear.SAME for k in ("prima", "poi")))
+
+
 def _replaces(new: dict[str, Any], old: dict[str, Any]) -> bool:
     """The new request says something about the same words: either it changes them, or it repeats the promise."""
     if new["tipo"] not in SUNG:
         return False
     if new["tipo"] == old["tipo"] == "segue":
         return _alike(new["prima"], old["prima"]) or _alike(new["poi"], old["poi"])
+    if new["tipo"] == "segue" and old["tipo"] == "non_si_sente":
+        return _brings(new, old["testo"])
     if new["tipo"] == "non_si_sente":
-        return any(_alike(new["testo"], old[k]) for k in ("prima", "poi", "testo") if k in old)
+        return any(_alike(new["testo"], old[k]) for k in ("prima", "poi", "testo") if k in old) or old["tipo"] == "segue" and _brings(old, new["testo"])
     return "testo" in new and "testo" in old and _alike(new["testo"], old["testo"])
 
 
@@ -199,12 +207,12 @@ class Exam:
     def look(self, e: dict[str, Any]) -> dict[str, Any]:
         """{text, ok, saw}. Un'attesa che non si può misurare non è rispettata, e dice perché."""
         try:
-            ok, saw = getattr(self, f"_{e['tipo']}")(e)
+            ok, saw, *why = getattr(self, f"_{e['tipo']}")(e)
         except Exception as exc:
             if not isinstance(exc, PlakError) and type(exc).__name__ != "ToolError":
                 raise
             return {"text": tell(e), "ok": False, "saw": str(exc)[:400], "failed": "absent" if isinstance(exc, NotThere) else "error"}
-        return {"text": tell(e), "ok": bool(ok), "saw": saw[:400]}
+        return {"text": tell(e), "ok": bool(ok), "saw": saw[:400], **({"why": why[0]} if why else {})}
 
     def plan(self, expects: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None:
         """Before the work: marks each row as `keep` (compared later), `done` (already true), `broken` (cannot be measured as written) or `reach`, with a
@@ -215,7 +223,7 @@ class Exam:
             r["sound"] = e["tipo"] == "livello" and e["come"] == "suona"
             if r["state"] == "reach" and (lost := [e[k] for k in ("prima", "poi", "testo") if e["tipo"] in ("segue", "si_sente") and k in e and not self._known(e[k])]):
                 r["note"] = lang.t("no voice of the project says “{text}”, not even a muted one", text="”, “".join(lost))
-            elif r["state"] == "reach" and e["tipo"] == "si_sente" and self._written(e):
+            elif r["state"] == "reach" and e["tipo"] == "si_sente" and r.get("why") != "drowned" and self._written(e):     # drowned is measured: clearing it is the work
                 r["state"], r["note"] = "broken", lang.t("the words are there, but played back they are misread even now: a ✗ later would prove nothing. To protect them use `same` on that voice")
         for k, r in zip(expects, rows):
             for e, x in zip(expects, rows):
@@ -280,18 +288,18 @@ class Exam:
             said = said or lang.t("at {time}: {why}. It plays: “{heard}”", time=_clock(h["end"]), why=row["why"], heard=row["heard"][:200])
         return False, said
 
-    def _si_sente(self, e: dict[str, Any]) -> tuple[bool, str]:
+    def _si_sente(self, e: dict[str, Any]) -> tuple[bool, str] | tuple[bool, str, str]:
         if "da" in e or "a" in e:  # it
             words = self._long(*self._span(e))
             hit = next(iter(hear.match(words, e["testo"], 1)), None)
             ok = bool(hit and hit["like"] >= hear.SAME)
             if ok and (lost := self._drowned(hit, e["testo"])):
-                return False, lost
+                return False, lost, "drowned"
             return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("what plays there: “{text}”", text=" ".join(w["text"] for w in words)[:300])
         hit = hear.phrase(self.p, e["testo"], None, self.cancelled, self.listen)
         ok = hit["exact"] and hit["like"] >= hear.SAME
         if ok and (lost := self._drowned(hit, e["testo"])):
-            return False, lost
+            return False, lost, "drowned"
         return ok, lang.t("at {time}: “{text}”", time=_clock(hit["start"]), text=hit["text"]) if ok else lang.t("it should be at {time}, but played back it cannot be made out", time=_clock(hit["start"]))
 
     def _drowned(self, hit: dict[str, Any], text: str) -> str:
@@ -398,8 +406,6 @@ class Exam:
         ids = self._tracks(e["tracce"]) if e.get("tracce") else None  # it
         if (old := self.before()) is None:
             return True, lang.t("compared once the work is done")
-        if ids and (gone := len(set(ids)) - len(self._then(old, ids) or [])):
-            raise AskedError(lang.t("{n} of these tracks did not exist before", n=gone))
         rows = kept.changes(old, self.p, a, b, self.render, ids)
         return not rows, "; ".join(rows[:4]) if rows else lang.t("identical")
 

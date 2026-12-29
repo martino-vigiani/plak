@@ -239,3 +239,98 @@ def test_set_again_without_repeating_the_request(store, plain):  # noqa: F811
     assert go(moves.check_job, store, plain.id, action="set", expects=want, since=5.0)["request"] == "softer"
     with pytest.raises(JobError, match="richiesta"):        # another message: the old words are not its request
         go(moves.check_job, store, plain.id, action="set", expects=want, since=9.0)
+
+
+def test_a_voice_split_over_two_tracks_is_the_same(store, two):  # noqa: F811
+    pid, voice = two.p.id, by(two.p, "Voce · Uno")
+    clip = voice.clips[0]
+    go(moves.check_job, store, pid, action="set", request="x", expects=[{"type": "same"}, {"type": "same", "tracks": "Voce · Uno"}, {"type": "same", "tracks": "vocals"}])
+    p = store.apply(pid, [{"op": "track.add", "track": {"name": "Voce 2 · Uno", "kind": "audio", "role": "vocals", "clips": [{"assetId": clip.asset_id, "start": 16, "duration": 16, "offset": 16}]}},
+                          {"op": "clip.update", "trackId": voice.id, "clipId": clip.id, "patch": {"duration": 16}}])
+    seen = go(moves.check_job, store, pid)
+    assert seen["ok"], seen["rows"]
+    store.apply(pid, [{"op": "track.update", "trackId": by(p, "Voce 2 · Uno").id, "patch": {"gainDb": 2}}])
+    assert [r["ok"] for r in go(moves.check_job, store, pid)["rows"]] == [False] * 3
+    store.undo(pid)
+    store.apply(pid, [{"op": "clip.update", "trackId": voice.id, "clipId": clip.id, "patch": {"duration": clip.duration}}])      # copied, not moved: louder there
+    assert not go(moves.check_job, store, pid)["rows"][2]["ok"]
+
+
+@pytest.fixture
+def jobs(store):  # noqa: F811
+    from plak.core.jobs import REGISTRY, JobManager
+    before, manager = set(REGISTRY), JobManager(store)
+    yield manager
+    manager.shutdown()
+    manager.settle(5)
+    for name in set(REGISTRY) - before:
+        del REGISTRY[name]
+
+
+def test_check_lets_a_waiting_job_use_the_heavy_queue(store, plain, jobs):  # noqa: F811
+    """A light job that needs a large model stands in the heavy queue: the check must wait for it without holding that queue."""
+    import threading
+    import time
+
+    from plak.core.jobs import job
+    going = threading.Event()
+
+    @job("test.light")
+    def light(ctx):
+        going.set()
+        time.sleep(0.3)
+        ctx.alone(lambda: time.sleep(0.1))
+        store.apply(plain.id, [{"op": "track.update", "trackId": plain.tracks[0].id, "patch": {"gainDb": -9}}])
+
+    ask = {"action": "set", "request": "x", "expects": [{"type": "same", "tracks": "Uno"}]}
+    assert jobs.wait(jobs.submit("request.check", ask, plain.id).id, 20).result["ok"]
+    jobs.submit("test.light", {}, plain.id)
+    assert going.wait(5)
+    start = time.monotonic()
+    seen = jobs.wait(jobs.submit("request.check", {"action": "check"}, plain.id).id, 40).result
+    assert time.monotonic() - start < 15 and not seen["late"] and "volume -9.0 dB" in seen["rows"][0]["saw"]
+
+
+def test_a_check_that_could_not_wait_enough_proves_nothing(store, plain, jobs, monkeypatch):  # noqa: F811
+    import threading
+
+    from plak.core.jobs import job
+    from plak.mcp import t_unisci
+    done = threading.Event()
+
+    @job("test.endless")
+    def endless(ctx):
+        done.wait(30)
+
+    quiet = moves._quiet
+    monkeypatch.setattr(moves, "_quiet", lambda ctx: quiet(ctx, 0.5))
+    jobs.wait(jobs.submit("request.check", {"action": "set", "request": "x", "expects": [{"type": "same"}]}, plain.id).id, 20)
+    jobs.submit("test.endless", {}, plain.id)
+    seen = jobs.wait(jobs.submit("request.check", {"action": "check"}, plain.id).id, 20).result
+    done.set()
+    text = t_unisci._asked(seen, plain.id)
+    assert seen["late"] and not seen["ok"] and "proves nothing" in text and "All as asked" not in text and asked.load(store, plain.id)["action"] == "fissa"
+
+
+def test_a_joint_brings_back_the_words_taken_out():
+    gone = {"tipo": "non_si_sente", "testo": "non dico"}
+    before = {"action": "controlla", "expects": [gone], "rows": [{"ok": True}]}
+    for first, then in (("sono assente", "e non dico"), ("sono assente e non", "dico aspettano"), ("non dico", "come pablo")):
+        joint = {"tipo": "segue", "prima": first, "poi": then}
+        assert asked.hold(before, [joint], False) == []
+        assert asked.hold({"action": "controlla", "expects": [joint], "rows": [{"ok": True}]}, [gone], False) == []
+    assert asked.hold(before, [{"tipo": "segue", "prima": "sono assente", "poi": "aspettano tutti"}], False) == [{"expect": gone, "was": True}]
+
+
+def test_a_voice_drowned_at_set_is_the_work_to_do(store, sung, monkeypatch):  # noqa: F811
+    from plak.mcp import t_unisci
+    from plak.remix import hear
+    b, listen = sung
+    real = hear.sung
+    monkeypatch.setattr(lyrics, "recognise", listen)
+    monkeypatch.setattr(hear, "sung", lambda *a, wet=False, **k: [] if wet else real(*a, **k))
+    store.apply(b.p.id, [{"op": "effect.add", "target": by(store.get(b.p.id), "Voce · Uno").id, "effect": {"type": "reverb", "params": {"mix": 1}}}])
+    for more in ({}, {"start": 0, "end": 8}):
+        seen = go(moves.check_job, store, b.p.id, action="set", request="I can't make out what he says", expects=[{"type": "heard", "text": "tutti che", **more}])
+        assert seen["rows"][0]["state"] == "reach" and "note" not in seen["rows"][0], seen["rows"]
+        assert "To achieve" in t_unisci._asked(seen, b.p.id)
