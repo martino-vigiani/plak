@@ -585,6 +585,111 @@ def test_the_clash_says_every_place_and_comes_first():
     assert f["code"] == "clash" and f["severity"] == "alto" and "0:02" in f["remedy"] and "0:04" in f["remedy"]
 
 
+def test_muting_the_voice_does_not_blame_the_bass():
+    voice, base = shaped(16, seed=4, extra=lambda hz: np.where(hz < 90, -60.0, 0), lufs=-6), shaped(16, extra=lambda hz: np.where(hz < 60, 9.0, 0))
+    was = {"hear": lambda: (mix({"audio": voice}, {"audio": base}), voice)}
+    alone = [track("Base", "other", base), track("Batteria", "drums", kick(level=0.02))]
+    relative = bands.deviations(bands.shape(bands.spectrum(meter.mono(base)))[0], bands.shape(bands.spectrum(meter.mono(voice + base)))[0])
+    assert relative["sub"] > 6                                     # against the rest it does look raised
+    assert "balance" not in codes(heard_all(*alone, original={**was, "lacking": True}))
+    boomy = shaped(16, extra=lambda hz: np.where(hz < 60, 9.0, 0), lufs=-14)
+    low = boomy + 10 ** (12 / 20) * sosfilt(butter(4, 60, fs=SR, output="sos"), boomy, axis=0).astype(np.float32)
+    f = next(f for f in heard_all(track("Base", "other", low), alone[1], original=was)["findings"] if f["code"] == "balance")
+    assert f["ops"][0]["effect"]["params"]["lowGain"] < 0          # here somebody did
+
+
+def test_a_stop_of_the_recording_is_not_a_hole_even_if_short():
+    from types import SimpleNamespace
+
+    from plak.music import listen_voice
+
+    level = np.full(240, -13.0)       # 1.4 s of nothing, with a tail before and a rise after: its middle and its average are far apart
+    level[120:142] = [-18, -21, -22, -26, *[-70] * 14, -52, -44, -36, -25]
+    steps = 10 ** (level / 10) * meter.HOP
+    band = [SimpleNamespace(role=r, name=r, struck=False, steps=steps / 2) for r in ("drums", "bass")]
+    assert listen_voice.holes(band, [], 240, 1.6, None, True)
+    assert not listen_voice.holes(band, [], 240, 1.6, steps, True)
+
+
+def test_a_bell_dying_away_is_not_a_hole():
+    t = np.arange(24 * SR) / SR
+    bell = stereo(0.3 * np.sin(2 * np.pi * 400 * t) * np.exp(-(t % 8) / 1.2))
+    tolls = {**track("Campana", "drums", bell), "struck": True}
+    assert "hole" not in codes(heard_all(tolls, track("Voce", "vocals", sung())))
+
+
+def _imported(tmp_path, monkeypatch, sounds, extra=()):
+    """A song as it is after an import: stems, and the recording hidden under them. Returns the project and how to listen to it."""
+    monkeypatch.setenv("PLAK_HOME", str(tmp_path))
+    from plak.core import mixdown
+    from plak.core.store import Store
+
+    store = Store()
+    monkeypatch.setattr(mixdown, "store", store)
+    p = store.create("Prova", bpm=BPM, key="A minor")
+    ops, made = [], {}
+    for role, origin, audio in [*((r, "separazione", x) for r, x in sounds.items()), ("mix", "importazione", sum(sounds.values()))]:
+        made[role] = store.add_asset(p.id, audio)
+        ops.append({"op": "track.add", "track": {"id": f"trk_{role}", "name": role, "kind": "audio", "role": role, "origin": origin, "mute": role == "mix",
+                                                  "clips": [{"id": f"clip_{role}", "assetId": made[role].id, "start": 0, "duration": made[role].duration}]}})
+    return store, store.apply(p.id, ops, label="x", author="sistema"), lambda q, *z: mixdown.listen(q.model_dump(by_alias=True), *z)
+
+
+def _phrases(seconds, seed):
+    pitches = np.random.default_rng(seed).integers(55, 72, 200).tolist()
+    return melody(pitches, seconds=seconds, level=0.15, length=0.5, harmonics=12, start=0.0)[0]
+
+
+def test_the_original_follows_the_vocals_that_were_moved(tmp_path, monkeypatch):
+    voice, guest = _phrases(48, 1), _phrases(12, 2)
+    voice[24 * SR:36 * SR] *= 0.35                       # the third verse is sung low
+    sounds = {"vocals": voice, "drums": kick(48), "bass": melody([33, 36], 48, 0.3)[0]}
+    store, p, hear = _imported(tmp_path, monkeypatch, sounds)
+    verse = store.add_asset(p.id, voice[24 * SR:36 * SR] * 0.5)          # it was saved as a sound of its own, lower
+    other = store.add_asset(p.id, guest)
+    for t in p.tracks:
+        t.clips = [t.clips[0].model_copy(update={"duration": 24.0})] if t.role == "vocals" else t.clips
+    vocals = p.tracks[0]
+    vocals.clips.append(vocals.clips[0].model_copy(update={"id": "moved", "asset_id": verse.id, "start": 36.0, "duration": 12.0}))
+    p.tracks.append(vocals.model_copy(update={"id": "trk_guest", "name": "Ospite", "origin": "", "clips": [vocals.clips[0].model_copy(update={"id": "guest", "asset_id": other.id, "start": 24.0, "duration": 12.0})]}))
+    from plak.core.models import Section
+    p.sections = [Section(label=n, start=a, end=a + 12) for n, a in (("One", 12.0), ("Guest", 24.0), ("Moved", 36.0))]
+    rows = {r["section"]: r for r in hear(p)["metrics"]["vocals"]}
+    assert rows["Guest"]["originalDb"] is None                            # a new singer has no original
+    assert rows["One"]["originalDb"] == pytest.approx(rows["One"]["db"], abs=1)
+    assert rows["Moved"]["originalDb"] - rows["Moved"]["db"] == pytest.approx(6, abs=1)
+
+
+def test_stems_cut_without_the_recording_are_still_as_they_were(tmp_path, monkeypatch):
+    voice = _phrases(48, 1)
+    voice[:20 * SR] *= 3
+    voice[20 * SR:] *= 0.3
+    beat, bass = kick(48), melody([33, 36], 48, 0.3)[0]
+    beat[36 * SR:39 * SR] *= 0.02
+    bass[36 * SR:39 * SR] *= 0.02
+    _, p, hear = _imported(tmp_path, monkeypatch, {"vocals": voice, "drums": beat, "bass": bass})
+    for t in p.tracks[:3]:
+        c = t.clips[0]
+        t.clips = [c.model_copy(update={"duration": 10.0}), c.model_copy(update={"id": c.id + "b", "start": 10.0, "offset": 24.0, "duration": 24.0})]
+    out = hear(p, 0.0, 34.0)
+    assert not {"covered", "hole", "balance"} & set(codes(out)), out["findings"]
+    assert out["metrics"]["vocals"][0]["originalDb"] == pytest.approx(out["metrics"]["vocals"][0]["db"], abs=1)
+
+
+def test_a_hole_is_found_wherever_the_listening_starts(tmp_path, monkeypatch):
+    guest = sung(40)
+    guest[:20 * SR] = 0
+    gate = np.ones(40 * SR, np.float32)[:, None]
+    gate[20 * SR:23 * SR] = 0.02
+    _, p, hear = _imported(tmp_path, monkeypatch, {"vocals": guest, "drums": kick(40) * gate, "bass": melody([33, 36], 40, 0.3)[0] * gate})
+    assert "hole" not in codes(hear(p, 20.0, 32.0))                       # the recording was like that
+    p.tracks = p.tracks[:3]
+    for a in (5.0, 14.0, 17.0, 20.0, 21.0):
+        f = one_noted(hear(p, a, 32.0), "hole")
+        assert abs(f["start"] - 20) < 0.8 and abs(f["end"] - 23) < 0.8, a
+    assert "hole" not in codes(hear(p, 24.0, 36.0))
+
+
 def test_a_song_is_its_own_original_and_unchanged_tracks_are_not_rendered_again(tmp_path, monkeypatch):
     monkeypatch.setenv("PLAK_HOME", str(tmp_path))
     from plak.core import mixdown

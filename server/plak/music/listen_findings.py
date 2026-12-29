@@ -225,28 +225,33 @@ class Findings:
         text = ", ".join(f"{k}={v:g}" for k, v in params.items())
         return t("effect.add on {target}: eq {params}", target=target, params=text), [_effect(target, "eq", **params)]
 
-    def balance(self, off: dict[str, float], genre: str, bright: bool = True, original: dict[str, float] | None = None, released: bool = False) -> None:
+    def balance(self, off: dict[str, float], genre: str, bright: bool = True, original: dict[str, float] | None = None, released: bool = False,
+                rise: dict[str, float] | None = None, lacking: bool = False) -> None:
         """`bright`: c'è una fonte di acuti (batteria, voce, un mix intero). Un organo o dei tappeti soli non ne hanno.
-        `original`: how far the imported recording was from the same curve. Only what was added to it counts."""
+        `original`: how far the imported recording was from the same curve. Only what was added to it counts.
+        `rise`: each band against the recording in itself: without the vocals the bass weighs more, and nobody has touched it. `lacking`: an instrument of the recording is off."""
         worst = []
+        change = {k: v - original[k] for k, v in off.items()} if original is not None else {}
         for band in bands.BANDS:
             over, under = bands.limits(band, genre, released and original is None)
             value = off[band.name]
             if original is not None:
-                added = value - original[band.name]
-                if added * np.sign(value) < 4:
+                added = change[band.name]
+                if added * np.sign(value) < 4 or (value < 0 and lacking) or (rise is not None and rise[band.name] * np.sign(value) < 3):
                     continue
+                if rise is not None:
+                    change[band.name] = min(added, rise[band.name], key=abs)
                 if abs(added) >= 6:       # a change this big is heard before the curve says so
                     over, under = 0.7 * over, under and 0.7 * under
             limit = over if value > 0 else under if bright or band.low < 5000 else None
             if limit is not None and abs(value) > limit:
                 worst.append((abs(value) / limit, band.name, value, limit))
         for ratio, name, value, _ in sorted(worst, reverse=True)[:2]:
-            fix, ops = self._eq(name, value if original is None else value - original[name])
+            fix, ops = self._eq(name, value if original is None else change[name])
             curve = bands.genre_of(genre)
             fact = (t("{band} {change:+.0f} dB against the “{curve}” curve: {fix}", band=t(bands.LABELS[name]), change=value,
                       curve=t(bands.CURVES.get(curve, curve)), fix=fix) if original is None else
-                    t("{band} {change:+.0f} dB against the original recording: {fix}", band=t(bands.LABELS[name]), change=value - original[name], fix=fix))
+                    t("{band} {change:+.0f} dB against the original recording: {fix}", band=t(bands.LABELS[name]), change=change[name], fix=fix))
             self.add("medio" if ratio > 1.4 else "basso", "balance", t(self._BAND_WORDS[name][0 if value > 0 else 1]), fact, ops=ops)  # it
 
     def against(self, delta_lufs: float | None, delta: dict[str, float]) -> None:

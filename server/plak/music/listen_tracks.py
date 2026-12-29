@@ -50,6 +50,7 @@ class Track:
     steps: np.ndarray = field(default_factory=lambda: np.zeros(0))     # K-weighted energy, one value every 100 ms
     place: float | None = None       # ms away from the other stems of the same recording; None: not a stem, or unknown
     settled: bool = False            # a stem at its own pitch, next to the recording it comes from
+    struck: bool = False             # a bell, a timpani: "drums", but each stroke dies away and nobody stops
 
     def info(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "role": self.role, "notes": self.notes, "gainDb": self.gain_db}
@@ -93,7 +94,7 @@ def _who(source: dict[str, Any]) -> dict[str, Any]:
     role = source.get("role") or "other"
     return {"id": str(source.get("id") or source.get("name")), "name": str(source.get("name") or source.get("id")), "role": role,
             "notes": None if role in DRUMS else source.get("notes"), "clips": source.get("clips") or [], "gain_db": source.get("gainDb"),
-            "place": source.get("place"), "settled": bool(source.get("settled"))}
+            "place": source.get("place"), "settled": bool(source.get("settled")), "struck": bool(source.get("struck"))}
 
 
 def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:
