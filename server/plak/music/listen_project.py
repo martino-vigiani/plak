@@ -88,17 +88,22 @@ def _family(track: Track) -> str | None:
     return None if track.kind != "audio" or track.origin not in STEMS else track.name.partition(" · ")[2]
 
 
-def _place(track: Track, others: list[Track]) -> float | None:
-    """Milliseconds this stem sits away from the others of its recording, from the clips alone: a slow attack fools the ear, not this."""
+def _apart(track: Track, others: list[Track]) -> list[tuple[Clip, float]]:
+    """Seconds each clip of a stem sits away from the others of its recording, from the clips alone: a slow attack fools the ear, not this."""
     found = []
     for c in (c for c in track.clips if not c.muted):
         near = [(o, d) for o in others for d in o.clips if not d.muted and d.stretch == c.stretch and
                 min(c.start + c.duration, d.start + d.duration) - max(c.start, d.start) > 0.5 * min(c.duration, d.duration)]
         if near and not (len({o.id for o, _ in near}) == 1 and track.role in DRUMS):     # of two that disagree, the drums are right
-            found.append((c.start - c.offset - float(np.median([d.start - d.offset for _, d in near])), c.duration))
+            found.append((c, c.start - c.offset - float(np.median([d.start - d.offset for _, d in near]))))
         elif near:
-            found.append((0.0, c.duration))
-    return 1000 * max(found, key=lambda x: (x[1], -abs(x[0])))[0] if found else None
+            found.append((c, 0.0))
+    return found
+
+
+def _place(apart: list[tuple[Clip, float]]) -> float | None:
+    """Milliseconds the stem sits away: those of its longest clip."""
+    return 1000 * max(apart, key=lambda x: (x[0].duration, -abs(x[1])))[1] if apart else None
 
 
 def _around(project: Project, track: Track, start: float, end: float, render: Callable[..., Any]) -> Any:
@@ -275,6 +280,7 @@ def context(
         audible = [t for t in audible if t.role != "mix"]     # l'originale coprirebbe tutto
     stems = {t.id: [o for o in audible if o is not t and _family(o) == _family(t)] for t in audible if _family(t) is not None}
     tone = {t.id: float(np.median([c.transpose for c in t.clips])) for t in audible}
+    apart = {t.id: _apart(t, stems.get(t.id) or []) for t in audible}
     tracks = [{
         "id": t.id, "name": t.name, "role": "drums" if _is_percussion(t) and t.role not in DRUMS else t.role,
         "notes": _notes(t, start, end), "played": _played(t, start, end), "gainDb": t.gain_db, "struck": t.role not in DRUMS and _is_percussion(t),
@@ -282,7 +288,7 @@ def context(
                    "transpose": c.transpose} for c in t.clips if not c.muted],
         "audio": lambda x=t: _around(project, x, start, end, render),
         "kept": _kept(project, t, start, end),
-        "place": _place(t, stems[t.id]) if stems.get(t.id) else None,
+        "place": _place(apart[t.id]), "apart": [(c.start - start, c.start + c.duration - start, by) for c, by in apart[t.id]] or None,
         "settled": bool(stems.get(t.id)) and t.origin == STEMS[0] and tone[t.id] == float(np.median([tone[o.id] for o in stems[t.id]])),
     } for t in audible]
     early = max(0.0, start - LEAD)

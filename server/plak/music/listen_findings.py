@@ -330,7 +330,8 @@ class Findings:
             where = t(" and ").join(self.clock.span(a - f.ms / 1000, b - f.ms / 1000) for a, b in f.heard[:2])      # the bars it belongs to
             said = (t("{name} plays late at {where}.", name=name, where=where) if f.ms > 0 else t("{name} plays early at {where}.", name=name, where=where))
             s = self.clock.start
-            moves = ", then ".join(f"start={a + s:.3f} end={b + s:.3f} to={max(0.0, a + s - f.ms / 1000):.3f}" for a, b in f.spans[:3])
+            spans = [(max(a + s, min(f.ms / 1000, h + s)), b + s) for (a, b), (h, _) in zip(f.spans, f.heard)]      # nothing goes before the song begins
+            moves = ", then ".join(f"start={a:.3f} end={b:.3f} to={max(0.0, a - f.ms / 1000):.3f}" for a, b in spans[:3])
             like = t(", while at {span} it is in time", span=self.clock.span(*f.like)) if f.like else ""
             beyond = section and (f.heard[0][0] < 2 or f.heard[-1][1] > self.clock.length - 2)
             self.add("alto" if abs(f.ms) >= 85 else "medio", "timing", said,

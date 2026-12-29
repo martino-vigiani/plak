@@ -50,6 +50,7 @@ class Track:
     gain_db: float | None = None     # il volume di adesso, se si conosce
     steps: np.ndarray = field(default_factory=lambda: np.zeros(0))     # K-weighted energy, one value every 100 ms
     place: float | None = None       # ms away from the other stems of the same recording; None: not a stem, or unknown
+    apart: list[tuple[float, float, float]] | None = None     # the same clip by clip: start, end, seconds away
     settled: bool = False            # a stem at its own pitch, next to the recording it comes from
     hits: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))     # (second, strength): every attack, or every note when it is played from notes
     played: bool = False             # `hits` are the notes as written
@@ -97,7 +98,7 @@ def _who(source: dict[str, Any]) -> dict[str, Any]:
     role = source.get("role") or "other"
     return {"id": str(source.get("id") or source.get("name")), "name": str(source.get("name") or source.get("id")), "role": role,
             "notes": None if role in DRUMS else source.get("notes"), "clips": source.get("clips") or [], "gain_db": source.get("gainDb"),
-            "place": source.get("place"), "settled": bool(source.get("settled")), "struck": bool(source.get("struck")), "played": source.get("played") is not None}
+            "place": source.get("place"), "apart": source.get("apart"), "settled": bool(source.get("settled")), "struck": bool(source.get("struck")), "played": source.get("played") is not None}
 
 
 def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:

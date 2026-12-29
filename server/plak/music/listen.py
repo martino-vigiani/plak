@@ -336,7 +336,7 @@ def _out_of_time(parts: list[per_track.Track], lines: np.ndarray, clock: Clock) 
     beat = float(np.median(np.diff(beats)))
     per_bar = max(1, round(float(np.median(np.diff(bars))) / beat)) if len(bars) > 1 else 4
     first = float(bars[0]) if len(bars) else 0.0
-    heard = {t.id: late.Part(t.id, t.role, t.hits, t.played, t.place is not None, t.chroma, t.energy) for t in parts if t.lufs is not None and t.role not in per_track.UNTIMED}
+    heard = {t.id: late.Part(t.id, t.role, t.hits, t.played, t.apart, t.chroma, t.energy) for t in parts if t.lufs is not None and t.role not in per_track.UNTIMED}
     return late.find(heard.values(), beats, first, per_bar, clock.length), lambda track, ms: track.id not in heard or late.likely(heard[track.id], [*heard.values()], beats, first, ms)
 
 

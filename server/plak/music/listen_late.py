@@ -20,6 +20,7 @@ _DROP = 2.0                          # attacks against that end a stretch
 _ELSEWHERE = 8                       # attacks outside the stretch that make a habit
 _SLOW = {"bass", "strings", "winds", "pad", "other"}     # their attack is read late when it is slow, all along
 _DOUBT = 0.4                         # late by one amount or early by another: less than this does not tell which
+_SEAM = 0.12                         # what an attack doubled or missing at the edges takes away: all of them (3) do not settle a doubt by themselves
 _HOP = 4096 / 24_000                 # seconds between two columns of `listen_harmony.chroma`; the first is centred there too
 
 
@@ -29,7 +30,7 @@ class Part:
     role: str
     hits: np.ndarray                 # (attacks, 2): second, strength from 0 to 1
     exact: bool = False              # played from notes: the attacks are written, not heard
-    stem: bool = False               # separated from a recording, together with others
+    apart: list[tuple[float, float, float]] | None = None     # a stem: start and end of each clip, and by how many seconds it is off its recording
     chroma: np.ndarray | None = None
     energy: np.ndarray | None = None      # (100 ms steps, bands): what each attack sounds like
 
@@ -164,7 +165,7 @@ class _Guess:
     @property
     def total(self) -> float:
         gain = lambda x: x[1] - x[0]
-        return gain(self.with_others) + (gain(self.habit) + gain(self.bar) if self.habit else gain(self.eighths)) - 0.2 * min(self.seams, 3)
+        return gain(self.with_others) + (gain(self.habit) + gain(self.bar) if self.habit else gain(self.eighths)) - _SEAM * min(self.seams, 3)
 
     @property
     def rank(self) -> float:
@@ -247,26 +248,48 @@ def _look(part: Part, x: np.ndarray, others: list[Part], beats: np.ndarray, per_
     return best, np.sort(np.concatenate(theirs))
 
 
+def _on(phases: np.ndarray, beat: float, *points: float, within: float = 0.02) -> np.ndarray:
+    return np.min([np.abs(np.mod(phases + 0.5 - f, 1) - 0.5) for f in points], axis=0) * beat < within
+
+
 def _placed(shift: float, phases: np.ndarray, beat: float) -> bool:
     """A shift that is also a way of playing: a sixteenth or half a beat before or after, and in a song that swings a third or a sixth of a beat."""
-    far = lambda *points: np.min([np.abs(np.mod(phases + 0.5 - f, 1) - 0.5) for f in points], axis=0) * beat < 0.02
-    swings = len(phases) > 0 and np.mean(far(1 / 3, 2 / 3, 1 / 6, 5 / 6) & ~far(0, 1 / 4, 1 / 2, 3 / 4)) > 0.03
+    swings = len(phases) > 0 and np.mean(_on(phases, beat, 1 / 3, 2 / 3, 1 / 6, 5 / 6) & ~_on(phases, beat, 0, 1 / 4, 1 / 2, 3 / 4)) > 0.03
     return min(abs(abs(shift) - f * beat) for f in (1 / 4, 1 / 2, *((1 / 3, 1 / 6) if swings else ()))) < 0.014
 
 
-def _sure(g: _Guess, beats: np.ndarray, phases: np.ndarray, beat: float) -> bool:
-    """`phases`: where in the beat all the others attack, and the part itself outside the stretch."""
+def _swung(shift: float, g: _Guess, beats: np.ndarray, phases: np.ndarray, beat: float, moved: bool) -> bool:
+    """The stretch may be only the swung notes, played by nobody else: the second of two eighths falls from 50% to 75% of the beat, the second of two
+    sixteenths at as much of half a beat. Not where the others play it straight, triplets aside, nor when what is moved is a whole rhythm, on the beat and off it."""
+    back = beats[g.pick] - shift / beat
+    for whole, straight in ((1.0, (1 / 2,)), (0.5, (1 / 4, 3 / 4))):
+        point = np.mod(shift / beat, whole) * beat
+        if not whole * beat / 2 - 0.014 < point < whole * beat * 3 / 4 + 0.014:
+            continue
+        if abs(point - whole * beat * 2 / 3) > 0.014 and len(phases) and np.mean(_on(phases, beat, *straight)) > 0.03:
+            continue
+        one = np.mean(_on(back / whole, beat * whole, 0, within=0.035)) > 0.8
+        gaps = np.concatenate([np.diff(beats[a:b]) for a, b in g.runs])
+        uneven = max(np.mean(np.abs(gaps - x) < 0.12) for x in gaps) < 0.8 and min(np.mean(_on(back, beat, p, within=0.035)) for p in (0, 1 / 2)) > 0.2
+        if one and not (moved and uneven):
+            return True
+    return False
+
+
+def _sure(shift: float, g: _Guess, beats: np.ndarray, phases: np.ndarray, beat: float) -> bool:
+    """`shift`: that of the guess, to the millisecond; `phases`: where in the beat all the others attack, and the part itself outside the stretch."""
     if g.doubt or g.habit is None or g.usual < 0.3 or g.habit[1] < 0.7 or g.habit[1] - g.habit[0] < 0.4:
         return False
     dense = g.pick.sum() >= 24 and g.pick.sum() >= 1.5 * sum(beats[b - 1] - beats[a] for a, b in g.runs) and g.bar[1] - g.bar[0] >= 0.85
-    if _placed(g.shift, phases, beat) and not dense:
+    # when it is the very same bar as elsewhere, only moved, fewer of the others are needed: drums play much that nobody else does
+    moved = min(g.habit[1] - g.habit[0], g.bar[1] - g.bar[0]) >= 0.75
+    same = moved and g.pick.sum() >= 12
+    if _placed(shift, phases, beat) and not dense or _swung(shift, g, beats, phases, beat, moved):
         return False
     before, after = g.with_others
     # a solo that wanders lands somewhere on the others for a few notes too
     if g.pick.sum() < 16 and (after < 0.8 or after + g.habit[1] < 1.68 or g.usual < 0.7):
         return False
-    # when it is the very same bar as elsewhere, only moved, fewer of the others are needed: drums play much that nobody else does
-    same = g.pick.sum() >= 12 and min(g.habit[1] - g.habit[0], g.bar[1] - g.bar[0]) >= 0.75
     return before <= (0.6 if same else 0.45) * after and after >= (max(0.25, 0.45 * g.usual) if same else max(0.35, 0.9 * g.usual))
 
 
@@ -290,7 +313,7 @@ def likely(part: Part, parts: list[Part], marks: np.ndarray, first: float, ms: f
 def _all_along(part: Part, x: np.ndarray, others: list[Part], beats: np.ndarray, phases: np.ndarray, beat: float) -> tuple[float, float] | None:
     """(ms, the other ms it could be) of a part out of time from beginning to end. Nothing of its own to compare it with: the others and the beats
     say by how much it misses them, and half a beat apart they say the same, so whether it is late or early stays open."""
-    if part.stem or len(x) < 12 or not _loud(others):
+    if part.apart is not None or len(x) < 12 or not _loud(others):
         return None
     met, on = _fit(part, x, others, beats, beat)
     both = np.where(np.abs(SHIFTS) < _SMALL, 0, met + on)
@@ -331,34 +354,65 @@ def find(parts: Iterable[Part], marks: np.ndarray, first: float, per_bar: int, e
         if len(part.hits) < _LEAST or not others:
             continue
         x = part.hits[:, 0]
-        lag = _lag(part, others)
+        apart = None if part.apart is None else _apart(part.apart, x)
+        if apart is not None and not (np.abs(apart) >= _SMALL).any():
+            continue      # as it was recorded, together with the rest of the recording
+        lag = 0.0 if apart is None else _lag(part, others, np.abs(apart) < 0.02)
         beats = np.interp(x - lag, marks, count) - origin
         looked = _look(part, x - lag, others, beats, per_bar, beat)
         phases = np.interp(np.concatenate(_loud(others) or [x[:0]]), marks, count) - origin
-        if looked is None or not _sure(looked[0], beats, np.concatenate([phases, beats[~looked[0].pick]]), beat):
+        shift = _exact(*looked, x - lag) if looked else 0.0
+        if looked is None or not _sure(shift, looked[0], beats, np.concatenate([phases, beats[~looked[0].pick]]), beat):
             if all_along := _all_along(part, x - lag, others, beats, phases, beat):
                 out.append(Late(part.id, all_along[0], [(0.0, end)], [(float(x[0]), float(x[-1]))], other=all_along[1]))
             continue
-        g, theirs = looked
-        off, base = _from(x[g.pick] - lag - g.shift, theirs), _from(x[~g.pick] - lag, theirs)
-        off, base = off[np.abs(off) < 0.045], base[np.abs(base) < 0.045]
-        ms = 1000 * (g.shift + (float(np.median(off)) if len(off) else 0.0) - (float(np.median(base)) if len(base) >= 5 else 0.0))
+        g, ms = looked[0], 1000 * shift
+        if apart is not None and not (abs(np.nanmedian(apart[g.pick]) - shift) < 0.03 and abs(np.nanmedian(apart[~g.pick])) < 0.02):
+            continue      # its clips say otherwise
         if abs(ms) < 1000 * _SMALL + 8:
             continue
-        runs = _wider(g)
-        out.append(Late(part.id, ms, [_cut(x, a, b, ms / 1000, end) for a, b in runs], [(float(x[a]), float(x[b - 1])) for a, b in runs], like=_like(x, runs), guess=g))
+        if apart is None:
+            runs = _wider(g)
+            spans = [_cut(x, a, b, ms / 1000, end) for a, b in runs]
+        else:      # the clips say from where to where, and by how much
+            clips = [c for c in sorted(part.apart) if abs(c[2] - shift) < 0.03 and ((x[g.pick] >= c[0]) & (x[g.pick] < c[1])).any()]
+            if not clips:
+                continue
+            ms, spans = 1000 * float(np.median([c[2] for c in clips])), []
+            for a, b, _ in clips:
+                if spans and a - spans[-1][1] < 0.02:      # one piece, cut in two
+                    a = spans.pop()[0]
+                spans.append((max(0.0, a), min(end, b)))
+            runs = [(int(np.searchsorted(x, a)), int(np.searchsorted(x, b))) for a, b in spans]
+        out.append(Late(part.id, ms, spans, [(float(x[a]), float(x[b - 1])) for a, b in runs], like=_like(x, runs), guess=g))
     return sorted(out, key=lambda f: -abs(f.ms) * sum(b - a for a, b in f.heard))
 
 
-def _lag(part: Part, others: list[Part]) -> float:
-    """How late the attacks of a separated instrument are read all along, up to 80 ms: that is how it was recorded, not a fault."""
-    if not part.stem or len(part.hits) < 10:
+def _exact(g: _Guess, theirs: np.ndarray, x: np.ndarray) -> float:
+    """The shift to the millisecond: by how much the attacks miss the others, next to how much they do in the rest of the song."""
+    off, base = _from(x[g.pick] - g.shift, theirs), _from(x[~g.pick], theirs)
+    off, base = off[np.abs(off) < 0.045], base[np.abs(base) < 0.045]
+    return g.shift + (float(np.median(off)) if len(off) else 0.0) - (float(np.median(base)) if len(base) >= 5 else 0.0)
+
+
+def _apart(clips: list[tuple[float, float, float]], x: np.ndarray) -> np.ndarray:
+    """By how many seconds the clip each attack belongs to is off its recording; nan: nobody knows."""
+    out = np.full(len(x), np.nan)
+    for a, b, by in clips:
+        out[(x >= a) & (x < b)] = by
+    return out
+
+
+def _lag(part: Part, others: list[Part], still: np.ndarray) -> float:
+    """How late the attacks of a separated instrument are read all along, up to 80 ms: that is how it was recorded, not a fault.
+    Told by the clips that are where they were (`still`) alone: a fault that lasts most of the song would pass for the way it was recorded."""
+    if still.sum() < 10:
         return 0.0
     theirs = _loud(others)
     if not theirs:
         return 0.0
     tried = SHIFTS[np.abs(SHIFTS) <= 0.0801]
-    met = np.max([_near(_from(part.hits[:, :1] - tried, h)) for h in theirs], axis=0).mean(0)
+    met = np.max([_near(_from(part.hits[still, :1] - tried, h)) for h in theirs], axis=0).mean(0)
     best = int(np.argmax(met))
     return float(tried[best]) if met[best] > met[len(tried) // 2] + 0.1 else 0.0
 

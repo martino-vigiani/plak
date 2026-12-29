@@ -112,6 +112,10 @@ WAYS = {
     "clave": {"guitar": rows(FOUR, VERSE) + rows([0, 0.75, 1.5, 2.5, 3], CHORUS)},
     "three against four": {"keys": [k * 0.75 for k in range(168)]},
     "long chords": {"keys": rows([0], range(0, 32, 2))},
+    # nobody else plays the swung notes: they are the way the part is played all the same
+    **{f"swung chords off the beat, {s:.0%}": {"drums": rows(FOUR, ALL), "bass": rows([0, 2], ALL), "guitar": rows(FOUR, VERSE) + rows([k + s for k in FOUR], CHORUS)} for s in (0.54, 0.6, 0.66)},
+    **{f"a push of a swung sixteenth, {s:.0%}": {"keys": rows([0, 2], VERSE) + rows([k + s / 2 for k in (-0.5, 1.5)], CHORUS)} for s in (0.56, 0.6, 0.66)},
+    "a push of a triplet": {"keys": rows([0, 2], VERSE) + rows([-1 / 3, 5 / 3], CHORUS)},
 }
 
 
@@ -154,17 +158,30 @@ def test_a_few_notes_of_a_flute_are_enough():
     assert f.id == "winds" and abs(f.ms - 170) < 15 and f.other is None
 
 
-def test_an_instrument_that_was_recorded_slow_is_not_late():
+def test_a_whole_rhythm_as_late_as_a_swung_note_is_still_a_fault():
+    parts = song(104)
+    x = parts["guitar"]
+    x[(x[:, 0] > 31.9 * 60 / 104) & (x[:, 0] < 63.9 * 60 / 104), 0] -= 0.115
+    f, = found(parts, 104)
+    assert f.id == "guitar" and abs(f.ms + 115) < 12
+
+
+@pytest.mark.parametrize("first,last,by", [(8, 16, 0.12), (8, 32, -0.09), (0, 24, 0.09)])
+def test_a_stem_is_late_where_its_clips_are_not_where_it_was_recorded(first, last, by):
+    """A bass that attacks 65 ms after the others was recorded so. Out of time for most of the song, the healthy bars are not the ones at fault."""
     beat = 60 / 92
     parts = song(92)
-    parts["bass"][:, 0] += 0.065
-    stems = [late.Part(k, k, v, stem=True) for k, v in parts.items()]
-    marks = np.arange(-8, 137) * beat
-    assert not late.find(stems, marks, 0.0, 4, 128 * beat)
     x = parts["bass"]
-    x[(x[:, 0] > 31.9 * beat) & (x[:, 0] < 63.9 * beat), 0] += 0.12
-    f, = late.find(stems, marks, 0.0, 4, 128 * beat)
-    assert f.id == "bass" and abs(f.ms - 120) < 15
+    x[:, 0] += 0.065
+    marks, whole = np.arange(-8, 137) * beat, [(0.0, 128 * beat, 0.0)]
+    stems = lambda clips: [late.Part(k, k, v, apart=clips if k == "bass" else whole) for k, v in parts.items()]
+    assert not late.find(stems(whole), marks, 0.0, 4, 128 * beat)
+    a, b = first * 4 * beat, last * 4 * beat
+    x[(x[:, 0] > a) & (x[:, 0] < b), 0] += by
+    middle = (a + b) / 2 + by      # cut in two: it is still one piece to move
+    f, = late.find(stems([(0.0, a + by, 0.0), (a + by, middle, by), (middle, b + by, by), (b + by, 128 * beat, 0.0)]), marks, 0.0, 4, 128 * beat)
+    assert f.id == "bass" and abs(f.ms - 1000 * by) < 1 and f.spans == [pytest.approx((max(0, a + by), min(128 * beat, b + by)))]
+    assert not late.find(stems(whole), marks, 0.0, 4, 128 * beat)      # the clips have the last word
 
 
 # --- the way it is mended -----------------------------------------------------
@@ -185,9 +202,15 @@ def test_the_move_it_proposes_mends_that_stretch_and_nothing_else():
         clips = [c.json_dict() for c in project.tracks[0].clips]
         for a, b in f.spans:
             to = a - f.ms / 1000
-            clips = slicing.erase(slicing.erase(clips, a, b), to, to + b - a) + slicing.copies(clips, a, b, to)
+            clips = slicing.move(clips, a, b, to)
         now = sorted(c["start"] + n["start"] - c["offset"] for c in clips for n in c["notes"])
         assert len(now) == len(right) and np.abs(np.array(now) - right).max() < 0.005
+
+
+def test_a_part_late_from_the_first_beat_goes_back_all_the_way():
+    f = one(listened(band(1, 8, 0.12)), "timing")
+    (a, b, to), = moves(f["remedy"])
+    assert to == 0 and abs(a - 0.12) < 0.012 and abs(b - at(9)) < 0.2
 
 
 def test_notes_are_attacks_as_they_are_written():

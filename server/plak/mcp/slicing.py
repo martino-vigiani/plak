@@ -81,6 +81,25 @@ def copies(clips: list[dict[str, Any]], a: float, b: float, at: float, times: in
     return out
 
 
+def move(clips: list[dict[str, Any]], a: float, b: float, to: float, *, overlap: bool = False) -> list[dict[str, Any]]:
+    """[a, b] taken to `to`; what was there is replaced, unless `overlap`. A small shift of a part played from notes moves the notes that begin there
+    and leaves the clip whole: a note held across the edge goes on."""
+    by, inside, rest = to - a, [], []
+    for clip in clips:
+        whole = clip.get("notes") is not None and abs(by) < b - a and clip["start"] <= min(a, to) + EPS and clip["start"] + clip["duration"] >= max(b, b + by) - EPS
+        (inside if whole else rest).append(clip)
+    out = []
+    for clip in inside:
+        zero = clip["start"] - (clip.get("offset") or 0)
+        first, last = a - zero - 1e-6, b - zero - 1e-6
+        taken = lambda n: first <= n["start"] < last
+        notes = [{**n, "start": round(max(0.0, n["start"] + by), 6)} if taken(n) else n for n in clip["notes"]
+                 if taken(n) or overlap or not first + by <= n["start"] < last + by]
+        out.append({**clip, "notes": sorted(notes, key=lambda n: n["start"])})
+    new, left = copies(rest, a, b, to), erase(rest, a, b)
+    return out + (left if overlap or not new else erase(left, to, to + b - a)) + new
+
+
 def lane(points: list[dict[str, float]], base: float, a: float, b: float, *, change: float = 0.0, level: float | None = None,
          mute: bool | None = None) -> list[dict[str, float]]:
     """L'automazione di volume (dB assoluti) col tratto [a, b] cambiato di `change`, portato a `level`, zittito o riacceso.

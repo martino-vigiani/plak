@@ -456,13 +456,11 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
                      for c in slicing.split(before, [begin, stop])]
         elif action == "delete":
             after = slicing.erase(before, begin, stop)
+        elif action == "move":
+            after = slicing.move(before, begin, stop, target, overlap=overlap)
         else:
-            count = times if action == "duplicate" else 1
-            new = slicing.copies(before, begin, stop, target, count)
-            after = slicing.erase(before, begin, stop) if action == "move" else before
-            if new and not overlap:
-                after = slicing.erase(after, target, target + (stop - begin) * count)
-            after = after + new
+            new = slicing.copies(before, begin, stop, target, times)
+            after = (before if overlap or not new else slicing.erase(before, target, target + (stop - begin) * times)) + new
         ops += slicing.ops(one["id"], before, after)
     if not ops:
         raise ToolError(f"There is nothing to change there ({fmt.clock(begin)}"
