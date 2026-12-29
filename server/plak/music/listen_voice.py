@@ -14,7 +14,7 @@ from . import listen_meter as meter
 from .listen_tracks import DRUMS, Track
 
 WINDOW, HOP = 40, 10            # 4 s, every second
-SUNG = 0.35                     # share of a window that must be sung
+SUNG = 0.25                     # share of a window that must be sung
 LONG, PIECE = 64.0, 32.0        # a section longer than this is told in pieces
 UNDER = 3.0                     # dB further down than the original (or than the rest of the song) that a listener notices
 BURIED, LOST = -6.0, -9.0       # with no original: low enough to say so, and low whatever the rest of the song does
@@ -43,9 +43,9 @@ def total(tracks: list[Track], n: int) -> np.ndarray:
 
 
 def singing(voice: np.ndarray) -> np.ndarray:
-    """Steps where somebody sings: within 20 dB of the loud ones, so breaths and what the separation leaves behind do not count."""
+    """Steps where somebody sings: within 26 dB of the loud ones, so breaths and what the separation leaves behind do not count."""
     loud = voice[_db(voice) > -50]
-    return voice > max(np.percentile(loud, 90) * 0.01, 1e-12) if len(loud) else np.zeros(len(voice), bool)
+    return voice > max(np.percentile(loud, 90) * 0.0025, 1e-12) if len(loud) else np.zeros(len(voice), bool)
 
 
 def balance(voice: np.ndarray, backing: np.ndarray) -> Balance:
@@ -112,7 +112,7 @@ def covered(now: Balance, then: Balance | None, backing: list[Track]) -> list[Co
         most = float(sum(t.steps[i:j].sum() for t in backing))
         by = [t for t in loud[:3] if float(t.steps[i:j].sum()) > 0.15 * most]
         there = _median(known[a:b])
-        out.append(Covered(i / 10, min(j, max((len(t.steps) for t in backing), default=j)) / 10, float(np.median(now.db[a:b])),
+        out.append(Covered(i / 10, min(j, max((len(t.steps) for t in backing), default=j)) / 10, float(np.nanmedian(now.db[a:b])),
                            usual if there is None else there, there is not None, by))
     return sorted(out, key=lambda c: (c.db - (c.usual or 0)) * (c.end - c.start))
 

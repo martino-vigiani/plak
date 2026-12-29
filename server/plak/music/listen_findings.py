@@ -132,7 +132,7 @@ class Findings:
             self.add("medio" if lufs < -23 else "basso", "quiet",  # it
                      t("The song is quiet: next to others it will sound weak."),
                      t("{lufs:.1f} LUFS, streaming sits around -14: {gain} (limiter on)", lufs=lufs, gain=text), ops=ops)
-        elif plr is not None and plr < 7 and lufs > -11:
+        elif plr is not None and plr < 7 and lufs > -11 and not released:
             text, ops = self.gain(-2.0)
             self.add("basso", "squashed", t("The song sounds squashed: the hits no longer stand out."),  # it
                      t("Peaks {plr:.1f} dB above the average level: less compressor (higher threshold) or {gain}", plr=plr, gain=text), ops=ops)
