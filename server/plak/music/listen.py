@@ -215,7 +215,7 @@ def report(
             found.timing(_late(parts, lines))
         away = _disagree(found, parts, length, key, chords or [], 60 / bpm if bpm else 0.0)
         if key:
-            alone = [replace(t, notes=[n for n in t.notes if not any(o.start - 0.05 <= n["start"] < o.end for o in away if o.track is t)]) if t.notes else t for t in parts]
+            alone = [replace(t, notes=[n for n in t.notes if not any(a - 0.05 <= n["start"] < b for o in away if o.track is t for a, b in o.spans)]) if t.notes else t for t in parts]
             found.wrong_key([t for t in alone if t.id not in {o.track.id for o in away if t.notes is None}], key, chords or [], chosen)
             found.clashes(harmony.clashes([t.info() for t in alone], key, chords or []))
 
@@ -250,6 +250,8 @@ def _disagree(found: Findings, parts: list[per_track.Track], length: float, key:
     found.untuned(tuning.untuned(song))
     # two parts written as notes: `clashes` says which note against which
     wrong = [] if key and len(song.tracks) == 2 and all(t.notes for t in song.tracks) else tuning.wrong_notes(song, key, chords, beat)
+    # out of key from beginning to end: a stretch of it would be half a fix
+    wrong = [o for o in wrong if o.always or not key or o.track.notes or not found.elsewhere(o.track, key)]
     found.wrong_notes(wrong)
     return wrong
 

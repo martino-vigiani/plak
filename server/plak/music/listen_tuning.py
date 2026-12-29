@@ -18,7 +18,7 @@ from .listen_harmony import HOP, RATE
 FRAME = HOP / RATE                   # seconds of a column of the chroma
 NEAR, FAR = 0.35, 1.0                # how much better, added up bar by bar, before a part is said to be 1-2 semitones off, or more
 TIE = 0.3                            # what a bar must gain to speak for a mistake
-HOME = 0.12                          # how much more of it must belong to the key once mended
+OURS, HOME = 0.95, 0.05               # with this much of it where it belongs a part is right as it is; how much more must belong once mended
 CENTS = 22.0                         # beyond this the ear hears two pitches and not one
 
 SOFT = {"vocals", "drums", "kick", "snare", "toms", "hihat", "cymbals", "fx", "mix"}
@@ -27,10 +27,17 @@ SOFT = {"vocals", "drums", "kick", "snare", "toms", "hihat", "cymbals", "fx", "m
 @dataclass
 class Off:
     track: Any
-    start: float
-    end: float
+    spans: list[tuple[float, float]]      # in time order, never touching
     shift: float         # semitones to add
     always: bool = False # wherever it plays
+
+    @property
+    def start(self) -> float:
+        return self.spans[0][0]
+
+    @property
+    def end(self) -> float:
+        return self.spans[-1][1]
 
 
 # --- bars -----------------------------------------------------------------------------------------------------------
@@ -127,15 +134,30 @@ def _label(chords: list[dict[str, Any]], a: float, b: float) -> np.ndarray:
     return out
 
 
-def _around(rest: np.ndarray, key: str | None, bars: int = 4) -> np.ndarray:
-    """(bars, 12), 0 to 1: how much each pitch class belongs there, from what the others play in the bars nearby and from the key."""
-    out = np.zeros_like(rest)
+def _scale(key: str | None, rest: np.ndarray) -> list[int]:
+    """The notes of the key. Without one, those of every major scale that holds what the others play as well as the best does."""
+    if key and (scale := theory.scale_pcs(key)):
+        return list(scale)
+    whole = rest.sum(axis=0)
+    held = [float(whole[[(i + p) % 12 for p in (0, 2, 4, 5, 7, 9, 11)]].sum()) for i in range(12)]
+    return sorted({(i + p) % 12 for i in range(12) if held[i] >= max(held) - 0.03 * whole.sum() for p in (0, 2, 4, 5, 7, 9, 11)})
+
+
+def _around(rest: np.ndarray, scale: list[int], label: np.ndarray, bars: int = 4) -> np.ndarray:
+    """(bars, 12), 0 to 1: how much each pitch class belongs there: it is in the key, in the chord written there, or the others play it in the bars nearby.
+    A major seventh is a semitone from the root and belongs as much as the root does."""
+    out = (label > 0).astype(float)
     for k in range(len(rest)):
         heard = rest[max(0, k - bars):k + bars + 1].sum(axis=0)
-        out[k] = np.minimum(1.0, 6 * heard / max(float(heard.max()), 1e-12))
-    if key and (scale := theory.scale_pcs(key)):
-        out[:, list(scale)] = np.maximum(out[:, list(scale)], 0.7)
+        out[k] = np.maximum(out[k], np.minimum(1.0, 6 * heard / max(float(heard.max()), 1e-12)))
+    out[:, scale] = 1.0
     return out
+
+
+def _played(notes: np.ndarray) -> np.ndarray:
+    """(…, 12): the share of each note without its overtones: a B of the violins also sounds F# and D#, and nobody plays those."""
+    out = np.maximum(0.0, notes - 0.6 * np.roll(notes, 7, -1) - 0.4 * np.roll(notes, 4, -1) - 0.3 * np.roll(notes, 10, -1))
+    return out / np.maximum(out.sum(axis=-1, keepdims=True), 1e-12)
 
 
 @dataclass
@@ -146,31 +168,53 @@ class _Guess:
     b: int
     s: int
     now: float
-    after: float
 
 
-def _runs(song: _Song, i: int, fits: np.ndarray) -> list[_Guess]:
-    """For each shift the run of bars it mends best, if any."""
+def _runs(song: _Song, i: int, fits: np.ndarray) -> list[list[_Guess]]:
+    """For each shift, every run of bars it mends."""
     at = np.flatnonzero(song.plays[i] & np.isfinite(fits[:, 0]))
     if not len(at):
         return []
     usual, out = float(np.median(fits[at, 0])), []
     for s in range(1, 12):
-        near, total, first = abs(_signed(s)) <= 2, 0.0, 0
-        best: _Guess | None = None
-        for q, k in enumerate(at):
-            if q and (k - at[q - 1] > 1 or total <= 0):
-                total, first = 0.0, q
-            total += fits[k, s] - fits[k, 0] - TIE
-            inside = at[first:q + 1]
-            if total > (NEAR if near else FAR) and (near or len(inside) >= 3) and (best is None or total > best.gain):
-                now, after = float(fits[inside, 0].mean()), float(fits[inside, s].mean())
-                rare = len(inside) < 0.6 * len(at)      # what it does nearly everywhere is no yardstick
-                if now < min(-0.05 if near else 0.1, usual - 0.3 if rare else 1.0) and after > 0.2:
-                    best = _Guess(total, i, int(inside[0]), int(k) + 1, s, now, after)
-        if best:
-            out.append(best)
+        near = abs(_signed(s)) <= 2
+        runs: list[_Guess] = []
+        todo = [(0, len(at))]
+        while todo:
+            low, high = todo.pop()
+            total, first = 0.0, low
+            best: tuple[float, int, int] | None = None
+            for q in range(low, high):
+                k = at[q]
+                if q > low and (k - at[q - 1] > 1 or total <= 0):
+                    total, first = 0.0, q
+                total += fits[k, s] - fits[k, 0] - TIE
+                if total > (NEAR if near else FAR) and (near or q - first >= 2) and (best is None or total > best[0]):
+                    inside = at[first:q + 1]
+                    if fits[inside, 0].mean() < (-0.05 if near else 0.1) and fits[inside, s].mean() > 0.2:
+                        best = total, first, q + 1
+            if best:
+                total, first, last = best
+                runs.append(_Guess(total, i, int(at[first]), int(at[last - 1]) + 1, s, float(fits[at[first:last], 0].mean())))
+                todo += [(low, first), (last, high)]
+        if sum(g.b - g.a for g in runs) < 0.6 * len(at):      # what it does nearly everywhere is no yardstick
+            runs = [g for g in runs if g.now < usual - 0.3]
+        if runs:
+            out.append(sorted(runs, key=lambda g: g.a))
     return out
+
+
+def _meant(song: _Song, g: _Guess, home: np.ndarray) -> bool:
+    """The same foreign notes in two more places, or again a few bars away: a riff, like the flat second of a bass under a still chord."""
+    if g.b - g.a >= 4:
+        return False
+    strange = _played(song.notes[g.i]) * (home < 0.5)
+    here = strange[g.a:g.b].mean(axis=0)
+    size, alike = float(np.linalg.norm(here)), strange @ here
+    again = song.plays[g.i] & (alike > 0.6 * size ** 2) & (alike > 0.8 * size * np.linalg.norm(strange, axis=1))
+    again[g.a:g.b] = False
+    places = [k for k in np.flatnonzero(again) if k == 0 or not again[k - 1]]
+    return size > 0 and (len(places) >= 2 or any(g.a - 8 <= k < g.b + 8 for k in places))
 
 
 def _mended(song: _Song, weighed: np.ndarray, g: _Guess, label: np.ndarray) -> float:
@@ -216,26 +260,39 @@ def wrong_notes(song: _Song, key: str | None, chords: list[dict[str, Any]], beat
     """Parts that for a bar or more play a semitone off the others, or for a few bars in another key. One reason for each moment."""
     weighed = song.notes * song.level[:, :, None]
     label = np.array([_label(chords, a, b) for a, b in song.spans])
-    guesses = []
+    ranked, better = [], {}
     for i, t in enumerate(song.tracks):
         if t.settled:
             continue
         rest = _others(song, i, weighed)
-        fits = _fits(song.notes[i], rest)
+        better[i] = fits = _fits(song.notes[i], rest)
         fits[rest.max(axis=-1) <= 0] = np.nan
-        home = _around(rest, key)
-        for g in _runs(song, i, fits):
-            # a tension of the chord belongs to the key; a part moved by mistake leaves it, and comes back once mended
-            notes, there = song.notes[i, g.a:g.b], home[g.a:g.b]
-            inside, moved = float((notes * there).sum(axis=1).mean()), float((np.roll(notes, g.s, 1) * there).sum(axis=1).mean())
-            if moved - inside > (HOME if g.b - g.a < 4 else HOME / 3):
-                guesses.append(g)
-    ranked = sorted(((_mended(song, weighed, g, label), g) for g in guesses), key=lambda x: -x[0])
-    out: list[_Guess] = []
-    for total, g in ranked:
-        if total > 0.8 and not any(g.a < o.b and o.a < g.b for o in out):
-            out.append(g)
-    return [Off(song.tracks[g.i], *_edges(song, g, weighed, beat), _signed(g.s), _always(song, g.i, [(g.a, g.b)])) for g in out]
+        home, played = _around(rest, _scale(key, rest), label), _played(song.notes[i])
+        for runs in _runs(song, i, fits):
+            kept = []
+            for g in runs:
+                # a tension of the chord belongs to the key; a part moved by mistake leaves it, and comes back once mended
+                notes, there = played[g.a:g.b], home[g.a:g.b]
+                inside, moved = float((notes * there).sum(axis=1).mean()), float((np.roll(notes, g.s, 1) * there).sum(axis=1).mean())
+                if inside < OURS and moved - inside > HOME and not _meant(song, g, home) and (total := _mended(song, weighed, g, label)) > 0.8:
+                    kept.append((total, g))
+            if kept:
+                ranked.append((sum(total for total, _ in kept), [g for _, g in kept]))
+    taken: list[_Guess] = []
+    out: list[Off] = []
+    for _, runs in sorted(ranked, key=lambda x: -x[0]):
+        runs = [g for g in runs if not any(g.a < o.b and o.a < g.b for o in taken)]
+        if not runs:
+            continue
+        taken += runs
+        i, s = runs[0].i, runs[0].s
+        left = song.plays[i] & np.isfinite(better[i][:, 0])
+        for g in runs:
+            left[g.a:g.b] = False
+        # the bars that say little go with the rest when most of the part is off and they too sit better once moved
+        most = left.sum() < 0.5 * song.plays[i].sum() and float((better[i][left, s] - better[i][left, 0]).sum()) > 0
+        out.append(Off(song.tracks[i], [_edges(song, g, weighed, beat) for g in runs], _signed(s), most or _always(song, i, [(g.a, g.b) for g in runs])))
+    return out
 
 
 # --- tuning ---------------------------------------------------------------------------------------------------------
@@ -289,11 +346,11 @@ def untuned(song: _Song) -> list[Off]:
         whole = song.bend.sum(axis=2)
         found = [(b - a, steady, i, a, b, cents) for i in range(len(song.tracks)) if i not in skip for a, b, cents, steady in _apart(song, i, whole)]
         if not found:
-            return sorted(out, key=lambda o: o.start - o.end)
+            return sorted(out, key=lambda o: -sum(b - a for a, b in o.spans))
         i = max(found, key=lambda f: f[0] * f[1])[2]
         skip.add(i)
         stretches = [f for f in found if f[2] == i]
-        mended: list[Off] = []
+        mended: list[tuple[float, tuple[float, float]]] = []
         for *_, a, b, cents in stretches:
             weighed = song.notes * song.level[:, :, None]
             rest = (weighed.sum(axis=0) - weighed[i])[a:b]
@@ -302,12 +359,13 @@ def untuned(song: _Song) -> list[Off]:
             song.notes[i, a:b] = _retuned(song, i, a, b, fix)
             song.bend[i, a:b] = song.notes[i, a:b]
             played = np.flatnonzero(song.plays[i, a:b]) + a
-            mended.append(Off(song.tracks[i], song.spans[played[0]][0], song.spans[played[-1]][1], fix / 100))
-        # one instrument is out of tune in one way: the same distance everywhere is one fault, and it is mended everywhere
-        if max(o.shift for o in mended) - min(o.shift for o in mended) < 0.12 and _always(song, i, [f[3:5] for f in stretches]):
-            weights = [o.end - o.start for o in mended]
-            mended = [Off(song.tracks[i], min(o.start for o in mended), max(o.end for o in mended), float(np.average([o.shift for o in mended], weights=weights)), True)]
-        out += mended
+            mended.append((fix / 100, (song.spans[played[0]][0], song.spans[played[-1]][1])))
+        # one instrument is out of tune in one way: the same distance is one fault, and if it is everywhere it is mended everywhere
+        while mended:
+            alike = sorted((m for m in mended if abs(m[0] - mended[0][0]) < 0.12), key=lambda m: m[1])
+            mended = [m for m in mended if m not in alike]
+            shift = float(np.average([m[0] for m in alike], weights=[b - a for _, (a, b) in alike]))
+            out.append(Off(song.tracks[i], [m[1] for m in alike], shift, len(alike) == len(stretches) and _always(song, i, [f[3:5] for f in stretches])))
 
 
 # --- clicks ---------------------------------------------------------------------------------------------------------
@@ -329,6 +387,8 @@ def ticks(audio: np.ndarray, jump: float = 0.04, times: float = 8.0) -> np.ndarr
         at = np.arange(n) + 56
         near = np.maximum(beside[at - 27], beside[at + 27])      # from 3 to 51 ms away: some clicks are two jumps, one right after the other
         for k in np.flatnonzero((peak > jump) & (peak > times * near)):
+            if k < 2:      # a stretch can start in the middle of a note
+                continue
             best[int(k)] = max(best.get(int(k), 0.0), float(peak[k]))
     groups: list[list[int]] = []
     for k in sorted(best):

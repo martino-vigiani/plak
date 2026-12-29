@@ -88,7 +88,24 @@ class Findings:
         place = {code: i for i, code in enumerate(NOTICED)}
         ranked = sorted(self.items, key=lambda f: (ORDER[f["severity"]], place.get(f["code"], len(place))))
         self.left += [f["message"] for f in ranked[MOST:]]
+        self._independent(ranked[:MOST])
         return ranked[:MOST]
+
+    @staticmethod
+    def _independent(found: list[dict[str, Any]]) -> None:
+        """Each fix must work whether or not the others were applied: once a clip is cut, or transposed, what was written for it as it was is no longer good."""
+        done: dict[str, set[str]] = {}
+        for f in found:
+            mine: dict[str, set[str]] = {}
+            for op in f["ops"]:
+                if clip := op.get("clipId"):
+                    mine.setdefault(clip, set()).update(["cut"] if op["op"] == "clip.split" else op.get("patch", {}))
+            if any("cut" in what | done[clip] or "transpose" in what & done[clip] for clip, what in mine.items() if clip in done):
+                f["ops"] = []
+                f["remedy"] = (t("Another fix changes the same clip: apply that one, then listen again for this.") + " " + f["remedy"])[:300]
+                continue
+            for clip, what in mine.items():
+                done.setdefault(clip, set()).update(what)
 
     def _two(self, found: list, code: str) -> list:
         """The two worst: of the others Claude knows at least how many they are."""
@@ -182,10 +199,13 @@ class Findings:
         """Clicks of one track that the others hide from who measures the mix, not from who listens to it."""
         fade = round(float(np.clip(size / 25, 0.005, 0.02)), 3)      # a big jump is still heard at the edge of a short fade
         ops: list[dict[str, Any]] = []
-        for x in times[:8]:
+        ends: dict[str, float] = {}
+        for x in reversed(times[:8]):      # from the last: a cut leaves the clip its name up to there
             clip = next((c for c in track.clips if c["start"] - 0.03 < x < c["end"] + 0.03), None)
             if not clip:
                 continue
+            clip = {**clip, "end": ends.get(clip["id"], clip["end"])}
+            ends[clip["id"]] = x
             edge = next((key for key, at in (("fadeIn", clip["start"]), ("fadeOut", clip["end"])) if abs(at - x) < 0.03), None)
             ops += [{"op": "clip.update", "trackId": track.id, "clipId": clip["id"], "patch": {edge: fade}}] if edge else self._cut(track, clip, x, x, {}, fade)[0]
         where = ", ".join(self.clock.at(x) for x in times[:3]) + (t(" and {n} more", n=len(times) - 3) if len(times) > 3 else "")
@@ -384,11 +404,13 @@ class Findings:
         """Operations that bring a part back with the others, only where it is out. True: the clips are cut."""
         track, ops, cut = off.track, [], False
         for c in track.clips:
-            # a note played a hair early belongs to its bar
-            a, b = (c["start"], c["end"]) if self._whole(off) else (max(c["start"], off.start - 0.03), min(c["end"], off.end - 0.03))
-            if b - a > 0.1:
-                more, here = self._cut(track, c, a, b, {"transpose": round(c.get("transpose", 0) + off.shift, 2)})
-                ops, cut = ops + more, cut or here
+            end = c["end"]
+            for start, stop in [(c["start"], end)] if self._whole(off) else reversed(off.spans):      # from the last: a cut leaves the clip its name up to there
+                # a note played a hair early belongs to its bar
+                a, b = (start, stop) if self._whole(off) else (max(c["start"], start - 0.03), min(end, stop - 0.03))
+                if b - a > 0.1:
+                    more, here = self._cut(track, {**c, "end": end}, a, b, {"transpose": round(c.get("transpose", 0) + off.shift, 2)})
+                    ops, cut, end = ops + more, cut or here, a
         return ops, cut
 
     def _whole(self, off: tuning.Off) -> bool:
@@ -396,7 +418,9 @@ class Findings:
         return off.always and all(c["start"] > -0.1 and c["end"] < self.clock.length + 0.1 for c in off.track.clips)
 
     def _where(self, off: tuning.Off) -> str:
-        return t("wherever it plays") if self._whole(off) else self.clock.span(off.start, off.end)
+        if self._whole(off):
+            return t("wherever it plays")
+        return ", ".join(self.clock.span(a, b) for a, b in off.spans[:3]) + (t(" and {n} more", n=len(off.spans) - 3) if len(off.spans) > 3 else "")
 
     def untuned(self, found: list[tuning.Off]) -> None:
         for off in found:
@@ -420,7 +444,7 @@ class Findings:
             if track.notes is not None:
                 by_clip: dict[str, list[dict[str, Any]]] = {}
                 for n in track.notes:
-                    if n.get("id") and n.get("clipId") and (self._whole(off) or off.start - 0.05 <= n["start"] < off.end - 0.05):
+                    if n.get("id") and n.get("clipId") and (self._whole(off) or any(a - 0.05 <= n["start"] < b - 0.05 for a, b in off.spans)):
                         by_clip.setdefault(n["clipId"], []).append({"id": n["id"], "pitch": n["pitch"] + shift - n.get("shift", 0)})
                 ops = [{"op": "notes.edit", "trackId": track.id, "clipId": clip, "update": update} for clip, update in by_clip.items()]
                 fix = t("notes.edit, every note there {shift:+d}", shift=shift)
@@ -429,29 +453,29 @@ class Findings:
                 fix = t("clip.split at its edges, then clip.update transpose {shift:+d}", shift=shift) if cut else t("clip.update transpose {shift:+d} on its clips", shift=shift)
             self.add("alto", "wrongNotes", fact, t("Its notes sit on those of the others once moved by {shift:+d} semitones: {fix}", shift=shift, fix=fix), off.start, off.end, ops)  # it
 
-    def wrong_key(self, tracks: list[Track], key: str, chords: list[dict[str, Any]], genre: str = "") -> set[str]:
-        """Returns the tracks that are in another key from beginning to end."""
-        elsewhere: set[str] = set()
+    @staticmethod
+    def elsewhere(track: Track, key: str) -> tuple[int, float, float] | None:
+        """(semitones, share in the key once moved, share now) of an audio track in another key from beginning to end."""
+        if track.settled or track.chroma is None or (prof := harmony.profile(track.chroma)) is None:
+            return None
+        still, share = harmony.held(track.chroma)
+        if still < 3.3 or (track.role == "vocals" and (share < 0.35 or still < 6)):      # it hardly plays, or it is rapped or spoken: no key to speak of
+            return None
+        shift, after, now = harmony.best_shift(prof, key)
+        return (shift, after, now) if now < 0.62 and after > 0.85 and after - now > 0.25 else None
+
+    def wrong_key(self, tracks: list[Track], key: str, chords: list[dict[str, Any]], genre: str = "") -> None:
         for track in tracks:
             if track.notes:
                 # il basso camminato del jazz si avvicina per semitoni: è il suo mestiere
                 self._wrong_notes(track, key, chords, 0.3 if genre == "jazz" and track.role == "bass" else 0.08)
-            elif track.chroma is not None:
-                prof = harmony.profile(track.chroma)
-                if prof is None or track.settled:
-                    continue
-                still, share = harmony.held(track.chroma)
-                if still < 3.3 or (track.role == "vocals" and (share < 0.35 or still < 6)):      # it hardly plays, or it is rapped or spoken: no key to speak of
-                    continue
-                shift, after, now = harmony.best_shift(prof, key)
-                if now < 0.62 and after > 0.85 and after - now > 0.25:
-                    ops = [{"op": "clip.update", "trackId": track.id, "clipId": c["id"],
-                            "patch": {"transpose": c.get("transpose", 0) + shift}} for c in track.clips]
-                    elsewhere.add(track.id)
-                    self.add("alto", "trackKey", t("{name} seems to be in a different key from the song.", name=_name(track)),
-                             t("In {key} only {now:.0%} of its notes are in the scale, shifted by {shift:+d} semitones {after:.0%}: "
-                               "clip.update transpose {shift:+d}", key=key, now=now, shift=shift, after=after), ops=ops)
-        return elsewhere
+            elif moved := self.elsewhere(track, key):
+                shift, after, now = moved
+                ops = [{"op": "clip.update", "trackId": track.id, "clipId": c["id"],
+                        "patch": {"transpose": c.get("transpose", 0) + shift}} for c in track.clips]
+                self.add("alto", "trackKey", t("{name} seems to be in a different key from the song.", name=_name(track)),
+                         t("In {key} only {now:.0%} of its notes are in the scale, shifted by {shift:+d} semitones {after:.0%}: "
+                           "clip.update transpose {shift:+d}", key=key, now=now, shift=shift, after=after), ops=ops)
 
     def _wrong_notes(self, track: Track, key: str, chords: list[dict[str, Any]], limit: float) -> None:
         wrong = harmony.outside(track.info(), key, chords)

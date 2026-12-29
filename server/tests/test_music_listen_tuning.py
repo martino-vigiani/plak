@@ -85,6 +85,33 @@ def test_passing_notes_and_tensions_are_not_wrong():
     assert not NEW & set(codes(listened(song(Basso=walk, Archi=sevenths))))
 
 
+SEVENTHS = [(48, 52, 55), (53, 57, 60)]      # C F, and a part that holds only B and E over them
+
+
+@pytest.mark.parametrize("key", ["C major", None])
+@pytest.mark.parametrize("bars", [range(BARS), range(8, 16)])
+def test_a_line_of_major_sevenths_is_not_a_semitone_low(key, bars):
+    line = part([(b, 1, (71, 76)[b % 2] if b in bars else 72) for b in range(BARS)], 0.12)
+    parts = {"Basso": ("bass", part([(b + k / 2, 0.5, (36, 41)[b % 2]) for b in range(BARS) for k in (0, 1)], 0.2)),
+             "Piano": ("piano", part([(b, 1, p) for b in range(BARS) for p in SEVENTHS[b % 2]], 0.07)), "Archi": ("strings", line)}
+    tracks = [track(n, r, a) for n, (r, a) in parts.items()]
+    assert not NEW & set(codes(heard(mix(*tracks), tracks, key=key)))
+
+
+def test_a_riff_that_comes_back_is_meant():
+    riff = part([(b + k / 4, 0.25, 41 if b % 4 == 2 else 40) for b in range(BARS) for k in range(4)], 0.2)      # E E F E under E minor
+    still = [(b, 1, p) for b in range(BARS) for p in (52, 55, 59)]
+    tracks = [track("Basso", "bass", riff), track("Piano", "piano", part(still, 0.07)), track("Archi", "strings", part([(b, n, p + 12) for b, n, p in still], 0.07))]
+    assert not NEW & set(codes(heard(mix(*tracks), tracks, key="E minor")))
+
+
+def test_a_part_off_wherever_it_plays_is_one_fault_even_with_a_rest():
+    pause = chords(1, 12)
+    pause[round(6 * BAR * SR):round(9 * BAR * SR)] = 0
+    f = one(listened(song(Archi=pause)), "wrongNotes")
+    assert "ovunque" in f["message"] and [o["op"] for o in f["ops"]] == ["clip.update"] and f["ops"][0]["patch"]["transpose"] == -1
+
+
 @pytest.mark.parametrize("cents", [-30, 45])
 def test_a_part_out_of_tune(cents):
     out = listened(song(Archi=chords(cents / 100, 12)))
@@ -146,7 +173,36 @@ def test_what_does_not_fit_in_the_list_is_told():
     assert len(found.done()) == MOST and found.left == [f"n{MOST + 1}", f"n{MOST + 2}", "n0"]
 
 
-def test_the_fix_puts_only_those_bars_back(tmp_path, monkeypatch):
+def test_a_stretch_that_starts_in_the_middle_of_a_note_has_no_click():
+    x = chords()[round(5.3 * SR):]
+    x[0] = 0
+    assert not len(tuning.ticks(x))
+
+
+def test_two_fixes_of_the_same_clip_do_not_break_each_other():
+    found = Findings(Clock(0.0, 60.0), None)
+    cut = [{"op": "clip.split", "trackId": "t", "clipId": "c", "time": 5.0, "newId": "d"}, {"op": "clip.update", "trackId": "t", "clipId": "d", "patch": {"transpose": 1}}]
+    found.add("alto", "wrongNotes", "a", "x", ops=cut)  # it
+    found.add("medio", "timing", "b", "y", ops=[{"op": "clip.update", "trackId": "t", "clipId": "c", "patch": {"start": 1.0}}])
+    found.add("medio", "timing", "c", "z", ops=[{"op": "clip.update", "trackId": "t", "clipId": "other", "patch": {"start": 1.0}}])
+    first, second, third = found.done()
+    assert first["ops"] == cut and not second["ops"] and "riascolta" in second["remedy"] and third["ops"]
+
+
+def clicked(*at: float) -> np.ndarray:
+    x = chords()
+    for t in at:
+        x[round(t * SR):round(t * SR) + 60] += np.linspace(0.3, -0.3, 60, dtype=np.float32)[:, None]
+    return x
+
+
+@pytest.mark.parametrize("name, planted, code, starts", [
+    ("Basso", low(1, range(8, 10)), "wrongNotes", [0, 16, 20]),
+    ("Basso", low(1, [2, 3, 12, 13]), "wrongNotes", [0, 4, 8, 24, 28]),
+    ("Archi", chords(0.4, 12, [2, 3, 4, 10, 11, 12]), "outOfTune", [0, 4, 10, 20, 26]),
+    ("Piano", clicked(9.013, 21.013), "click", [0, 9.013, 21.013]),
+])
+def test_one_fix_mends_every_place(name, planted, code, starts, tmp_path, monkeypatch):
     monkeypatch.setenv("PLAK_HOME", str(tmp_path))
     from plak.core import mixdown
     from plak.core.store import Store
@@ -156,12 +212,15 @@ def test_the_fix_puts_only_those_bars_back(tmp_path, monkeypatch):
     monkeypatch.setattr(mixdown, "store", store)
     p = store.create("Prova", bpm=BPM, key="A minor")
     ops = []
-    for t in song(Basso=low(1, range(8, 10))):
+    for t in song(**{name: planted}):
         asset = store.add_asset(p.id, t["audio"])
         ops.append({"op": "track.add", "track": {"id": t["id"], "name": t["name"], "kind": "audio", "role": t["role"], "clips": [{"assetId": asset.id, "start": 0, "duration": asset.duration}]}})
     p = store.apply(p.id, ops, label="x", author="sistema")
     out = listen.report(mixdown.render(p), bpm=BPM, key=p.key, **listen_project.context(p, 0, p.duration, None, mixdown.render))
-    p = store.apply(p.id, one(out, "wrongNotes")["ops"], label="x", author="claude")
-    clips = next(t for t in p.tracks if t.name == "Basso").clips
-    assert [c.transpose for c in clips] == [0, -1, 0]
-    assert [c.start for c in clips] == pytest.approx([0, 16, 20], abs=0.05) and clips[1].offset == pytest.approx(clips[1].start)
+    p = store.apply(p.id, one(out, code)["ops"], label="x", author="claude")
+    clips = next(t for t in p.tracks if t.name == name).clips
+    assert [c.start for c in clips] == pytest.approx(starts, abs=0.06) and all(c.offset == pytest.approx(c.start) for c in clips)
+    if code == "click":
+        assert all(c.fade_in and c.fade_out for c in clips[1:-1]) and not clips[-1].fade_out
+    else:
+        assert [round(c.transpose, 1) for c in clips] == [(0, -1.0 if code == "wrongNotes" else -0.4)[i % 2] for i in range(len(clips))]

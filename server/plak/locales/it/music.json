@@ -205,6 +205,7 @@
  "{name} plays a bit early compared with the others.": "{name} suona un po' in anticipo rispetto alle altre.",
  "{ms:.0f} ms off the grid: clip.update on its clips, start {shift:+.3f} s (if they start at zero: offset)": "{ms:.0f} ms dalla griglia: clip.update sulle sue clip, start {shift:+.3f} s (se partono da zero: offset)",
  "Its own wave jumps there: a cut with fadeOut and fadeIn {fade} around it, or a fade if a clip starts or ends there": "La sua onda salta lì: un taglio con fadeOut e fadeIn {fade} intorno, o una dissolvenza se lì comincia o finisce una clip",
+ "Another fix changes the same clip: apply that one, then listen again for this.": "Un'altra correzione cambia la stessa clip: si applica quella, poi si riascolta per questa.",
  "wherever it plays": "ovunque suoni",
  "{name} is out of tune with the others, {where}.": "{name} è scordata rispetto alle altre, {where}.",
  "clip.split at its edges, then clip.update transpose {shift:+.2f}": "clip.split ai bordi, poi clip.update transpose {shift:+.2f}",
