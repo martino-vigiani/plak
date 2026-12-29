@@ -333,7 +333,7 @@ class Findings:
             ops, fix = self._untangle(c)
             self.add("medio", "clash", t("{first} and {second} clash at {time}: {one} against {two}.", first=_name(c.first),
                                          second=_name(c.second), time=self.clock.at(when), one=one, two=two),
-                     t("A semitone, {seconds:.1f} s in all: {fix}", seconds=c.seconds, fix=fix), when, c.examples[-1][0], ops)
+                     t("A semitone, {seconds:.1f} s in all: {fix}", seconds=c.lasting, fix=fix), when, c.examples[-1][0], ops)
 
     @staticmethod
     def _untangle(c: Any) -> tuple[list[dict[str, Any]], str]:

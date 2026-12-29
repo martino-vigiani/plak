@@ -1,6 +1,7 @@
 """Scrivere musica: parti in notazione compatta, batteria a griglia, beat completi."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -86,7 +87,9 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
         from plak.music.notation import Clock
 
         clock = Clock(float(project.get("bpm") or 120), project.get("beats") or None, project.get("downbeats") or None, tuple(project.get("timeSignature") or (4, 4)), at=start)
-        part.notes = accents.drums(part.notes, clock.beat) if drums else accents.pitched(part.notes, clock.beat, grid.beats_per_bar, item["id"] if item else target.get("instrument") or "")
+        played = item["id"] if item else target.get("instrument") or ""
+        beat = lambda seconds: clock.grid.beat(start + seconds)
+        part.notes = accents.drums(part.notes, beat, played) if drums else accents.pitched(part.notes, lambda s: clock.grid.in_bar(beat(s)), grid.beats_per_bar, played)
     end = start + part.duration
     label_name = fmt.clean(label, 40, quotes=True)
     clip = {"name": label_name, "start": round(start, 6), "duration": part.duration,
@@ -110,11 +113,12 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
             for c in part.chords]}})
     history = (t("Added track {name}", name=name) if target is None else
                t("Added notes to {name}", name=name) if mode == "overlay" else t("Rewrote notes in {name}", name=name))
-    with levels.turn:
+    move = target is None or below is not None     # an existing track keeps the volume someone chose
+    with levels.turn if move else nullcontext():
         after = studio.apply(project["id"], ops, history)
         written = next((x for x in after["tracks"] if target and x["id"] == target["id"]), None) or next(
             x for x in after["tracks"] if x["name"] == name)
-        level = levels.place(project["id"], written["id"], start, end, below, move=target is None)     # an existing track keeps the volume someone chose
+        level = levels.place(project["id"], written["id"], start, end, below, move)
     span = f"{grid.label(start)}→{grid.label(end)}"
     lines = [f"Written to {fmt.quote(written['name'], 40)} {written['id']} ({written.get('instrument')}): "
              f"{len(part.notes)} {'hits' if drums else 'notes'}, bars {span}."]
@@ -130,7 +134,7 @@ def _write(text: str, *, project: dict[str, Any], instrument: str, at: str, trac
     if drums:
         others = [x for x in after["tracks"] if x["id"] != written["id"] and x["kind"] == "midi"
                   and x.get("role") in ("kick", "drums") and not x.get("mute")
-                  and any(c["start"] < end - 0.01 and c["start"] + c["duration"] > start + 0.01 for c in x["clips"])]
+                  and any(not c.get("muted") and c["start"] < end - 0.01 and c["start"] + c["duration"] > start + 0.01 for c in x["clips"])]
         if others:
             lines.append("Also playing in the same stretch: "
                          + ", ".join(fmt.quote(x["name"], 40) for x in others) + " (check for doubles).")

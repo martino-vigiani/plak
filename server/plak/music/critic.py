@@ -125,8 +125,8 @@ def _clashes(p: _Part, others: list[tuple[dict[str, Any], list[dict[str, Any]]]]
     worst = max(found, key=lambda c: c.seconds, default=None)
     if not worst or worst.seconds < (1.0 if p.notes[-1]["end"] - p.notes[0]["start"] < 40 else 1.6):
         return ""
-    spots = ", ".join(f"{a} against {b} at bar {p.bar(p.grid.beat(t))[0] + 1}" for t, a, b in worst.examples[:3])
-    return f"A semitone apart from “{worst.second['name'][:40]}” for {worst.seconds:.1f} s: {spots}."
+    spots = list(dict.fromkeys(f"{a} against {b} at bar {p.bar(p.grid.beat(t))[0] + 1}" for t, a, b in worst.examples))
+    return f"A semitone apart from “{worst.second['name'][:40]}” for {worst.lasting:.1f} s: {', '.join(spots[:3])}."
 
 
 def _groups(p: _Part) -> list[list[dict[str, Any]]]:
@@ -192,7 +192,7 @@ def _rhythm(p: _Part) -> list[tuple[Any, ...]]:
     bars: dict[int, list[tuple[Any, ...]]] = {}
     for n in p.notes:
         bar, beat = p.bar(n["at"])
-        bars.setdefault(bar, []).append((round(beat * 6), n["pitch"], round(n["velocity"] * 8)))
+        bars.setdefault(bar, []).append((round(beat * 6), n["pitch"], n["velocity"]))
     return [tuple(sorted(bars.get(i, []))) for i in range(min(bars), max(bars) + 1)]
 
 
@@ -206,6 +206,11 @@ def _motif(p: _Part, bars: list[tuple[Any, ...]]) -> str:
     return f"Only {again} of {len(beats)} bars have a rhythm that comes back: without a returning idea nothing is remembered." if again <= 0.25 * len(beats) else ""
 
 
+def _same(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
+    """Same notes at the same moments, and no force of its own beyond the light touch of `accents`: generators and players vary more than that."""
+    return len(a) == len(b) and all(x[:2] == y[:2] and abs(x[2] - y[2]) < 0.05 for x, y in zip(a, b))
+
+
 def _copies(p: _Part, bars: list[tuple[Any, ...]]) -> str:
     """Chords and basses that go round and round are what they are for: this is about drums and tunes."""
     if p.kind not in ("drums", "line") or p.machines or p.ident.startswith(MACHINES) or (p.kind == "drums" and len({n["pitch"] for n in p.notes}) < 3):
@@ -213,11 +218,11 @@ def _copies(p: _Part, bars: list[tuple[Any, ...]]) -> str:
     for size in (1, 2, 4):
         run = best = size
         for a, b in zip(bars, bars[size:]):
-            run = run + 1 if a == b and a else size
+            run = run + 1 if a and _same(a, b) else size
             best = max(best, run)
         if best >= 4 * size:
             what = "a bar" if size == 1 else f"{size} bars"
-            return f"{what.capitalize()} copied {best // size} times in a row, identical: change " + (
+            return f"{what.capitalize()} copied {best // size} times in a row: change " + (
                 "something in the 4th (a kick, an open hat) and a fill at the end." if p.kind == "drums" else "how the 2nd or the 4th ends.")
     return ""
 
