@@ -125,7 +125,7 @@ Synchronous handlers in a thread. Each module registers its own in `<module>/han
 `POST /api/upload` (multipart → `{path}`) · `GET /api/exports/{file}` · `POST /api/exports/{file}/reveal` (shows it in the Finder)
 `GET /api/instruments` · `GET /api/instruments/{id}/preview?pitch=60&phrase=0|1` (wav, cached)
 In `InstrumentInfo`, `name`, `familyName`, parameter `label`s and `optionLabels` are in the user's language and `englishName` is always English. `family` (an Italian id: `Organi`, `Tastiere`, `Archi`…), parameter keys and option values are stored ids: compare them, never translate them. <!-- it -->
-`POST /api/projects/{id}/listen {start?,end?,trackIds?,compareTo?}` → report from `music.listen` (metrics + base64 PNG)
+`POST /api/projects/{id}/listen {start?,end?,trackIds?,compareTo?}` → report from `music.listen` (metrics + findings + base64 PNG). A finding has a `remedy`, or a `note` when it may well be wanted
 `POST /api/projects/{id}/loudness {start,end,groups:[[trackId]]}` → `{lufs:[number|null]}`, each group heard together without the master (`null`: silent there)
 `GET/PUT /api/ui` state of the open dashboard (project, selected track, playhead, loop, playing)
 `GET/PUT /api/settings {language}` → `{language, languages}`

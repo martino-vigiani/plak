@@ -41,6 +41,7 @@ class Loudness:
     short_max: float | None
     momentary_max: float | None
     lra: float | None             # EBU Tech 3342
+    steps: np.ndarray             # K-weighted energy of both channels, one value every 100 ms
 
 
 def _power(channel: np.ndarray) -> np.ndarray:
@@ -69,7 +70,10 @@ def _window(steps: np.ndarray, size: int) -> np.ndarray:
 
 def loudness(audio: np.ndarray, pool: Executor | None = None) -> Loudness:
     run = pool.map if pool else map
-    steps = sum(run(lambda c: _power(audio[:, c]), (0, 1)))
+    return from_steps(sum(run(lambda c: _power(audio[:, c]), (0, 1))))
+
+
+def from_steps(steps: np.ndarray) -> Loudness:
     blocks, long = _window(steps, 4), _window(steps, 30)
     integrated = momentary = lra = short_max = None
     gated = blocks[_lufs(blocks) > -70]
@@ -84,7 +88,7 @@ def loudness(audio: np.ndarray, pool: Executor | None = None) -> Loudness:
         wide = wide[wide > wide.mean() * 0.01]        # cancello relativo a -20 LU
         low, high = np.percentile(_lufs(wide), (10, 95))
         lra = float(high - low)
-    return Loudness(integrated, short, short_max, momentary, lra)
+    return Loudness(integrated, short, short_max, momentary, lra, steps)
 
 
 def true_peak(audio: np.ndarray) -> tuple[float | None, float]:

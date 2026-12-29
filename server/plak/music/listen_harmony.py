@@ -65,6 +65,17 @@ def best_shift(prof: np.ndarray, key: str) -> tuple[int, float, float]:
     return shift, in_scale(prof, key, shift), now
 
 
+def held(c: np.ndarray) -> tuple[float, float]:
+    """(seconds in which one note stays, their share of what sounds). Rap glides, and three notes say nothing about a key."""
+    level = c.sum(axis=0)
+    sounds = level > max(float(level.max(initial=0)) * 1e-3, 1e-9)
+    top = c.argmax(axis=0)
+    still = sounds & (c.max(axis=0) > 0.5 * level)
+    still[1:] &= top[1:] == top[:-1]
+    still[:1] = False
+    return float(still.sum()) * HOP / RATE, float(still.sum()) / max(1, int(sounds.sum()))
+
+
 @dataclass
 class Wrong:
     track: dict[str, Any]
@@ -111,7 +122,7 @@ class Clash:
     second: dict[str, Any]
     seconds: float      # how much it weighs: between two notes of the scale it counts half
     lasting: float      # how long it is heard, each moment once: an octave doubling does not make it longer
-    examples: list[tuple[float, str, str]]     # (secondo, nota di first, nota di second)
+    examples: list[tuple[float, str, str, float]]     # (secondo, nota di first, nota di second, seconds together)
     moves: list[tuple[dict[str, Any], dict[str, Any], int, str]] = field(default_factory=list)   # (traccia, nota, nuova altezza, «A#4→A4»)
 
 
@@ -169,7 +180,7 @@ def clashes(tracks: list[dict[str, Any]], key: str, chords: list[dict[str, Any]]
                     if n["pitch"] % 12 in chord and m["pitch"] % 12 in chord:
                         continue
                     (soft if {n["pitch"] % 12, m["pitch"] % 12} <= scale else hard).append((t, t + both))
-                    examples.append((t, theory.note_name(n["pitch"], flats), theory.note_name(m["pitch"], flats)))
+                    examples.append((t, theory.note_name(n["pitch"], flats), theory.note_name(m["pitch"], flats), both))
                     way = _resolve(n, m, chord, everything)
                     if way is None:
                         stuck = True

@@ -32,7 +32,8 @@ def finding(item: object) -> str:
         return clean(item, 300)
     remedy = f" Fix: {item['remedy']}." if item.get("remedy") else ""
     weight = f"[{SEVERITY[item['severity']]}] " if item.get("severity") in SEVERITY else ""
-    return clean(f"{weight}{item.get('message') or item.get('text') or item.get('code') or ''}{remedy}", 480)
+    note = f" ({item['note']})" if item.get("note") else ""
+    return clean(f"{weight}{item.get('message') or item.get('text') or item.get('code') or ''}{note}{remedy}", 480)
 
 
 def clock(seconds: float) -> str:

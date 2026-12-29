@@ -125,7 +125,7 @@ def _clashes(p: _Part, others: list[tuple[dict[str, Any], list[dict[str, Any]]]]
     worst = max(found, key=lambda c: c.seconds, default=None)
     if not worst or worst.seconds < (1.0 if p.notes[-1]["end"] - p.notes[0]["start"] < 40 else 1.6):
         return ""
-    spots = list(dict.fromkeys(f"{a} against {b} at bar {p.bar(p.grid.beat(t))[0] + 1}" for t, a, b in worst.examples))
+    spots = list(dict.fromkeys(f"{a} against {b} at bar {p.bar(p.grid.beat(t))[0] + 1}" for t, a, b, _ in worst.examples))
     return f"A semitone apart from “{worst.second['name'][:40]}” for {worst.lasting:.1f} s: {', '.join(spots[:3])}."
 
 

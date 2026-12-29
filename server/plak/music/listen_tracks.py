@@ -1,10 +1,13 @@
 """Analisi per traccia: livello, bande nel tempo, chi copre chi."""
 from __future__ import annotations
 
-from collections.abc import Iterable
-from concurrent.futures import Executor, Future
-from dataclasses import dataclass
+import io
+from concurrent.futures import Executor
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 import numpy as np
 import soxr
@@ -44,6 +47,9 @@ class Track:
     bass_loss_db: float              # quanto calano i bassi sommando L+R
     bass_share_db: float
     gain_db: float | None = None     # il volume di adesso, se si conosce
+    steps: np.ndarray = field(default_factory=lambda: np.zeros(0))     # K-weighted energy, one value every 100 ms
+    place: float | None = None       # ms away from the other stems of the same recording; None: not a stem, or unknown
+    settled: bool = False            # a stem at its own pitch, next to the recording it comes from
 
     def info(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "role": self.role, "notes": self.notes, "gainDb": self.gain_db}
@@ -82,37 +88,68 @@ def wave(audio: np.ndarray, columns: int = 800) -> np.ndarray:
     return np.stack([np.minimum.reduceat(low, at), np.maximum.reduceat(high, at)])
 
 
+def _who(source: dict[str, Any]) -> dict[str, Any]:
+    """The part of a track that comes from the project, not from its sound."""
+    role = source.get("role") or "other"
+    return {"id": str(source.get("id") or source.get("name")), "name": str(source.get("name") or source.get("id")), "role": role,
+            "notes": None if role in DRUMS else source.get("notes"), "clips": source.get("clips") or [], "gain_db": source.get("gainDb"),
+            "place": source.get("place"), "settled": bool(source.get("settled"))}
+
+
 def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:
     role = source.get("role") or "other"
     mono24 = soxr.resample(meter.mono(audio), SAMPLE_RATE, 24_000, "HQ")
     energy = band_energy(mono24)
-    notes = source.get("notes")
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
     bass_loss, bass_share, _ = meter.bass(audio)
+    level = meter.loudness(audio)
     return Track(
-        id=str(source.get("id") or source.get("name")), name=str(source.get("name") or source.get("id")), role=role,
-        notes=None if role in DRUMS else notes, clips=source.get("clips") or [],
-        lufs=meter.loudness(audio).integrated, peak_db=meter.db(peak ** 2), energy=energy,
+        **_who(source), lufs=level.integrated, peak_db=meter.db(peak ** 2), energy=energy,
         chroma=harmony.chroma(mono24) if role in PITCHED else None,
         attacks=timing.attack_times(mono24) if role in RHYTHMIC else np.zeros(0),
         sibilance_db=_sibilance(energy) if role == "vocals" else None,
-        wave=wave(audio), bass_loss_db=bass_loss, bass_share_db=bass_share, gain_db=source.get("gainDb"),
+        wave=wave(audio), bass_loss_db=bass_loss, bass_share_db=bass_share, steps=level.steps,
     )
 
 
-def analyse_all(sources: Iterable[dict[str, Any]], pool: Executor, workers: int, probe=None) -> list[Track]:
-    """Una traccia per volta resa (`audio` può essere una funzione), analisi in parallelo, poco in memoria."""
-    pending: list[Future] = []
-    done: list[Track] = []
-    for source in sources:
+def recall(path: Path | None) -> dict[str, Any] | None:
+    """What was measured last time on the very same sound: `path` is named after everything the sound depends on."""
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            return {k: v.item() if (v := data[k]).ndim == 0 else v for k in data}
+    except (TypeError, OSError, ValueError, BadZipFile):
+        return None
+
+
+def keep(path: Path | None, found: dict[str, Any]) -> None:
+    from plak.core.files import write_atomic
+
+    if path is None:
+        return
+    out = io.BytesIO()
+    np.savez(out, **{k: v for k, v in found.items() if v is not None})
+    with suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, out.getvalue())
+
+
+KEPT = ("lufs", "peak_db", "energy", "chroma", "attacks", "sibilance_db", "wave", "bass_loss_db", "bass_share_db", "steps")
+
+
+def analyse_all(sources: list[dict[str, Any]], pool: Executor, probe=None) -> list[Track]:
+    """Each worker renders a track (`audio` can be a function) and analyses it: as many in memory as there are workers.
+    `probe` wants to see the audio, so nothing is recalled."""
+    def one(source: dict[str, Any]) -> Track:
+        if not probe and (found := recall(source.get("kept"))):
+            return Track(**_who(source), **{k: found.get(k) for k in KEPT})
         audio = source["audio"]() if callable(source["audio"]) else source["audio"]
         if probe:
             probe(source, audio)
-        pending.append(pool.submit(analyse, source, audio))
-        del audio
-        while len(pending) >= workers:
-            done.append(pending.pop(0).result())
-    return done + [f.result() for f in pending]
+        track = analyse(source, audio)
+        keep(source.get("kept"), {k: getattr(track, k) for k in KEPT})
+        return track
+
+    return list(pool.map(one, sources))
 
 
 def band_name(low: float, high: float, *, local: bool = False) -> str:
