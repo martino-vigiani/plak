@@ -23,12 +23,16 @@ def db(value: float) -> str:
     return f"{'+' if value > 0 else ''}{num(value)} dB"
 
 
+SEVERITY = {"alto": "severe", "medio": "medium", "basso": "minor", "grave": "severe", "media": "medium", "lieve": "minor"}  # it
+
+
 def finding(item: object) -> str:
-    """Una segnalazione dell'ascolto: il fatto, poi il rimedio (`ops` pronte: si applicano con `edit_project`)."""
+    """Una segnalazione dell'ascolto: quanto pesa, il fatto, poi il rimedio (`ops` pronte: si applicano con `edit_project`)."""
     if not isinstance(item, dict):
         return clean(item, 300)
     remedy = f" Fix: {item['remedy']}." if item.get("remedy") else ""
-    return clean(f"{item.get('message') or item.get('text') or item.get('code') or ''}{remedy}", 480)
+    weight = f"[{SEVERITY[item['severity']]}] " if item.get("severity") in SEVERITY else ""
+    return clean(f"{weight}{item.get('message') or item.get('text') or item.get('code') or ''}{remedy}", 480)
 
 
 def clock(seconds: float) -> str:

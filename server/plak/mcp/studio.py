@@ -42,6 +42,15 @@ def normalize_ui(data: Any) -> dict[str, Any]:
     }
 
 
+def matching(projects: list[dict[str, Any]], ref: str) -> list[dict[str, Any]]:
+    """The projects `ref` may mean: by id, by name, then by a piece of the name."""
+    text = fold(ref.strip("«»“” "))
+    for test in (lambda p: p["id"] == ref, lambda p: fold(p["name"]) == text, lambda p: text in fold(p["name"])):
+        if found := [p for p in projects if test(p)]:
+            return found
+    return []
+
+
 class Studio:
     def __init__(self) -> None:
         self.demone = Demone()
@@ -108,15 +117,10 @@ class Studio:
 
     def _lookup(self, ref: str) -> str:
         projects = self.summaries()
-        text = fold(ref.strip("«»“” "))
-        for test in (lambda p: p["id"] == ref,
-                     lambda p: fold(p["name"]) == text,
-                     lambda p: text in fold(p["name"])):
-            found = [p for p in projects if test(p)]
+        if found := matching(projects, ref):
             if len(found) == 1:
                 return found[0]["id"]
-            if found:
-                raise ToolError(f"Several projects match {fmt.quote(ref)}: {describe(found)}. Give the id.")
+            raise ToolError(f"Several projects match {fmt.quote(ref)}: {describe(found)}. Give the id.")
         raise ToolError(f"No project {fmt.quote(ref)}. There are: {describe(projects[:12]) or 'none'}.")
 
     def project(self, ref: str = "") -> dict[str, Any]:

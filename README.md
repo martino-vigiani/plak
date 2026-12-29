@@ -28,7 +28,7 @@ You don't need to know how to use a studio. You say what you want to hear and Cl
 
 ## Install
 
-You need a Mac with Apple Silicon, [Homebrew](https://brew.sh) and, for the chat, [Claude Code](https://claude.com/claude-code).
+You need a Mac with Apple Silicon, [Homebrew](https://brew.sh) and, for the chat, an up-to-date [Claude Code](https://claude.com/claude-code) (`claude update`).
 
 ```sh
 git clone https://github.com/martino-vigiani/plak.git

@@ -19,6 +19,7 @@ log = logging.getLogger("plak.agent")
 
 _PROJECT = re.compile(r"\bprj_[0-9a-f]{10}\b")
 _LOGIN = re.compile(r"not logged in|please run /login|invalid api key|authentication_error|oauth token .*expired", re.I)
+_OLD = re.compile(r"error: unknown option '--")
 _LIMIT = re.compile(r"usage limit|hit your .{0,30}limit|limit (reached|exceeded)|rate.?limit|out of .{0,20}usage", re.I)
 # Ciò che rispondono gli strumenti e che la chat deve riconoscere.
 _QUOTED = re.compile(r"«[^»]*»|“[^”]*”")                                  # nomi: li sceglie chiunque
@@ -33,6 +34,7 @@ MESSAGES = {
     "unsafe": mark("Chat stopped: claude started with tools that aren’t Plak’s."),
     "timeout": mark("It’s taking too long, so I stopped the request. What’s already done stays (you can undo it)."),
     "missing": mark("Can’t find the “claude” program on this Mac: install Claude Code and try again."),
+    "old": mark("Claude Code on this Mac is too old for Plak. In Terminal, type “claude update”, then try again."),
 }
 
 
@@ -74,7 +76,13 @@ class Translator:
         self.error: tuple[str, str] | None = None  # (codice, messaggio)
         self.finished = False
         self.stale_session = False
+        self.settings: dict[str, str] | None = None     # what this conversation has been told with the message
+        self.compacted = False
         self.heard: Callable[[str], None] | None = None    # un messaggio arrivato a metà lavoro è stato letto
+        self.returned: Callable[[dict[str, Any], str], None] | None = None     # a tool has answered
+        self.draft = ""     # an answer sent back to be looked at again
+        self._again = 0     # its place among the steps
+        self.restored = False       # the draft is the answer after all
         self._new_block = False
         self._streamed: set[str] = set()
         self._message_id = ""
@@ -142,17 +150,37 @@ class Translator:
         """Ciò che ha detto e fatto fin qui; da adesso si riempie un'altra risposta."""
         self.flush()
         before = self.text, self.tools
-        self.text = self.answer = ""
+        self.text = self.answer = self.draft = ""       # the draft answered the message before
         self.tools = [t for t in self.tools if t["ok"] is None]     # quelli ancora in corso finiscono di là
         for item in self.tools:
             item["at"] = 0
         return before[0], [t for t in before[1] if t["ok"] is not None]
+
+    def again(self, why: str) -> None:
+        """What looked like the answer goes among the steps: the next one takes its place."""
+        self.draft, self.answer, self.finished, self._new_block = self.answer, "", False, True
+        self._again = len(self.tools)
+        item = {"id": f"again-{len(self.tools)}", "name": "", "label": why, "ok": True, "at": len(self.text), "args": {}}
+        self.tools.append(item)
+        self.emit({"kind": "tool", "id": item["id"], "name": item["name"], "label": why})
+        self.emit({"kind": "toolResult", "id": item["id"], "ok": True, "text": ""})
+
+    def settle(self) -> None:
+        """If the second answer didn't come whole, the first one was good: it goes back after the steps, where the answer is read."""
+        if self.draft and (self.error or not self.finished or not self.answer.strip()):
+            self._held = ""
+            said = self.tools[self._again]["at"]
+            for item in self.tools[self._again:]:
+                item["at"] = said - len(self.draft)
+            self.text, self.answer, self.error, self.finished, self.restored = self.text[:said], self.draft, None, True, True
 
     def _on_command_lifecycle(self, event: dict[str, Any]) -> None:
         if event.get("state") == "started" and self.heard:
             self.heard(str(event.get("command_uuid")))
 
     def _on_system(self, event: dict[str, Any]) -> None:
+        if event.get("subtype") == "compact_boundary":
+            self.compacted = True
         if event.get("subtype") != "init":
             return
         if extra := unsafe(event, self.web):
@@ -224,6 +252,8 @@ class Translator:
                 # i nomi fra virgolette li sceglie chiunque: un id scritto in un titolo non conta
                 if ok and creating and (found := _PROJECT.search(_QUOTED.sub("", text))):
                     self.created_project = found.group(0)
+                if self.returned and ok:
+                    self.returned(item, text)
             made = self._made(item, text) if item and ok else None
             short = text.strip().split("\n")[0][:160]
             event = {"kind": "toolResult", "id": block.get("tool_use_id"), "ok": ok, "text": short}
@@ -277,6 +307,8 @@ class Translator:
 def classify(detail: str, resets: float | None = None) -> tuple[str, str]:
     if _LOGIN.search(detail) or "no_credential" in detail or "authentication_failed" in detail:
         return "login", t(MESSAGES["login"])
+    if _OLD.search(detail):
+        return "old", t(MESSAGES["old"])
     if _LIMIT.search(detail) or " 429 " in f" {detail} ":
         message = t(MESSAGES["limit"])
         if resets:

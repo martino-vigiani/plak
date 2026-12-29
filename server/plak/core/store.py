@@ -130,6 +130,18 @@ class Store:
         with self._open(project_id) as e:
             return e.history.public()
 
+    def steps(self, project_id: str, since: int) -> list[tuple[str, Project, Project]]:
+        """The changes made after revision `since` and not undone, newest first: who made each, the project before and after it."""
+        with self._open(project_id) as e:
+            out, after = [], e.project
+            for x in reversed(e.history.entries[:e.history.position]):
+                if x["revision"] <= since:
+                    break
+                before = patched(after, [x["undo"]])
+                out.append((x["author"], before, after))
+                after = before
+        return out
+
     # --- scrittura -------------------------------------------------------------
 
     def create(self, name: str, bpm: float = 120, key: str = "", **fields: Any) -> Project:

@@ -116,6 +116,12 @@ function say(): void {
 /** La conversazione cambia: ciò che non si è ancora mostrato era di quella di prima. */
 export function hush(): void { clearTimeout(late.timer); late.text = ""; late.timer = 0; }
 
+/** The second look didn't come to an end: the first answer goes back after the steps, without what the second had begun to say. */
+const restored = (p: ChatPart[], answer: string): ChatPart[] => {
+  const again = p.findLastIndex((x) => x.kind === "step" && x.step.id.startsWith("again-"));
+  return again < 0 ? p : [...p.slice(0, again).filter((x, i) => i < again - 1 || x.kind !== "text"), ...p.slice(again).filter((x) => x.kind !== "text"), { kind: "text", text: answer }];
+};
+
 export function agentEvent(e: Record<string, unknown>): void {
   if (e.kind !== "text") say();
   switch (e.kind) {
@@ -156,6 +162,7 @@ export function agentEvent(e: Record<string, unknown>): void {
       });
       return;
     case "done":
+      if (e.restored === true) patch((m) => ({ ...m, parts: restored(m.parts, str(e.answer)) }));
       patch((m) => ({ ...m, parts: settleSteps(m.parts), ...(typeof e.seconds === "number" && { took: e.seconds }), ...(typeof e.project === "string" && { where: e.project }) }));
       set({ chatBusy: false });
       // Claude ha creato un altro progetto (un remix, un brano importato): si va lì, e la conversazione viene dietro.

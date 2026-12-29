@@ -18,6 +18,7 @@ from ..core.lang import t
 from ..core.store import store as projects
 from . import claude, images, quota, store
 from .context import kit, quoted
+from .review import Review
 from .trace import Trace
 from .translate import MESSAGES, Translator, Unsafe
 
@@ -211,7 +212,7 @@ class Chat:
         try:        # il registro ci mette un attimo: chi annulla lì aspetta comunque la fine
             trace = self._traces[name] = await asyncio.to_thread(Trace, project_id, {
                 "text": text, "context": context, "model": model, "effort": effort, "web": web, "helpers": auto, "room": name, "sessionId": data.get("sessionId"),
-                "system": claude.system(web, auto)})
+                "settings": claude.settings(web, auto), "system": claude.system()})
             translator = await self._turn(name, project_id, data, text, model, context, port, names, effort, web, auto)
             if translator.stale_session:  # la sessione non c'è più (altro account, pulizia): si ricomincia
                 data["sessionId"] = None
@@ -242,11 +243,16 @@ class Chat:
 
     def _close(self, project_id: str | None, data: dict[str, Any], translator: Translator, model: str,
                cancelled: bool, seconds: int) -> dict[str, Any]:
+        translator.settle()
         translator.flush()
         data["sessionId"] = translator.session_id or data.get("sessionId")
         if translator.session_id:
             data.pop("fork", None)
             data.pop("carry", None)
+            if translator.compacted:        # what the summary kept of them is anyone's guess: all told again
+                data["told"] = {}
+            elif translator.settings and not translator.error:
+                data["told"] = translator.settings
         message: dict[str, Any] = {
             "role": "assistant", "text": translator.text, "answer": translator.answer.strip(), "time": time.time(), "model": model, "seconds": seconds,
             "tools": _kept(translator.tools),
@@ -261,7 +267,7 @@ class Chat:
             message["project"] = there  # i minuti che cita sono di questo progetto, anche se poi si guarda un'altra variante
         data["messages"].append(message)
         store.save(project_id, data)
-        done: dict[str, Any] = {"kind": "done", "text": translator.text, "answer": message["answer"], "model": model, "seconds": seconds, "project": there}
+        done: dict[str, Any] = {"kind": "done", "text": translator.text, "answer": message["answer"], "model": model, "seconds": seconds, "project": there, **({"restored": True} if translator.restored else {})}
         if moved:
             store.adopt(made, project_id)
             done["projectId"] = made
@@ -279,7 +285,14 @@ class Chat:
                     context: str, port: int, names: dict[str, str], effort: str, web: bool, auto: bool) -> Translator:
         translator = Translator(lambda event: self.emit(project_id, event), names, web)
         translator.heard = lambda message_id: self._heard(name, project_id, message_id, model)
-        self._current[name] = translator
+        self._current[name], review = translator, Review(project_id)
+
+        def returned(tool: dict[str, Any], text: str) -> None:
+            if made := translator.created_project:
+                review.move(made, tool["name"] in ("create_beat", "remix_songs"))
+            review.result(tool, text)
+
+        translator.returned = returned
         for w in self._waiting.get(name, []):
             w["sent"] = False       # si riparte con una sessione nuova
         binary = claude.executable()
@@ -288,7 +301,7 @@ class Chat:
         config = claude.mcp_config(name, project_id or "", _said(data), port, data.get("seen") or [], web)
         shown = next((m.get("images") for m in reversed(data["messages"]) if m["role"] == "user"), None) or []
         process = await asyncio.create_subprocess_exec(
-            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web, auto),
+            *claude.command(binary, model, config, data.get("sessionId"), bool(data.get("fork")), effort, web),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=claude.workdir(), env=claude.environment(), limit=LINE_LIMIT, start_new_session=True,
         )
@@ -297,7 +310,9 @@ class Chat:
         errors = asyncio.create_task(process.stderr.read())
         try:
             # Il testo dell'utente passa solo da stdin: mai nella riga di comando.
-            words = "\n\n".join(x for x in (context, "" if data.get("sessionId") else await asyncio.to_thread(kit), _carried(data), text) if x)
+            translator.settings = claude.settings(web, auto)
+            news = claude.news(translator.settings, data.get("told") if data.get("sessionId") else None)
+            words = "\n\n".join(x for x in (news, context, "" if data.get("sessionId") else await asyncio.to_thread(kit), _carried(data), text) if x)
             process.stdin.write(images.turn(words, shown))
             with suppress(BrokenPipeError, ConnectionResetError):  # se è uscito subito, il perché sta in stderr
                 await process.stdin.drain()
@@ -322,9 +337,18 @@ class Chat:
                         continue
                     translator.feed(event)
                     if translator.finished:
-                        if translator.error or not any(w["sent"] for w in self._waiting.get(name, [])):
+                        if translator.error:
                             break
-                        translator.finished = False     # ne ha ancora uno da leggere: comincia un altro giro da solo
+                        if any(w["sent"] for w in self._waiting.get(name, [])):
+                            translator.finished = False     # ne ha ancora uno da leggere: comincia un altro giro da solo
+                        elif note := review.note(translator.answer):
+                            self._traces[name].event({"type": "again", "text": note})
+                            translator.again(t("Looking at it once more"))
+                            process.stdin.write(images.turn(note, []))
+                            with suppress(BrokenPipeError, ConnectionResetError):
+                                await process.stdin.drain()
+                        else:
+                            break
             process.stdin.close()
             try:
                 await asyncio.wait_for(process.wait(), 10)
