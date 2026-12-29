@@ -185,9 +185,12 @@ def missing(names: list[str]) -> list[str]:
 
 # --- learning ---
 
-def learn(name: str, tell: Callable[[float], None] = lambda x: None) -> dict[str, Any]:
-    """An artist's most played songs, with their lyrics: about half a minute. What was known stays, only the rest is asked."""
+def learn(name: str, tell: Callable[[float], None] = lambda x: None, exact: bool = False) -> dict[str, Any]:
+    """An artist's most played songs, with their lyrics: about half a minute. What was known stays, only the rest is asked.
+    `exact`: nobody chose the name, so one that only resembles it is somebody else."""
     a = _artist(name)
+    if exact and tight(a["name"]) != tight(name):
+        raise SongsError(lang.t("No artist called “{name}”", name=name[:60]))
     was = next((s for s in shelves() if s["id"] == a["id"]), None) or {}
     have = {t["id"]: t for s in shelves() for t in s["tracks"]}
     tracks, titles = [], set()

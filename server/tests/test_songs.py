@@ -132,6 +132,10 @@ def test_half_and_double_are_the_same_tempo():
 def test_the_artists_of_the_user_come_by_themselves_and_channels_do_not_stop_it(online):
     got = ask(Store(source=["Nora - Topic", "SomeChannel"]), words=["luna"])
     assert got["songs"][0]["title"] == "Balcone" and got["notes"] == [] and got["near"] == ["Elio", "Zeno"]
+    handlers._unknown.clear()
+    ask(Store(source=["Nora - Topic", "Norah x Zed"]), words=["luna"])       # the catalog answers with somebody else
+    assert [s["name"] for s in library.shelves()] == ["Nora"]
+    handlers._unknown.add("somechannel")
     asked = len(online)
     ask(Store(source=["Nora - Topic", "SomeChannel"]), words=["luna"])
     assert len(online) == asked        # neither is looked for again

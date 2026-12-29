@@ -46,7 +46,7 @@ def _learn(ctx: JobContext, names: list[str], strict: bool) -> list[str]:
         text = t("Learning the songs of {name}", name=name[:60])
         ctx.progress(0.9 * i / len(todo), text)
         try:
-            shelf = library.learn(name, lambda x, i=i: ctx.progress(0.9 * (i + x) / len(todo), text))
+            shelf = library.learn(name, lambda x, i=i: ctx.progress(0.9 * (i + x) / len(todo), text), exact=not strict)
         except library.SongsError as e:
             if strict:
                 said.append(str(e))
