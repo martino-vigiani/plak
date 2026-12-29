@@ -23,6 +23,7 @@ from . import listen_bands as bands
 from . import listen_faults as faults
 from . import listen_harmony as harmony
 from . import listen_images as images
+from . import listen_late as late
 from . import listen_meter as meter
 from . import listen_timing as timing
 from . import listen_tracks as per_track
@@ -209,7 +210,9 @@ def report(
         if not solo:
             _voices(found, metrics, parts, before, sections or [], section, untouched, original or {}, lead)
         if lines is not None:
-            found.timing(_late(parts, lines))
+            out, likely = _out_of_time(parts, lines, clock)
+            found.late(out, by_id, section)
+            found.timing([(t, ms) for t, ms in _late(parts, lines) if t.id not in {f.id for f in out} and (t.place is not None or likely(t, ms))])
         if key:
             found.wrong_key(parts, key, chords or [], chosen)
             found.clashes(harmony.clashes([t.info() for t in parts], key, chords or []))
@@ -323,6 +326,18 @@ def _fit(steps: np.ndarray, n: int) -> np.ndarray:
 
 def _steps(audio: np.ndarray | None, n: int) -> np.ndarray:
     return np.zeros(n) if audio is None else _fit(meter.loudness(as_stereo(audio)).steps, n)
+
+
+def _out_of_time(parts: list[per_track.Track], lines: np.ndarray, clock: Clock) -> tuple[list[late.Late], Callable[[per_track.Track, float], bool]]:
+    """The parts out of time by what the ear notices, and whether a part may be off by so many ms."""
+    beats, bars = lines[::4], np.asarray(clock.downbeats, float)
+    if len(beats) < 8:
+        return [], lambda track, ms: True
+    beat = float(np.median(np.diff(beats)))
+    per_bar = max(1, round(float(np.median(np.diff(bars))) / beat)) if len(bars) > 1 else 4
+    first = float(bars[0]) if len(bars) else 0.0
+    heard = {t.id: late.Part(t.id, t.role, t.hits, t.played, t.place is not None, t.chroma, t.energy) for t in parts if t.lufs is not None and t.role not in per_track.UNTIMED}
+    return late.find(heard.values(), beats, first, per_bar, clock.length), lambda track, ms: track.id not in heard or late.likely(heard[track.id], [*heard.values()], beats, first, ms)
 
 
 def _off(place: float, step: float) -> float:

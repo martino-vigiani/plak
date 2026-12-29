@@ -55,6 +55,21 @@ def _notes(track: Track, start: float, end: float) -> list[dict[str, Any]] | Non
     return sorted(out, key=lambda n: n["start"])
 
 
+def _played(track: Track, start: float, end: float) -> list[tuple[float, float]] | None:
+    """(second, strength 0-1) of what is played from notes, drums too: a chord is one attack."""
+    if track.kind != "midi":
+        return None
+    notes = sorted((at - start, n.velocity) for c in track.clips if not c.muted for n in c.notes or []
+                   if n.start >= c.offset - 1e-6 and start <= (at := c.start + n.start - c.offset) < min(end, c.start + c.duration))
+    out: list[tuple[float, float]] = []
+    for at, force in notes:
+        if out and at - out[-1][0] <= 0.03:
+            out[-1] = out[-1][0], max(out[-1][1], min(1.0, force / 0.7))
+        else:
+            out.append((at, min(1.0, force / 0.7)))
+    return out
+
+
 def _genre(project: Project) -> str | None:
     """Il genere, se il brano nasce da `create_beat` («beat Trap, seme 7», "beat Trap, seed 7")."""
     names = [m[1] for t in project.tracks if (m := re.match(r"beat (.+), (?:seme|seed) \d+", t.origin or ""))]  # it
@@ -62,7 +77,7 @@ def _genre(project: Project) -> str | None:
 
 
 STEMS = ("separazione", "remix")     # it  (what `origin` says of a piece of a recording)
-KEPT_VERSION = 2                     # to raise when the measures of a track change (`listen_tracks.analyse`)
+KEPT_VERSION = 3                     # to raise when the measures of a track change (`listen_tracks.analyse`)
 RING = 8.0                           # seconds an instrument or an effect may go on after its clip
 LEAD = 8.0                           # seconds heard before the stretch, to know what stops where it begins
 RATE, PIECE = 2000, 8                # to recognise a piece of the vocals: Hz, seconds at a time
@@ -262,7 +277,7 @@ def context(
     tone = {t.id: float(np.median([c.transpose for c in t.clips])) for t in audible}
     tracks = [{
         "id": t.id, "name": t.name, "role": "drums" if _is_percussion(t) and t.role not in DRUMS else t.role,
-        "notes": _notes(t, start, end), "gainDb": t.gain_db, "struck": t.role not in DRUMS and _is_percussion(t),
+        "notes": _notes(t, start, end), "played": _played(t, start, end), "gainDb": t.gain_db, "struck": t.role not in DRUMS and _is_percussion(t),
         "clips": [{"id": c.id, "start": c.start - start, "end": c.start + c.duration - start, "offset": c.offset,
                    "transpose": c.transpose} for c in t.clips if not c.muted],
         "audio": lambda x=t: _around(project, x, start, end, render),
