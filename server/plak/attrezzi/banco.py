@@ -13,6 +13,7 @@ from plak.core.lang import t
 
 SR = 48_000
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
+BLOCK = 10.0        # seconds of sound played in one go when a program asks for many short pieces
 MICRO = 96 / SR     # the fade the engine gives to the edges of a cut clip (`MICRO` in engine/src/track.rs)
 
 
@@ -87,6 +88,15 @@ class Banco:
         """`use(bench, name, code, params)` runs another tool: only the sandbox gives it (`dentro.py`). `person`: see `say`."""
         self._chiama, self._id, self._use, self._person = chiama, progetto, use, person
         self._letto: dict[str, Any] | None = None
+        self._known: dict[tuple, Any] = {}      # answers that hold until the project changes
+        self._sound: dict[tuple, Any] = {}      # blocks of sound: see `audio`
+
+    def _once(self, name: str, **data: Any) -> Any:
+        """Each question goes to the other side: a program that asks “bar 9” for every note would spend minutes on it."""
+        key = (name, *data.items())
+        if key not in self._known:
+            self._known[key] = self._chiama(name, progetto=self._id, **data)
+        return self._known[key]
 
     def _on(self, project: str) -> Banco:
         return Banco(self._chiama, project, self._use, self._person)
@@ -133,27 +143,46 @@ class Banco:
     @_anche(quale="which")
     def track(self, which: str) -> dict[str, Any]:
         """Una traccia per nome, id o parola comune («vocals», «drums», «bass»…). Errore chiaro se non c'è."""
-        voluta = self._chiama("trova", progetto=self._id, quale=self._ref(which) or str(which))
+        voluta = self._once("trova", quale=self._ref(which) or str(which))
         return next(x for x in self.project["tracks"] if x["id"] == voluta)
 
     @_anche(quando="when")
     def seconds(self, when: str | float) -> float:
         """«1:23.5», «bar 9», «bar 9.3», «chorus», «12.5» → secondi."""
-        return float(self._chiama("secondi", progetto=self._id, quando=when))  # it
+        return float(self._once("secondi", quando=when))  # it
 
     def bar(self, t: float) -> str:
         """Secondi → «9» o «9.3» (battuta.movimento, da 1)."""
-        return self._chiama("battuta", progetto=self._id, secondi=float(t))  # it
+        return self._once("battuta", secondi=float(t))  # it
 
     def beats(self) -> np.ndarray:
         """L'istante di ogni movimento (beat) del brano."""
-        return np.asarray(self._chiama("movimenti", progetto=self._id), dtype=float)
+        return np.array(self._once("movimenti"), dtype=float)
 
     @_anche(traccia="track", da="start", a="end", asciutta="dry")
     def audio(self, track: str | None = None, start: float = 0.0, end: float | None = None, dry: bool = False) -> np.ndarray:
         """Ciò che si sente: il mix, o una traccia sola (id). `dry`: senza effetti, volume e automazioni."""
         a, b = self._stretch(start, end)
-        return self._chiama("audio", progetto=self._id, traccia=self._ref(track), da=a, a=b, asciutta=dry)
+        ref = self._ref(track)
+        if b is not None and 0 <= a < b <= self.project["duration"] and b - a <= BLOCK / 2:
+            # Many short pieces, one after the other: from the third on they come out of longer ones, already played.
+            asked = self._sound.setdefault((ref, dry), [0, {}])
+            asked[0] += 1
+            if asked[0] > 2:
+                return self._from_blocks(ref, dry, a, b, asked[1])
+        return self._chiama("audio", progetto=self._id, traccia=ref, da=a, a=b, asciutta=dry)
+
+    def _from_blocks(self, ref: str | None, dry: bool, a: float, b: float, blocks: dict[int, np.ndarray]) -> np.ndarray:
+        first, last = round(a * SR), round(b * SR)
+        size, out = round(BLOCK * SR), []
+        for n in range(first // size, (last - 1) // size + 1):
+            if n not in blocks:
+                while sum(len(kept[1]) for kept in self._sound.values()) >= 24:       # about 90 MB
+                    full = next(kept[1] for kept in self._sound.values() if kept[1])
+                    full.pop(next(iter(full)))
+                blocks[n] = self._chiama("audio", progetto=self._id, traccia=ref, da=n * BLOCK, a=min((n + 1) * BLOCK, self.project["duration"]), asciutta=dry)
+            out.append(blocks[n][max(0, first - n * size):last - n * size])
+        return np.concatenate(out)
 
     @_anche(traccia="track")
     def lyrics(self, track: str | None = None) -> list[dict[str, Any]]:
@@ -291,6 +320,8 @@ class Banco:
         """Le operazioni del contratto (docs/CONTRACT.md), tutte insieme: un solo passo nello storico."""
         self._chiama("applica", progetto=self._id, operazioni=operations, etichetta=label)
         self._letto = None
+        self._known.clear()
+        self._sound.clear()
 
     @_anche(traccia="track", punti="points")
     def curve(self, track: str, points: list[tuple[float, float]], param: str = "gainDb") -> dict[str, Any]:

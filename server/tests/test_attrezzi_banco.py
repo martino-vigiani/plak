@@ -357,3 +357,27 @@ def test_a_person_reads_reasons_not_lines_of_code(store, song):  # noqa: F811
     tool("marks", "o.mark(1, 'x')\no.mark(2, 'y')\nreturn 'two'")
     done = attrezzo_job(ctx(store, song), "marks", person=True)
     assert done["testo"] == "two" and len(done["revisions"]) == 2 and store.history(song)[-1]["author"] == "utente"
+
+
+def test_a_question_already_answered_is_not_asked_again():
+    """A program asks “bar 9” for every note and the level of every tenth of a second: one trip each would take minutes."""
+    from plak.attrezzi.banco import SR, Banco
+
+    asked, song = [], np.random.default_rng(1).normal(0, 0.1, (30 * SR, 2)).astype(np.float32)
+
+    def other_side(name, **data):
+        asked.append(name)
+        if name == "audio":
+            return song[round(data["da"] * SR):round(data["a"] * SR)]
+        return {"progetto": {"duration": 30.0, "tracks": []}, "secondi": 8.0, "battuta": "5", "applica": None}[name]  # it
+    o = Banco(other_side, "prj_x")
+    assert [o.seconds("bar 5") for _ in range(50)] == [8.0] * 50 and [o.bar(8.0) for _ in range(50)] == ["5"] * 50
+    for i in range(280):
+        a = i / 10
+        assert np.array_equal(o.audio(None, a, a + 0.25), song[round(a * SR):round((a + 0.25) * SR)])
+    assert asked.count("secondi") == asked.count("battuta") == 1 and asked.count("audio") <= 2 + 3  # it
+    o.audio(None, 9.9, 10.1)[:] = 0        # what a program does to a sound stays its own
+    assert np.array_equal(o.audio(None, 9.9, 10.1), song[round(9.9 * SR):round(10.1 * SR)])
+    o.apply([], "x")
+    o.seconds("bar 5")
+    assert asked.count("secondi") == 2      # it  (after a change the answers may be others)
