@@ -73,12 +73,13 @@ class Review:
             return
         if name in PLAYS:
             self.authors.add("sistema")
-        listened = name in ("listen_back", "check_transition") or name == "check_request" and args.get("action", "check") == "check"
+        woven = name == "remix_songs" and "Joints listened to" in text       # it listens to what it makes
+        listened = woven or name in ("listen_back", "check_transition") or name == "check_request" and args.get("action", "check") == "check"
         if listened or name == "run_code" and not args.get("apply") and _MEASURES.search(str(args.get("code"))):
             self.heard = sound(self.project_id)
         if name == "check_transition" and (job := _JOB.search(text)):
             self.checks[job[1]] = self.heard[1]
-        elif name in ("listen_back", "check_transition"):
+        elif woven or name in ("listen_back", "check_transition"):
             # The medium ones of a listen are mostly matters of taste (“a bit dark”): a note for each would never end.
             self._found(self.heard[1], text, ("severe",) if name == "listen_back" else ("severe", "medium"))
 

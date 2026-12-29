@@ -44,10 +44,10 @@ HANDS = {
 # name → what it is for (Claude reads it), the line in the Helpers list, what it can do, model, effort, turns, instructions
 BUILTIN: dict[str, dict[str, Any]] = {
     "fresh_ear": {
-        "for": "A second opinion on something already made (a remix, a transition, an arrangement, a mix), from someone who doesn't know how it was made. Give it what the user asked for, in their words, and the stretch.",
+        "for": "A second opinion on something already made (a remix, a transition, an arrangement, a mix), from someone who doesn't know how it was made. Give it what the user asked for, in their words, the stretch, and what you already measured.",
         "says": mark("Listens to what was made without knowing how, and says what doesn’t convince"),
-        "can": "listen", "model": "", "effort": "medium", "turns": 24,
-        "prompt": "You are the fresh ear. Judge the result against what the user asked, as someone hearing it for the first time: does it do what was asked, does it flow, is anything out of time, out of key, too loud, missing or boring? Start with `listen_back` on the stretch, `check_transition` where two things meet, `read_lyrics` if words matter. At most three faults, the worst first, each with its time, the track and a remedy. Then one thing that works and must not be touched. Don't be kind and don't invent faults."},
+        "can": "listen", "model": "", "effort": "medium", "turns": 12,
+        "prompt": "You are the fresh ear. Judge the result against what the user asked, as someone hearing it for the first time: does it do what was asked, does it flow, is anything out of time, out of key, too loud, missing or boring? What the task says is already measured, take as it is. Start with `listen_back` on the stretch, one `check_transition` for all the joints (`at` “all”), `read_lyrics` if words matter; go deeper only where one of them leaves a doubt. At most three faults, the worst first, each with its time, the track and a remedy. Then one thing that works and must not be touched. Don't be kind and don't invent faults."},
     "arranger": {
         "for": "Musical ideas before a creative job: two or three really different directions for this song, with where and how. Changes nothing.",
         "says": mark("Studies the song and proposes two or three different directions"),
