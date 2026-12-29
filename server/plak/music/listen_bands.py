@@ -120,6 +120,11 @@ def deviations(levels: np.ndarray, target: np.ndarray) -> dict[str, float]:
     return {b.name: round(float(off[_inside(b)].mean()), 1) for b in BANDS}
 
 
+def rise(levels: np.ndarray, before: np.ndarray, gain: float) -> dict[str, float]:
+    """How much louder each band is in itself, whatever the others do. `gain`: what the master adds to all of them, less what its limiter takes."""
+    return {b.name: float((levels - before - gain)[_inside(b)].mean()) for b in BANDS}
+
+
 def limits(band: Band, genre: str, released: bool = False) -> tuple[float, float | None]:
     """`released`: made of pieces of records. Those of today go 13-20 dB over the curve in the sub and up to 13 at the top: it was measured up to 2010."""
     extra = 11.0 if released and band.name == "sub" else 4.0 if released and band.low >= 5000 else 3.0 if genre_of(genre) in ("elettronica", "hiphop") and band.high <= 150 else 0.0

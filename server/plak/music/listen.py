@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Lock
 from typing import Any
 
@@ -46,14 +46,15 @@ def report(
     sections: list[dict[str, Any]] | None = None, chords: list[dict[str, Any]] | None = None,
     genre: str | None = None, master: dict[str, Any] | None = None, partial: bool = False, section: bool = False,
     original: dict[str, Any] | None = None, dry: Callable[[], np.ndarray] | None = None, loose: float | None = None,
-    released: bool = False,
+    released: bool = False, lead: Callable[[], tuple[float, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Ascolta `audio` (float32, 48 kHz, stereo). `beats` e ogni altro tempo partono dall'inizio di `audio`.
 
     `start`: dove comincia `audio` nel brano (per dire il momento giusto). `tracks`: elenco di
     `{id,name,role,audio,notes?,clips?}`, con `audio` array o funzione. `partial`: si ascoltano solo
     alcune tracce, quindi niente giudizi sul mix. `genre`: curva del timbro (vedi `listen_bands`).
-    `original`: `hear` renders the imported recording over the same stretch and its vocals alone; what was already so there is no fault.
+    `original`: `hear` renders the imported recording over the same stretch and its vocals alone; what was already so there is no fault. The rest is in `listen_project._original`.
+    `lead`: the seconds before the stretch and each track over them.
     `dry`: renders the mix without the limiter; `loose`: the master volume, if it is enough to add up the tracks instead.
     `released`: made of pieces of records.
     """
@@ -127,7 +128,7 @@ def report(
     levels, full = bands.shape(spec)
     if untouched and level.integrated is not None:
         n = max((len(t.steps) for t in parts), default=0)
-        before = Before(level.integrated, levels, full, voice.total([t for t in parts if t.role == "vocals"], n), voice.total([t for t in parts if t.role != "vocals"], n))
+        before = Before(level.integrated, bands.third_octaves(spec), full, voice.total([t for t in parts if t.role == "vocals"], n), voice.total([t for t in parts if t.role != "vocals"], n))
 
     # il crepitio del vinile e la pioggia sono fatti di scatti: non sono difetti
     noise = {str(t.get("id") or t.get("name")) for t in tracks or [] if t.get("role") == "fx"}
@@ -181,7 +182,8 @@ def report(
             found.against(d_lufs, delta)
     if not comparable and full and not solo and length >= 8:
         found.balance(off, chosen, not parts or any(t.role in ("mix", "vocals", *per_track.DRUMS) for t in parts),
-                      bands.deviations(before.levels, bands.curve(chosen)) if before and before.full else None, released)
+                      bands.deviations(before.levels, bands.curve(chosen)) if before and before.full else None, released,
+                      bands.rise(bands.third_octaves(spec), before.levels, ((master or {}).get("gainDb") or 0.0) - (eaten[0] if eaten else 0.0)) if before else None, bool((original or {}).get("lacking")))
 
     if mix_time:
         metrics["grid"] = {"onsetsOnGridPct": round(mix_time.on_grid * 100), "offsetMs": _r(mix_time.offset_ms)}
@@ -205,7 +207,7 @@ def report(
         found.sibilance(parts)
         found.masking(masks)
         if not solo:
-            _voices(found, metrics, parts, before, sections or [], section, untouched)
+            _voices(found, metrics, parts, before, sections or [], section, untouched, original or {}, lead)
         if lines is not None:
             found.timing(_late(parts, lines))
         if key:
@@ -223,10 +225,11 @@ def report(
 class Before:
     """The recording the song was imported from, over the same stretch."""
     lufs: float | None
-    levels: np.ndarray
+    levels: np.ndarray            # third octaves, dB
     full: bool
     voice: np.ndarray | None      # K-weighted energy every 100 ms: the vocals, and all the rest
     rest: np.ndarray | None
+    bed: np.ndarray | None = None     # the rest again, following the backing of now and not the vocals; NaN where nobody knows. None: `rest`
 
 
 SAME = "same"
@@ -234,21 +237,40 @@ SAME = "same"
 
 def _before(original: dict[str, Any]) -> Before | str | None:
     if known := per_track.recall(original.get("kept")):
-        return Before(**{f: known.get(f) for f in ("lufs", "levels", "full", "voice", "rest")})
+        return Before(**{f: known.get(f) for f in ("lufs", "levels", "full", "voice", "rest", "bed")})
     if (heard := original["hear"]()) is None:
         return SAME
-    whole, voice = heard
-    whole = as_stereo(whole)
+    sung, rest = _split(*heard, warped := bool(original.get("warped")))
+    other = original["bed"]() if original.get("bed") else heard
+    whole = as_stereo(original["tone"]() if original.get("tone") else other[0])
+    if original.get("at") and not original.get("tone"):      # the silence where nobody knows would lower the average
+        whole = np.concatenate([whole[max(0, round(a * SAMPLE_RATE)):max(0, round(b * SAMPLE_RATE))] for a, b in original["at"]])
     level = meter.loudness(whole)
     if level.integrated is None:
         return None
-    levels, full = bands.shape(bands.spectrum(meter.mono(whole)))
-    if voice is None:
-        return Before(level.integrated, levels, full, None, None)
-    voice = as_stereo(voice)
-    found = Before(level.integrated, levels, full, meter.loudness(voice).steps, meter.loudness(whole - voice).steps)
+    spec = bands.spectrum(meter.mono(whole))
+    found = Before(level.integrated, bands.third_octaves(spec), bands.shape(spec)[1], sung, rest,
+                   None if rest is None else _only(_split(*other, warped)[1] if other is not heard else rest, original.get("at")))
     per_track.keep(original.get("kept"), vars(found))
     return found
+
+
+def _split(whole: np.ndarray, voice: np.ndarray | None, warped: bool = False) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """K-weighted energy of the vocals and of all the rest. `warped`: stretched or transposed apart, the two waveforms no longer subtract."""
+    if voice is None:
+        return None, None
+    whole, voice = as_stereo(whole), as_stereo(voice)
+    sung = meter.loudness(voice).steps
+    return sung, np.maximum(meter.loudness(whole).steps - sung, 0) if warped else meter.loudness(whole - voice).steps
+
+
+def _only(steps: np.ndarray, at: list[tuple[float, float]] | None) -> np.ndarray:
+    """`steps` in the stretches `at` (None: everywhere), NaN elsewhere."""
+    out = steps if at is None else np.full(len(steps), np.nan)
+    for a, b in at or []:
+        i, j = max(0, round(a * 10)), max(0, round(b * 10))
+        out[i:j] = steps[i:j]
+    return out
 
 
 def _eaten(free: meter.Loudness, now: meter.Loudness, gain: float = 0.0) -> tuple[float, float]:
@@ -262,13 +284,15 @@ def _eaten(free: meter.Loudness, now: meter.Loudness, gain: float = 0.0) -> tupl
 
 
 def _voices(found: Findings, metrics: dict[str, Any], parts: list[per_track.Track], before: Before | None,
-            sections: list[dict[str, Any]], section: bool, untouched: bool) -> None:
+            sections: list[dict[str, Any]], section: bool, untouched: bool, original: dict[str, Any], lead: Callable[[], tuple[float, dict[str, Any]]] | None) -> None:
     sung = [t for t in parts if t.role == "vocals" and t.lufs is not None]
     rest = [t for t in parts if t.role != "vocals" and t.lufs is not None]
     n = max(len(t.steps) for t in parts)
     if sung and rest:
         now = voice.balance(voice.total(sung, n), voice.total(rest, n))
         then = voice.balance(before.voice, before.rest) if before and before.voice is not None else None
+        if then is not None and "known" in original:
+            then = voice.comparable(then, sung, original["known"], n)
         rows = voice.by_section(now, then, sections, n / 10)
         metrics["vocals"] = [{"section": r["label"], "start": _r(r["start"] + found.clock.start), "db": _r(r["db"]), "worstDb": _r(r["worst"]),
                               "worstAt": _r(r["at"] + found.clock.start), "originalDb": None if untouched else _r(r["original"])} for r in rows]
@@ -276,7 +300,29 @@ def _voices(found: Findings, metrics: dict[str, Any], parts: list[per_track.Trac
     if rest:
         beats = np.diff(found.clock.downbeats)
         bar = float(np.median(beats)) if len(beats) else 2.0
-        found.holes(voice.holes(rest, sung, n, bar, before.rest if before else None, not section), bar)
+        then, early = (before.rest if before.bed is None else before.bed) if before else None, 0
+        if lead and voice.opens_low(rest, n):
+            seconds, heard = lead()
+            early = int(seconds * 10)
+            longer = lambda t: replace(t, steps=np.concatenate([_steps(heard.get(t.id), early), t.steps]))
+            parts, n = [longer(t) for t in parts], n + early
+            sung, rest = [t for t in parts if t.role == "vocals"], [t for t in parts if t.role != "vocals"]
+            if untouched:
+                then = voice.total(rest, n)
+            elif then is not None:
+                whole, alone, at = original["before"](found.clock.start - seconds) if "before" in original else (None, None, [])
+                bed = _split(whole, alone, bool(original.get("warped")))[1]
+                then = np.concatenate([_only(_steps(None, early) if bed is None else _fit(bed, early), at), then])
+        holes = voice.holes(rest, sung, n, bar, then, not section)
+        found.holes([replace(h, start=h.start - early / 10, end=h.end - early / 10) for h in holes if h.end > early / 10 + 1], bar)
+
+
+def _fit(steps: np.ndarray, n: int) -> np.ndarray:
+    return np.concatenate([np.zeros(max(0, n - len(steps))), steps[len(steps) - min(n, len(steps)):]])
+
+
+def _steps(audio: np.ndarray | None, n: int) -> np.ndarray:
+    return np.zeros(n) if audio is None else _fit(meter.loudness(as_stereo(audio)).steps, n)
 
 
 def _off(place: float, step: float) -> float:

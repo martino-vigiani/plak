@@ -65,6 +65,21 @@ def balance(voice: np.ndarray, backing: np.ndarray) -> Balance:
     return Balance(starts / 10, out, mid)
 
 
+def comparable(then: Balance, sung: list[Track], known: dict[str, list[tuple[float, float]]], n: int) -> Balance:
+    """`then` only where who sings now is who sang in the recording."""
+    strange, every = np.zeros(n), total(sung, n)
+    for t in sung:
+        steps = total([t], n)
+        for a, b in known.get(t.id, []):
+            steps[max(0, round(a * 10)):max(0, round(b * 10))] = 0
+        strange += steps
+    db = then.db.copy()
+    for i, a in enumerate((then.at * 10).astype(int)):
+        if strange[a:a + WINDOW].sum() > 0.2 * every[a:a + WINDOW].sum():
+            db[i] = np.nan
+    return Balance(then.at, db, then.mid)
+
+
 def _median(x: np.ndarray) -> float | None:
     x = x[np.isfinite(x)]
     return float(np.median(x)) if len(x) else None
@@ -84,8 +99,9 @@ def by_section(now: Balance, then: Balance | None, sections: list[dict[str, Any]
             continue
         values = now.db[inside]
         worst = int(np.argmin(values))
+        was = then.db[inside] if then is not None and len(then.db) == len(now.db) else np.zeros(0)
         rows.append({"label": label, "start": a, "db": float(np.median(values)), "worst": float(values[worst]), "at": float(now.at[inside][worst]),
-                     "original": _median(then.db[inside[:len(then.db)].nonzero()[0]]) if then is not None and len(then.db) == len(now.db) else None})
+                     "original": _median(was) if np.isfinite(was).sum() > 0.5 * len(values) else None})
     return rows
 
 
@@ -141,10 +157,22 @@ def _smooth(power: np.ndarray, size: int) -> np.ndarray:
     return np.convolve(power, np.ones(size) / size, "same") if len(power) >= size else power
 
 
+def _drop(power: np.ndarray, at: int) -> float:
+    """dB between what comes before `at` and what comes after; NaN if part of it is unknown."""
+    return float(np.median(_db(_smooth(power, 10))[:at]) - _db(power[at:].mean())) if np.isfinite(power).all() else np.nan
+
+
+def opens_low(backing: list[Track], n: int) -> bool:
+    """The backing is down at some point of the first seconds: whether it has just stopped, only what comes before can say."""
+    level = _db(_smooth(total(backing, n), 10))
+    return bool(level[5:BEFORE + 20].min(initial=np.inf) < np.percentile(level, 80) - ENTRY + 2)
+
+
 def holes(backing: list[Track], vocals: list[Track], n: int, bar: float, before: np.ndarray | None, whole: bool) -> list[Hole]:
-    """Where the backing goes away for a while, unless the original does the same there. The end of a song is not a hole."""
+    """Where the backing goes away for a while, unless the original does the same there (NaN: unknown). The end of a song is not a hole."""
     bed = total(backing, n)
-    level, then = _db(_smooth(bed, 10)), None if before is None else _db(_smooth(before[:n], 10))
+    level = _db(_smooth(bed, 10))
+    then = None if before is None else before[:n]
     out, i, least = [], 20, max(15, int(bar * 9))
     while i < n:
         base = float(np.median(level[max(0, i - BEFORE):i]))
@@ -157,11 +185,12 @@ def holes(backing: list[Track], vocals: list[Track], n: int, bar: float, before:
         if j - i >= least and j - i <= max(160, bar * 80) and not (whole and j >= n - 20):
             fall = base - float(_db(bed[i:j].mean()))
             enters = next((v for v in vocals if _enters(v, i, j)), None)
-            same = then is not None and j <= len(then) and float(np.median(then[max(0, i - BEFORE):i]) - np.median(then[i:j])) >= fall - 3
+            # measured in the same way, and past 20 dB it is silence in both
+            same = then is not None and j <= len(then) and _drop(then[max(0, i - BEFORE):j], i - max(0, i - BEFORE)) >= min(fall, 20) - 3
             if fall >= (ENTRY if enters else FALL) and not same:
                 a = max(0, i - BEFORE)
                 gone = [t for t in backing if t.steps[a:i].mean() > 0.05 * bed[a:i].mean() and t.steps[i:j].mean() < 0.05 * t.steps[a:i].mean()]
-                if len(gone) > 1 or any(t.role in LOW for t in gone):       # a pause in a piano solo is no hole
+                if len(gone) > 1 or any(t.role in LOW and not t.struck for t in gone):       # a pause in a piano solo is no hole
                     out.append(Hole(i / 10, j / 10, fall, gone, enters))
         i = j + 1
     return sorted(out, key=lambda h: (h.enters is None, -h.db))
