@@ -19,7 +19,8 @@ Not a touch-up: a whole arrangement, in a variant. First `manage_saved`: the sav
 
 - **one moment to remember**, and something in it never heard before in the song;
 - **every layer has a job**: hold, run, sing high, add weight, mark the points, prepare. Three parts that enter together and stay the same are a pad, not an arrangement;
-- the choruses are a staircase, the verse breathes, the ending is its own (few parts, the last chord on the true bass). If the first part stays as it was, its start has one sign of what will come;
+- **leave it bare more than you dare**: about a third of the song has nothing new in it, above all the first half of each verse, and even at the top no more than 8 new parts sound together, for a few seconds. New parts almost everywhere in `layer_map` mean: take some out;
+- the choruses are a staircase, the ending is its own (few parts, the last chord on the true bass). If the first part stays as it was, its start has one sign of what will come;
 - sampled instruments for what has notes (`find_instruments` “choir”, “strings”, “bells”), `sounds` for risers, impacts, tremolos;
 - **bring them forward**: new layers come out too shy. If the hits have no room, 2 dB off the master;
 - **check with the map**: `custom_tools` `run` `layer_map`. Entries are staggered, and the moment you chose is visible.
