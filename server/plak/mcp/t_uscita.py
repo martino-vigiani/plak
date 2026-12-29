@@ -244,8 +244,8 @@ def _result(job: dict[str, Any]) -> str:
     lines = [f"Job finished ({job['type']})."]
     if pid := result.get("projectId"):
         born = job["type"] in ("import.url", "import.file") and job.get("chat") == os.environ.get("PLAK_CHAT_PROGETTO")
-        studio.arrived(pid) if born else studio.worked(pid, show=True)     # in chat può essere un lavoro di un'altra conversazione
-        lines.append(f"Project {pid}" + ("." if pid == studio.current else ", not the one you are working on: to switch to it `manage_projects` “open”."))
+        where = studio.arrived(pid) if born else studio.worked(pid, show=True)     # in chat può essere un lavoro di un'altra conversazione
+        lines.append(f"Project {pid}" + (f". {where}" if where else "." if pid == studio.current else ", not the one you are working on: to switch to it `manage_projects` “open”."))
     lines += [fmt.clean(line, 300) for line in _flat({k: v for k, v in result.items() if k != "projectId"})[:20]]
     lines.append("Check with `read_project`, then `listen_back`.")
     return "\n".join(lines)
