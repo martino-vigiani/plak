@@ -19,6 +19,7 @@ from plak.core.models import SAMPLE_RATE
 from . import listen_harmony as harmony
 from . import listen_meter as meter
 from . import listen_timing as timing
+from . import listen_tuning as tuning
 
 FRAME = 2400                                          # 100 ms a 24 kHz
 EDGES = np.array([30, 45, 60, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
@@ -47,6 +48,8 @@ class Track:
     bass_loss_db: float              # quanto calano i bassi sommando L+R
     bass_share_db: float
     gain_db: float | None = None     # il volume di adesso, se si conosce
+    bend: np.ndarray | None = None   # like `chroma`, as vectors: where each pitch falls between two semitones
+    ticks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))     # clicks of the track alone: second, size
     steps: np.ndarray = field(default_factory=lambda: np.zeros(0))     # K-weighted energy, one value every 100 ms
     place: float | None = None       # ms away from the other stems of the same recording; None: not a stem, or unknown
     settled: bool = False            # a stem at its own pitch, next to the recording it comes from
@@ -104,9 +107,10 @@ def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
     bass_loss, bass_share, _ = meter.bass(audio)
     level = meter.loudness(audio)
+    chroma, bend = harmony.pitches(mono24) if role in PITCHED else (None, None)
     return Track(
         **_who(source), lufs=level.integrated, peak_db=meter.db(peak ** 2), energy=energy,
-        chroma=harmony.chroma(mono24) if role in PITCHED else None,
+        chroma=chroma, bend=bend, ticks=np.zeros((0, 2)) if role in DRUMS or role == "fx" else tuning.ticks(audio),
         attacks=timing.attack_times(mono24) if role in RHYTHMIC else np.zeros(0),
         sibilance_db=_sibilance(energy) if role == "vocals" else None,
         wave=wave(audio), bass_loss_db=bass_loss, bass_share_db=bass_share, steps=level.steps,
@@ -134,7 +138,7 @@ def keep(path: Path | None, found: dict[str, Any]) -> None:
         write_atomic(path, out.getvalue())
 
 
-KEPT = ("lufs", "peak_db", "energy", "chroma", "attacks", "sibilance_db", "wave", "bass_loss_db", "bass_share_db", "steps")
+KEPT = ("lufs", "peak_db", "energy", "chroma", "bend", "ticks", "attacks", "sibilance_db", "wave", "bass_loss_db", "bass_share_db", "steps")
 
 
 def analyse_all(sources: list[dict[str, Any]], pool: Executor, probe=None) -> list[Track]:

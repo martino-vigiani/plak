@@ -19,7 +19,7 @@ def _measures(metrics: dict[str, Any]) -> str:
     """Una riga per gruppo; difetti a zero ed elenchi vuoti non si scrivono, e chi tace in quel tratto sta in fondo, tutto insieme."""
     rows, lone, silent = [], [], []
     for key, value in metrics.items():
-        if key in ("vocals", "masking", "durationS", "dc"):     # said on their own, or in the findings
+        if key in ("vocals", "masking", "durationS", "dc", "notListed"):     # said on their own, or in the findings
             continue
         if isinstance(value, dict):
             inside = []
@@ -160,6 +160,8 @@ async def ascolta(start: str = "", end: str = "", track: list[str] | None = None
     lines.append("Things to know:" if findings else "No problems reported.")
     for item in findings:
         lines.append(f"- {fmt.finding(item)}")
+    if left := (report.get("metrics") or {}).get("notListed"):
+        lines.append(f"- {len(left)} smaller ones without their fix: {' '.join(fmt.clean(x, 120) for x in left)}")
     lines.append(_measures(report.get("metrics") or {}))
     return ["\n".join(lines), *_images(report.get("images"), images)]
 
