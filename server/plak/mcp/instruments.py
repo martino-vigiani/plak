@@ -33,8 +33,11 @@ def family_name(item: dict[str, Any]) -> str:
 
 
 def in_family(item: dict[str, Any], wanted: str) -> bool:
-    """La famiglia chiesta, in inglese o in italiano, anche a metà. L'inizio dell'id vale come nome: “drums” sono le “Drum kits”."""
-    return any(fold(wanted).rstrip("s") in fold(name) for name in (item.get("family") or "", family_name(item), item["id"].partition(".")[0]))
+    """La famiglia chiesta, in inglese o in italiano, anche a metà."""
+    from plak.instruments.catalog import FAMIGLIE_EN
+
+    family = item.get("family", "")
+    return any(fold(wanted) in fold(name) for name in (family, family_name(item), FAMIGLIE_EN.get(family, "")))
 
 
 def english(item: dict[str, Any]) -> str:
