@@ -20,7 +20,6 @@ _DROP = 2.0                          # attacks against that end a stretch
 _ELSEWHERE = 8                       # attacks outside the stretch that make a habit
 _SLOW = {"bass", "strings", "winds", "pad", "other"}     # their attack is read late when it is slow, all along
 _DOUBT = 0.4                         # late by one amount or early by another: less than this does not tell which
-_SEAM = 0.12                         # what an attack doubled or missing at the edges takes away: all of them (3) do not settle a doubt by themselves
 _HOP = 4096 / 24_000                 # seconds between two columns of `listen_harmony.chroma`; the first is centred there too
 
 
@@ -165,7 +164,7 @@ class _Guess:
     @property
     def total(self) -> float:
         gain = lambda x: x[1] - x[0]
-        return gain(self.with_others) + (gain(self.habit) + gain(self.bar) if self.habit else gain(self.eighths)) - _SEAM * min(self.seams, 3)
+        return gain(self.with_others) + (gain(self.habit) + gain(self.bar) if self.habit else gain(self.eighths)) - 0.2 * min(self.seams, 3)
 
     @property
     def rank(self) -> float:
