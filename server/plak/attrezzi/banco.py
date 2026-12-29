@@ -93,7 +93,7 @@ class Banco:
 
     def _once(self, name: str, **data: Any) -> Any:
         """Each question goes to the other side: a program that asks “bar 9” for every note would spend minutes on it."""
-        key = (name, *data.items())
+        key = (name, repr(data))
         if key not in self._known:
             self._known[key] = self._chiama(name, progetto=self._id, **data)
         return self._known[key]
