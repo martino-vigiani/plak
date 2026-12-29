@@ -200,3 +200,21 @@ def test_stopped_during_the_second_look_the_first_answer_stands():
     says("e", {"type": "text", "text": "About the new mess"})
     t.settle()
     assert t.answer.strip() == "About the new mess"     # the draft answered another message
+
+
+def test_an_answer_that_is_only_announced_is_asked_for(song):
+    r = review.Review(song)
+    empty = "Ho finito la nuova base e controllato la voce; ora ti scrivo il riepilogo."  # it
+    assert "only announces the answer" in r.note(empty)
+    assert r.note(empty) == ""      # once: then it stays as it is
+    for whole in ("Ora la voce sta sopra la base nel [ritornello](plak:0:20-0:35).", empty + "\n\nOra la voce è più avanti.",  # it
+                  "Vuoi che ti riassumo il testo della seconda strofa?", "The song is about leaving home.", ""):  # it
+        assert review.Review(song).note(whole) == ""
+    assert review.promised("Checks done. Now I’ll write the summary.") and not review.promised("The voice is louder now.")
+
+
+def test_both_notes_go_together(song):
+    r = review.Review(song)
+    effect(song)
+    note = r.note("Fatto, ora ti riassumo.")  # it
+    assert "after you last listened" in note and "only announces" in note

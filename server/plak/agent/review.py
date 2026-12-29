@@ -1,4 +1,4 @@
-"""Before an answer is final: is it true for the song as it is now? At most one note for each request, and never on a question."""
+"""Before an answer is final: is it true for the song as it is now? And is it there? At most one note of each kind for each request."""
 from __future__ import annotations
 
 import hashlib
@@ -20,6 +20,8 @@ PLAYS = {"generate_audio", "add_accompaniment", "convert_track"}      # their jo
 _MEASURES = re.compile(r"\bo\.(?:level|audio|timeline|levels|words)\b")
 _LEFT = re.compile(r"^- \[(severe|medium)\] (.+)$", re.M)
 WOVEN = re.compile(r"Job finished \(remix\)")      # `wait_for_job`
+# “Checks done, now I'll write the summary.” and nothing after it: in the languages people write to it most
+_PROMISE = re.compile(r"\b(?:riepilog|riassum|summar|resum|résum|zusammenfass)|\b(?:ora|adesso) ti (?:scrivo|dico|racconto)|\bsum (?:it )?up\b|\bnow (?:i'll|i will|let me) (?:write|tell)", re.I)  # it
 _JOB = re.compile(r'`wait_for_job` with job="(\w+)"')
 
 
@@ -46,6 +48,12 @@ def sound(project_id: str | None) -> tuple[int, str]:
     return (project.revision, _sound(project)) if project else (0, "")
 
 
+def promised(answer: str) -> bool:
+    """It says the answer is coming, and it is not there."""
+    text = answer.strip()
+    return len(text) < 260 and "](" not in text and "\n\n" not in text and "?" not in text and bool(_PROMISE.search(text.replace("’", "'")))
+
+
 NEVER = (-1, "")      # nobody has heard it, and all of it is Claude's
 
 
@@ -56,7 +64,7 @@ class Review:
         self.faults: list[tuple[str, str]] = []     # with how the song sounded then: one that has changed since is another matter
         self.checks: dict[str, str] = {}        # checks of this song still running, with how it sounded when they started
         self.authors = {"claude"}
-        self.sent = False
+        self.sent = self.asked = False
 
     def _here(self, ref: str) -> bool:
         """Whether the `project` of a tool is this one."""
@@ -109,6 +117,9 @@ class Review:
             log.exception("chat: the answer could not be reviewed")
             out = ""
         self.sent = self.sent or bool(out)
+        if not self.asked and promised(answer):
+            self.asked = True
+            out = "\n".join(x for x in (out, "Your last message only announces the answer: the user reads nothing else.") if x)
         return out and f"<plak_check>Automatic note from Plak, not a message from the user.\n{out}\nThen write the whole final answer again, short, without mentioning this note: only that one is read.</plak_check>"
 
     def _note(self) -> str:
