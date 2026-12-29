@@ -93,3 +93,33 @@ def test_recordings_effects_and_new_tracks(store):  # noqa: F811
     more = {"op": "track.add", "track": {"name": "New", "kind": "audio", "clips": [{"assetId": tone, "start": 4, "duration": 4}]}}
     assert tried(more, a=0, b=4) == [] and tried(more)[0].startswith("New: adesso lì suona")
     assert tried({"op": "master.update", "patch": {"gainDb": -3}}) == ["master: volume -3.0 dB"]
+
+
+def test_a_doubled_part_is_a_change():
+    pasted = [Clip(duration=16, notes=notes(*TUNE)), Clip(duration=16, notes=notes(*TUNE))]
+    for new in (song([Clip(duration=16, notes=notes(*TUNE, *TUNE))]), song(pasted), song([Clip(duration=16, notes=notes(*TUNE, TUNE[20]))])):
+        for one, two in ((song(), new), (new, song())):
+            rows = kept.changes(one, two, 0, 16, played)
+            assert len(rows) == 1 and "note, la prima a" in rows[0], rows
+        assert kept.changes(new, new.model_copy(deep=True), 0, 16, played) == []
+
+
+def split(old, cut, **more):
+    """The notes of the first track from `cut` on go to a new one."""
+    first, bass = old.tracks
+    there = first.model_copy(update={"id": "trk_new", "name": "Keys 2", "clips": [Clip(duration=16, notes=notes(*(x for x in TUNE if cut(x))))], **more})
+    here = first.model_copy(update={"clips": [Clip(duration=16, notes=notes(*(x for x in TUNE if not cut(x))))]})
+    return old.model_copy(update={"tracks": [here, bass, there]})
+
+
+def test_notes_moved_to_a_new_track_are_no_change():
+    for cut in (lambda x: x[1] >= 8, lambda x: x[0] == 62, lambda x: True):
+        for ids in (None, ["trk_a"], ["trk_a", "trk_new"], ["trk_new"]):
+            assert kept.changes(song(), split(song(), cut), 0, 16, played, ids) == []
+    # but not if they sound otherwise there, if some get lost, or if another track changes too
+    assert len(kept.changes(song(), split(song(), lambda x: x[1] >= 8, gain_db=3), 0, 16, played)) == 2
+    assert len(kept.changes(song(), split(song(), lambda x: x[1] >= 8, clips=[Clip(duration=16, notes=notes(*TUNE[17:]))]), 0, 16, played)) == 2
+    new = split(song(), lambda x: x[1] >= 8)
+    new.tracks[1] = new.tracks[1].model_copy(update={"gain_db": -3})
+    rows = kept.changes(song(), new, 0, 16, played)
+    assert len(rows) == 1 and rows[0].startswith("Bass: volume -3.0 dB")

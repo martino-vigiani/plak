@@ -15,6 +15,8 @@ TICK = 0.004        # s: under this two notes start together
 RING = 0.25         # s: a note that began earlier counts if it holds this long inside the stretch
 EDGE = 0.1          # s: a crossfade over the border, or a hit just before it, belongs to whoever is next door
 DB = 0.05
+MICRO = 0.0025     # s: a little more than the fade the engine gives to a cut edge
+LINEAR = {"eq", "filter", "reverb", "delay", "chorus", "tremolo", "width"}      # effects that give the same on a part whole or in pieces
 
 
 class Note(NamedTuple):
@@ -45,12 +47,16 @@ def pairs(old: Project, new: Project) -> list[tuple[Track | None, Track | None]]
 
 def changes(old: Project, new: Project, a: float, b: float, render: Callable[..., np.ndarray], ids: list[str] | None = None) -> list[str]:
     """One line for each track that is not what it was between `a` and `b`; `ids` are of the new version, None is everything."""
-    rows = [(x, y) for x, y in pairs(old, new) if ids is None or (y and y.id in ids)]
-    out = []
-    for x, y in rows:
-        if not (told := _track(old, x, new, y, a, b)):
+    rows = [(x, y, told) for x, y in pairs(old, new) if (told := _track(old, x, new, y, a, b))]
+    out, moved = [], {}
+    for k, (x, y, told) in enumerate(rows):
+        if ids is not None and not (y and y.id in ids) or not (where := _heard(old, [x], new, [y], a, b, render)):
             continue
-        if where := _heard(old, x, new, y, a, b, render):
+        if k not in moved:      # a part split over more tracks, or moved to another one: together they may still be what it was
+            family = _family(old, new, rows, k, a, b)
+            xs, ys = ([rows[i][side] for i in family] for side in (0, 1))
+            moved |= dict.fromkeys(family, len(family) > 1 and (_shared(old, xs, new, ys, a, b) or not _heard(old, xs, new, ys, a, b, render)))
+        if not moved[k]:
             out.append(f"{(y or x).name}: {', '.join(told)} ({where})")
     if ids is None and (told := _master(old, new)):
         out.append(told)
@@ -84,6 +90,32 @@ def _track(old: Project, x: Track | None, new: Project, y: Track | None, a: floa
             if pair and _track(old, pair[0], new, pair[1], a, b, deep=False):
                 out.append(lang.t("it ducks under “{name}”, which changed##change", name=pair[1].name))
     return out
+
+
+def _family(old: Project, new: Project, rows: list[tuple[Track | None, Track | None, list[str]]], k: int, a: float, b: float) -> list[int]:
+    """The changed tracks that passed notes or recordings to each other, `k` included."""
+    def matter(p: Project, t: Track | None) -> set[Any]:
+        if not on(p, t):
+            return set()
+        return {(n.pitch, round(n.start, 2)) for n in _inside(_notes(t), a, b)} if t.kind == "midi" else {q.source[0] for q in _pieces(t) if q.start < b and q.end > a}
+
+    was, now = [matter(old, x) for x, _, _ in rows], [matter(new, y) for _, y, _ in rows]
+    out = [k]
+    for i in out:       # it grows while it is read
+        out += [j for j in range(len(rows)) if j not in out and (was[i] & now[j] or was[j] & now[i])]
+    return out
+
+
+def _shared(old: Project, xs: list[Track | None], new: Project, ys: list[Track | None], a: float, b: float) -> bool:
+    """The same notes on tracks that all sound the same, whoever plays them: no render, because two takes of a sampled hit differ a little."""
+    xs, ys = [t for t in xs if on(old, t)], [t for t in ys if on(new, t)]
+    if not xs or not ys or any(t.kind != "midi" or any(e.enabled and e.type not in LINEAR for e in t.effects) for t in (*xs, *ys)):
+        return False
+    one = xs[0]
+    if any((t.instrument, t.instrument_params) != (one.instrument, one.instrument_params) or _effects(one, t, a, b) or _moved(_lane(one, "gainDb"), _lane(t, "gainDb"), a, b, DB, -60)
+           or _moved(_lane(one, "pan"), _lane(t, "pan"), a, b, 0.01) for t in (*xs[1:], *ys)):
+        return False
+    return not _music(*(one.model_copy(update={"clips": [c for t in side for c in t.clips]}) for side in (xs, ys)), a, b)
 
 
 def _plays(t: Track, a: float, b: float) -> bool:
@@ -145,7 +177,7 @@ def _music(x: Track, y: Track, a: float, b: float) -> list[str]:
 
 
 def _odd(some: list[Note], others: list[Note], a: float, b: float) -> list[Note]:
-    """The notes of `some` that `others` does not play the same way. One already ringing at `a` only has to be there."""
+    """The notes of `some` that `others` does not play the same way, one for one: a note doubled is louder. One already ringing at `a` only has to be there."""
     by: dict[float, list[Note]] = {}
     for n in others:
         by.setdefault(n.pitch, []).append(n)
@@ -154,7 +186,15 @@ def _odd(some: list[Note], others: list[Note], a: float, b: float) -> list[Note]
         begins = n.start < a - TICK and m.start < a - TICK or abs(n.start - m.start) <= TICK
         return begins and abs(min(n.end, b) - min(m.end, b)) <= 0.02 and abs(n.velocity - m.velocity) <= 0.02 and abs(n.gain - m.gain) <= DB
 
-    return [n for n in some if not any(same(n, m) for m in by.get(n.pitch, []))]
+    out = []
+    for n in some:
+        left = by.get(n.pitch, [])
+        k = next((i for i, m in enumerate(left) if same(n, m)), None)
+        if k is None:
+            out.append(n)
+        else:
+            left.pop(k)
+    return out
 
 
 def _fades(t: Track, a: float, b: float) -> list[tuple[float, float]]:
@@ -210,15 +250,19 @@ def _master(old: Project, new: Project) -> str:
 
 # --- the sound ---
 
-def _heard(old: Project, x: Track | None, new: Project, y: Track | None, a: float, b: float, render: Callable[..., np.ndarray]) -> str:
+def _heard(old: Project, xs: list[Track | None], new: Project, ys: list[Track | None], a: float, b: float, render: Callable[..., np.ndarray]) -> str:
     """Where the difference can be heard, empty if nowhere."""
-    def play(p: Project, t: Track | None) -> np.ndarray:
-        end = min(b, p.duration)
-        return render(p, a, end, track_ids=[t.id], apply_master=False) if on(p, t) and end > a else np.zeros((0, 2), np.float32)
+    def play(p: Project, tracks: list[Track | None]) -> np.ndarray:
+        end, ids = min(b, p.duration), [t.id for t in tracks if on(p, t)]
+        return render(p, a, end, track_ids=ids, apply_master=False) if ids and end > a else np.zeros((0, 2), np.float32)
 
-    one, two = play(old, x), play(new, y)
+    one, two = play(old, xs), play(new, ys)
     n, block = max(len(one), len(two)), SAMPLE_RATE // 4
     one, two = (np.pad(v, ((0, n - len(v)), (0, 0))) for v in (one, two))
+    if len(ys) > 1:     # a part cut over two tracks: each edge gets that fade, which on one track it would not
+        for t in (c.start + d for q in (*xs, *ys) if q for c in q.clips if c.asset_id for d in (0, c.duration)):
+            i, j = (max(0, round((t - a + d) * SAMPLE_RATE)) for d in (-MICRO, MICRO))
+            two[i:j] = one[i:j]
     size = lambda v: float(np.sqrt(np.mean(np.square(v, dtype=np.float64)))) if len(v) else 0.0  # noqa: E731
     least = max(3e-4, 0.01 * (size(one) or size(two)))      # what is written already differs: this only drops what nobody hears
     moved = [a + i / SAMPLE_RATE for i in range(0, n, block) if size(one[i:i + block] - two[i:i + block]) > least]
