@@ -313,3 +313,58 @@ def test_senza_punto_lo_chiede(bench):
     with pytest.raises(JobError, match="Quale punto"):
         seam_job(ctx)
     assert seam_job(ctx, cursor=4, read=False, around=3)["at"] == 4
+
+
+def test_all_the_joints_in_one_go(bench, monkeypatch):
+    from plak.mcp import t_verifica
+    from plak.remix import joints
+
+    heard = []
+
+    def recognise(audio, language="", hint="", progress=None, cancelled=None):
+        heard.append(len(audio) / SR)
+        return {"language": "it", "version": lyrics.VERSION, "lines": [], "words": []}
+
+    monkeypatch.setattr(lyrics, "recognise", recognise)
+    monkeypatch.setattr(lyrics, "ready", lambda: True)
+    joints._known.clear()
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.65), clip(bench.one, 24, 6)])
+    two = bench.track("Voce · Due", "vocals", [clip(bench.two, 12, 5)])
+    bench.track("Altro · Uno", "other", [clip(bench.asset(pad(40)), 0, 34)])
+    ctx = SimpleNamespace(store=bench.store, project_id=bench.p.id, cancelled=lambda: False, check=lambda: None, progress=lambda *_: None)
+    r = seam_job(ctx, every=True, around=4)["joints"]
+    assert [x["at"] for x in r] == [5.65, 12.0, 17.0, 24.0], r
+    assert len(heard) <= 3 and max(heard) > 12      # read together, not one by one
+    alone = seam.inspect(bench.store.get(bench.p.id), 5.65, 4, mixdown.render, lambda *a: recognise(*a))
+    assert [f["text"] for f in alone["faults"]] == [f["text"] for f in r[0]["faults"]]
+    # nothing has changed: from memory, also for a point written a little differently
+    before = len(heard)
+    again = seam_job(ctx, points=[5.0, 16.6], around=4)["joints"]
+    assert [x["at"] for x in again] == [5.65, 17.0] and all(x["again"] for x in again) and seam_job(ctx, at=24.5, around=4)["at"] == 24 and len(heard) == before
+    # a change far away leaves a joint as it was, one near it does not
+    clips = next(t for t in bench.store.get(bench.p.id).tracks if t.id == two).clips
+    bench.store.apply(bench.p.id, [{"op": "clip.update", "trackId": two, "clipId": clips[0].id, "patch": {"gainDb": -3}}])
+    assert [bool(x.get("again")) for x in seam_job(ctx, points=[17.0, 24.0], around=4, read=False)["joints"]] == [False, False]
+    assert not seam_job(ctx, at=17.0, around=4).get("again") and len(heard) > before
+    monkeypatch.setattr(t_verifica.studio, "project", lambda ref: bench.store.get(bench.p.id).json_dict())
+    text = t_verifica.show({"projectId": bench.p.id, "result": {"joints": r}})
+    assert "Joints listened to, words included: 4" in text and "- [" in text and len(text) < 1800, text
+
+
+def test_several_points_are_one_call(monkeypatch):
+    import asyncio
+
+    from plak.mcp import t_verifica
+
+    sent = []
+    monkeypatch.setattr(t_verifica.studio.demone, "ensure", lambda: None)
+    monkeypatch.setattr(t_verifica.studio, "project", lambda ref: {"id": "prj_a", "name": "A", "bpm": 120, "timeSignature": [4, 4], "sections": [], "duration": 99, "tracks": [], "downbeats": [], "beats": []})
+    monkeypatch.setattr(t_verifica.studio, "ui", lambda: {})
+    monkeypatch.setattr(t_verifica.studio, "start_job", lambda kind, params, pid: sent.append(params) or {"id": "job_1"})
+
+    async def follow(ctx, job):
+        return {"id": job, "status": "running", "progress": 0}
+    monkeypatch.setattr(t_verifica.studio, "follow", follow)
+    for at in ("all", "0:41.5, 1:08", "0:41,5"):
+        asyncio.run(t_verifica.verifica(None, at=at))
+    assert sent[0]["every"] and sent[1]["points"] == [41.5, 68] and sent[2]["at"] == 41.5
