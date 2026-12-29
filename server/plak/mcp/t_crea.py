@@ -45,10 +45,10 @@ async def _job(ctx: Context, kind: str, params: dict[str, Any], pid: str, below:
     check(job)
     if job["status"] != "done":
         return pending(job)
-    return await anyio.to_thread.run_sync(_new_track, pid, job.get("result") or {}, below)
+    return await anyio.to_thread.run_sync(_new_track, pid, job.get("result") or {}, below, kind == "accompany")
 
 
-def _new_track(pid: str, result: dict[str, Any], below: float | None = None) -> str:
+def _new_track(pid: str, result: dict[str, Any], below: float | None, new: bool) -> str:
     tracks_ = studio.project(pid)["tracks"]
     made = next((t for t in tracks_ if t["id"] == result.get("trackId")), tracks_[-1] if tracks_ else None)
     if not made:
@@ -57,16 +57,17 @@ def _new_track(pid: str, result: dict[str, Any], below: float | None = None) -> 
     what = f"{made.get('instrument')}, {notes} notes" if made["kind"] == "midi" else "audio"
     said = result.get("style")
     style = f", style {fmt.clean(next((k for k, v in STYLES.items() if v == said), said), 30)}" if said else ""
-    return "\n".join([f"Done: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}).", *_heard(pid, made, below), "Next: `listen_back`."])
+    return "\n".join([f"Done: {fmt.quote(made['name'], 40)} {made['id']} ({what}{style}).", *_heard(pid, made, below, new), "Next: `listen_back`."])
 
 
-def _heard(pid: str, made: dict[str, Any], below: float | None) -> list[str]:
-    """Where a part that was not written by hand came out: its level against the rest, and what is weak in its notes."""
+def _heard(pid: str, made: dict[str, Any], below: float | None, new: bool = False, matched: bool = True) -> list[str]:
+    """Where a part that was not written by hand came out: its level against the rest, and what is weak in its notes. `new`: it goes where its kind belongs;
+    one that takes the place of another stays as loud as that was (`matched`)."""
     if made["kind"] != "midi" or not made["clips"] or made.get("mute"):     # notes only taken down from a recording stay muted
         return []
     start, end = min(c["start"] for c in made["clips"]), max(c["start"] + c["duration"] for c in made["clips"])
     item = next((i for i in instruments.catalog() if i["id"] == made.get("instrument")), None)
-    return [x for x in (levels.place(pid, made["id"], start, end, below, move=False), levels.remarks(pid, made["id"], start, end, item)) if x]
+    return [x for x in (levels.place(pid, made["id"], start, end, below, new, "as loud as the original" if matched else "volume untouched", behind=new), levels.remarks(pid, made["id"], start, end, item)) if x]
 
 
 def _span(project: dict[str, Any], start: str, end: str) -> dict[str, float]:
@@ -153,7 +154,7 @@ def _swap(project: dict[str, Any], track: dict[str, Any], item: dict[str, Any], 
     moved = f", {'up' if octave > 0 else 'down'} {abs(octave)} octave{'' if abs(octave) == 1 else 's'}" if octave else ""
     left = f" {outside(octave)} notes stay outside its range and move by an octave." if outside(octave) else ""
     now = next(x for x in studio.project(project["id"])["tracks"] if x["id"] == target)
-    return "\n".join([f"Done: {fmt.quote(track['name'], 40)} is now played by {instruments.english(item)} ({item['id']}), same notes{moved}{level}.{left}", *_heard(project["id"], now, below), "Next: `listen_back`."])
+    return "\n".join([f"Done: {fmt.quote(track['name'], 40)} is now played by {instruments.english(item)} ({item['id']}), same notes{moved}{level}.{left}", *_heard(project["id"], now, below, matched=bool(level)), "Next: `listen_back`."])
 
 
 MODES = {"new": "text", "similar": "similar", "layer": "layer", "redo": "repaint", "continue": "extend",

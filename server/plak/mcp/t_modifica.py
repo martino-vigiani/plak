@@ -409,7 +409,9 @@ def _groups(entries: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
         label, last = str(e.get("label")), str(out[-1][-1].get("label")) if out else ""
         follows = (label in follows_always or label in loud and label == last
                    or (any(x in label for x in _PLAYED) and last.startswith(_COPY)))
-        if out and follows and e.get("author") == out[-1][-1].get("author"):
+        # a job writes its track as Plak, and the level set right after it is Claude's: still one command
+        mine = out and (e.get("author") == out[-1][-1].get("author") or label in follows_always and out[-1][-1].get("author") == "sistema")     # it
+        if mine and follows:
             out[-1].append(e)
         else:
             out.append([e])
