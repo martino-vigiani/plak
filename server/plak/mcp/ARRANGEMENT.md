@@ -5,6 +5,8 @@ For a beat: intro 4, A 8, B 8, A 8, B 8, outro 4.
 
 A new backing in place of the old one: mute the old one first, because new parts are set against what is playing.
 
+Two songs in one: `remix_songs` `weave` arranges, mixes and checks it by itself (`read_guide` usage, part=remix). The rest of this page is for what you add to it.
+
 Energy is built by contrast: the intro has two or three elements, the verse leaves room for the vocals, the bridge changes chords or rhythm. A chorus lifts because it is brighter, denser and higher (octave up, cymbals, doublings), much less because it is louder.
 
 At most three independent ideas at once; further layers double or answer one of them. Every 4-8 bars something changes: a fill in the last bar and a crash on the next downbeat, an element in or out, another inversion.

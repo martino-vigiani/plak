@@ -22,7 +22,7 @@ from .phrases import GROUPS, PHRASE, SLOTS, Map, alike, group, sits, twins
 BEAT = 0.25
 CLOSE = 0.45            # how well the other melody has to sit on these chords to be played
 LEVELS = {"hook": 0.5, "drums": -4.0}       # against the same part of the song that leads the scene
-LOUD = -8.0             # LUFS before the limiter, at most: it catches peaks, it does not press
+LOUD = -14.0            # LUFS, at most: where songs are kept here
 TUNE = 6.0              # LUFS under the voice: a melody is not left further down than this while they sing
 ROOM = {"bass": 0.0, "drums": -1.0}      # LUFS against the voice, at most
 OVERLAP = 0.004         # bars: two pieces of a melody cross instead of leaving a hole
@@ -371,7 +371,7 @@ class Weaver:
             p.gain = round(p.gain + min(7.0, max(-3.0, max(usual, under + goal) - now)), 1)
 
     def master(self) -> float:
-        """The volume at which the limiter has no more to do than in the louder of the two songs."""
+        """The volume that leaves the song at `LOUD`, or where the louder of the two was: the limiter has only peaks to catch."""
         usual = max(10 * np.log10(sum(10 ** (x / 10) for x in m.lufs.values())) for m in self.maps)
         return round(min(0.0, min(float(usual), LOUD) - self.loudness(None, 0, self.length, *GROUPS)), 1)
 
