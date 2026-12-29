@@ -151,3 +151,26 @@ def test_eventi(store, piece):
     moved = next(m for m in seen if m["type"] == "project")
     assert moved["travel"] and moved["label"] == "Spostato in «Volume -1»" and json.loads(moved["_json"])["travel"]
     assert any(m["type"] == "projects" for m in seen)
+
+
+def test_a_remix_knows_its_songs(store):
+    def song(name, hz, url=None):
+        p = store.create(name)
+        a = store.add_asset(p.id, sine(hz, 0.5, 0.3))
+        store.apply(p.id, [{"op": "track.add", "track": {"name": "Voice", "kind": "audio", "clips": [{"start": 0, "duration": 0.5, "assetId": a.id}]}},
+                           {"op": "project.update", "patch": {"source": {"url": url, "title": name}}}], record=False)
+        return p.id, a.id
+
+    from plak.core import assets
+
+    (one, a), (two, b), (alone, _), (long, _) = song("First", 220), song("Second", 330), song("Loner", 440), song("Très long (live)", 550, "https://y/1")
+    mix = store.create("Mix")
+    for pid, i in ((one, a), (two, b)):
+        assets.link(store.asset_path(pid, i).parent, store.asset_folder(mix.id), i)
+    store.apply(mix.id, [{"op": "track.add", "track": {"name": "Voice", "kind": "audio", "origin": "remix", "clips": [{"start": 0, "duration": 0.5, "assetId": i}]}} for i in (a, b)], record=False)
+    copy, by_hand, video = store.duplicate(mix.id), store.fork(alone, name="Loner x Tres long"), song("Loner x First", 660, "https://y/2")[0]
+    said = {p["id"]: p for p in store.list_projects()}
+    assert set(said[mix.id]["songs"]) == set(said[copy.id]["songs"]) == {one, two}
+    assert said[by_hand.id]["songs"] == [long]             # made by hand: its name says it, and its own song is not a song used
+    assert not any(said[i]["songs"] for i in (one, two, alone, long, video))
+    assert "audio" not in said[one]

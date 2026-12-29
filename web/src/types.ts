@@ -56,6 +56,8 @@ export interface Project {
 export interface ProjectSummary {
   id: string; name: string; updated: number; bpm: number; key: string; duration: number;
   trackCount: number; source: Project["source"]; parent?: Parent | null;
+  /** The songs a remix is made from. */
+  songs?: string[];
   /** ~200 valori 0..1 per la miniatura */
   overview: number[];
 }

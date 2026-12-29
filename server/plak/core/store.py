@@ -92,7 +92,7 @@ class Store:
     # --- lettura ---------------------------------------------------------------
 
     def list_projects(self) -> list[dict[str, Any]]:
-        from .summary import summary
+        from .summary import summary, with_songs
 
         out = []
         for folder in paths.projects_dir().iterdir():
@@ -101,7 +101,7 @@ class Store:
                     out.append(self._unsaved(folder) or summary(folder))
                 except Exception:
                     log.exception("unreadable project: %s", folder)
-        return sorted(out, key=lambda s: s["updated"], reverse=True)
+        return sorted(with_songs(out), key=lambda s: s["updated"], reverse=True)
 
     def _unsaved(self, folder: Path) -> dict[str, Any] | None:
         """Il riassunto di un progetto il cui `project.json` è indietro. None se è a posto."""

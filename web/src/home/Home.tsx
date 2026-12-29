@@ -113,41 +113,47 @@ async function opened(id: string): Promise<boolean> {
   }
   return false;
 }
-const Rows = createContext<Families["kids"]>(new Map());
-/** I progetti, ciascuno con le sue varianti sotto. */
+const NONE: Omit<Families, "roots"> = { kids: new Map(), tries: new Map(), songs: new Map() };
+const Rows = createContext(NONE);
+/** I progetti, ciascuno con le sue varianti sotto; a remix also with its other attempts and the songs it is made from. */
 export function Shelf({ projects, flat }: { projects: ProjectSummary[]; flat?: boolean }) {
-  const { roots, kids } = useMemo(() => flat ? { roots: projects, kids: new Map() as Families["kids"] } : families(projects), [projects, flat]);
+  const all = useMemo(() => flat ? { roots: projects, ...NONE } : families(projects), [projects, flat]), { roots } = all;
   const list = useRef<HTMLUListElement>(null), fresh = useFresh();
   useFlow(list, roots.map((p) => p.id).join());
-  return <Rows value={kids}><ul ref={list} className={cx("flow", fresh && "enter")}>{roots.map((p) => <Family key={p.id} p={p} />)}</ul></Rows>;
+  return <Rows value={all}><ul ref={list} className={cx("flow", fresh && "enter")}>{roots.map((p) => <Family key={p.id} p={p} />)}</ul></Rows>;
 }
 function Family({ p }: { p: ProjectSummary }) {
-  const kids = useContext(Rows), all = below(p.id, kids), n = all.length, last = all.reduce((a, b) => (b.updated > a.updated ? b : a), p), k = `aperto.${p.id}`;
+  const { kids, tries, songs } = useContext(Rows), all = below(p.id, kids), n = all.length, others = tries.get(p.id) ?? [], from = songs.get(p.id) ?? [], last = all.reduce((a, b) => (b.updated > a.updated ? b : a), p), k = `aperto.${p.id}`;
   const [open, setOpen] = useState(() => localStorage.getItem(`plak.${k}`) === "1");
+  const kin = n + others.length + from.length, what = [n && plural(n, "{n} variant", "{n} variants"), others.length && plural(others.length, "{n} other attempt", "{n} other attempts"), from.length && plural(from.length, "{n} song used", "{n} songs used")].filter(Boolean).join(", ");
   return (
     <li data-flow={p.id}>
-      <ProjectRow p={last} song={p} kin={n} open={open} onOpen={() => { remember(k, open ? "0" : "1"); setOpen(!open); }} />
-      {n > 0 && <div className={cx("unfold", open && "open")} inert={!open}><div><ul className="roads"><li><ProjectRow p={p} branch last={last === p} /><Roads of={p.id} last={last} /></li></ul></div></div>}
+      <ProjectRow p={last} song={p} kin={kin} what={what} versions={n > 0} open={open} onOpen={() => { remember(k, open ? "0" : "1"); setOpen(!open); }} />
+      {kin > 0 && <div className={cx("unfold", open && "open")} inert={!open}><div><ul className="roads">
+        {n > 0 && <li><ProjectRow p={p} branch last={last === p} /><Roads of={p.id} last={last} /></li>}
+        {others.map((o) => <li key={o.id}><ProjectRow p={o} note={t("Another attempt")} /><Roads of={o.id} last={last} /></li>)}
+        {from.map((s) => <li key={s.id}><ProjectRow p={s} note={t("Song used")} /></li>)}
+      </ul></div></div>}
     </li>
   );
 }
 /** Le linee scendono dal brano alle varianti, e da una variante alle sue. */
 function Roads({ of, last }: { of: string; last: ProjectSummary }) {
-  const own = useContext(Rows).get(of);
+  const own = useContext(Rows).kids.get(of);
   return own ? <ul className="roads">{own.map((k) => <li key={k.id}><ProjectRow p={k} branch last={k === last} /><Roads of={k.id} last={last} /></li>)}</ul> : null;
 }
 
 /** `song`: la riga di un brano. Porta il suo nome e apre `p`, la versione su cui si è lavorato per ultima; le altre stanno sotto. */
-const ProjectRow = memo(function ProjectRow({ p, song = p, kin = 0, open, onOpen, branch, last }: { p: ProjectSummary; song?: ProjectSummary; kin?: number; open?: boolean; onOpen?: () => void; branch?: boolean; last?: boolean }) {
+const ProjectRow = memo(function ProjectRow({ p, song = p, kin = 0, what, versions, note, open, onOpen, branch, last }: { p: ProjectSummary; song?: ProjectSummary; kin?: number; /** what is under it, in words */ what?: string; versions?: boolean; /** why it is under another one */ note?: string; open?: boolean; onOpen?: () => void; branch?: boolean; last?: boolean }) {
   const actions = (at: { x: number; y: number } | HTMLElement) => openMenu(at, p.name, [
     { label: t("Create a variant"), icon: GitBranchPlus, run: () => void api.fork(p.id, {}).then((v) => openProject(v.id), oops) },
     { label: t("Remix with…"), icon: Blend, run: () => void openProject(p.id).then(() => opened(p.id)).then((ok) => { if (ok) focusChat(t("Remix this song with ")); }) },
     { label: t("Duplicate"), icon: Copy, run: () => void api.duplicate(p.id).then(refreshProjects, oops) },
     // Un brano con varianti si toglie una versione alla volta, dall'elenco sotto: qui non si saprebbe quale.
-    ...(kin ? [] : [{ label: t("Delete"), icon: Trash2, run: () => removeProject(p) }]),
+    ...(versions ? [] : [{ label: t("Delete"), icon: Trash2, run: () => removeProject(p) }]),
   ]);
   const arriving = useStore((s) => Object.values(s.jobs).some((j) => j.projectId === p.id && isImport(j.type) && (j.status === "running" || j.status === "queued")));
-  const from = p !== song ? t("Latest version: {name}", { name: p.name }) : branch ? [!p.parent && t("Original version"), last && t("Most recent")].filter(Boolean).join(", ") : p.parent && t("variant of {name}", { name: p.parent.song });
+  const from = note ?? (p !== song ? t("Latest version: {name}", { name: p.name }) : branch ? [!p.parent && t("Original version"), last && t("Most recent")].filter(Boolean).join(", ") : p.parent && t("variant of {name}", { name: p.parent.song }));
   const meta = [from, p.trackCount ? plural(p.trackCount, "{n} track", "{n} tracks") : t(arriving ? "on the way" : "empty"), p.key && keyName(p.key), p.bpm && p.trackCount ? `${num(p.bpm, 0)} bpm` : "", !from && !branch && p.source.artist].filter(Boolean).join(" · ");
   return (
     <div className="prow" onContextMenu={(e) => { e.preventDefault(); actions({ x: e.clientX, y: e.clientY }); }}>
@@ -156,7 +162,7 @@ const ProjectRow = memo(function ProjectRow({ p, song = p, kin = 0, open, onOpen
         <Overview data={p.overview} />
         <span className="pwhen num"><span>{p.duration ? clock(p.duration) : "–"}</span><small>{ago(p.updated)}</small></span>
       </a>
-      {kin > 0 && <button type="button" className="branches num" aria-expanded={open} aria-label={open ? plural(kin, "Hide {n} variant of {name}", "Hide {n} variants of {name}", { name: song.name }) : plural(kin, "Show {n} variant of {name}", "Show {n} variants of {name}", { name: song.name })} data-tip={plural(kin, "{n} variant", "{n} variants")} onClick={onOpen}><Icon icon={GitBranch} size={16} />{kin}</button>}
+      {kin > 0 && <button type="button" className="branches num" aria-expanded={open} aria-label={t(open ? "Hide what is under {name}: {what}" : "Show what is under {name}: {what}", { name: song.name, what: what ?? "" })} data-tip={what} onClick={onOpen}><Icon icon={GitBranch} size={16} />{kin}</button>}
       <IconButton small quiet icon={MoreHorizontal} label={t("Actions for {name}", { name: p.name })} menu onClick={(e) => actions(e.currentTarget)} />
     </div>
   );

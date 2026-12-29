@@ -5,6 +5,8 @@ che stanno solo nel giornale, il riassunto si fa da quello in memoria (Store.lis
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,7 @@ from .files import read_json, write_json
 from .models import SAMPLE_RATE, Project
 
 POINTS = 200
-FORMAT = 2  # cambia quando cambia cosa c'è nel riassunto
+FORMAT = 3  # cambia quando cambia cosa c'è nel riassunto
 
 
 def summary(folder: Path) -> dict[str, Any]:
@@ -34,7 +36,44 @@ def describe(folder: Path, project: Project) -> dict[str, Any]:
         "duration": project.duration, "trackCount": len(project.tracks), "source": project.source.json_dict(),
         "parent": project.parent.json_dict() if project.parent else None,
         "overview": _overview(folder / "assets", project),
+        "audio": sorted({c.asset_id for t in project.tracks for c in t.clips if c.asset_id}), "remix": any(t.origin == "remix" for t in project.tracks),
     }
+
+
+def with_songs(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each project with `songs`: the ids of the songs a remix is made from. Nothing is written in the projects: a remix shares the
+    audio of its songs, and one put together by hand says them in its name (“One x Two”)."""
+    known = {p["id"]: p for p in found}
+
+    def root(p: dict[str, Any]) -> str:
+        seen = {p["id"]}
+        while (up := (p["parent"] or {}).get("id")) in known and up not in seen:
+            seen.add(up)
+            p = known[up]
+        return p["id"]
+
+    # A song is where a family starts, and is not a remix itself.
+    songs = [p for p in found if root(p) == p["id"] and not p["remix"]]
+    named = [(q["id"], {_words(q["name"]), _words(q["source"]["title"])}) for q in songs]
+    out = []
+    for p in found:
+        own, audio, made = root(p), set(p["audio"]), set()
+        if p["remix"]:
+            made = {q["id"] for q in songs if not audio.isdisjoint(q["audio"])}
+        # The title of a video can have an “x” too, between two artists: only a name given here counts.
+        parts = re.split(r"\s[x×]\s", p["name"], flags=re.IGNORECASE)
+        if len(parts) > 1 and (p["parent"] or not p["source"]["url"]):
+            for said in map(_words, parts):
+                hits = [i for i, names in named if len(said) >= 4 and any(n == said or n.startswith(said + " ") for n in names)]
+                if len(hits) == 1:
+                    made.add(hits[0])
+        out.append({k: v for k, v in p.items() if k not in ("audio", "remix")} | {"songs": [q["id"] for q in songs if q["id"] in made and q["id"] != own]})
+    return out
+
+
+def _words(text: str) -> str:
+    plain = "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"\w+", plain))
 
 
 def _overview(folder: Path, project: Project) -> list[float]:
