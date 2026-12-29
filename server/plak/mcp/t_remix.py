@@ -42,8 +42,9 @@ def _parts(names: list[str], project: dict[str, Any]) -> list[str]:
     return out
 
 
-def _where(project: dict[str, Any], text: str, *, end: bool) -> tuple[float, bool]:
-    """(secondi, preciso?). Parole cantate («taglia un dito», anche senza virgolette) → la fine o l'inizio della frase."""
+def _where(project: dict[str, Any], text: str, *, end: bool, bars: float = 0) -> tuple[float, bool]:
+    """(secondi, preciso?). Parole cantate («taglia un dito», anche senza virgolette) → la fine o l'inizio della frase. `bars`: how many will be sung
+    from there. Of words sung more than once, the ones with the most to sing after them: not the last chorus, which the song leaves halfway."""
     plain = str(text).strip()
     quoted = plain[:1] in "«\"“'" and plain[-1:] in "»\"”'"
     if not quoted:
@@ -59,6 +60,10 @@ def _where(project: dict[str, Any], text: str, *, end: bool) -> tuple[float, boo
     if not hits or hits[0]["like"] < 0.6:
         near = "; ".join(f"{stamp(h['start'])}-{stamp(h['end'])} {fmt.clean(h['text'], 80, quotes=True)}" for h in hits[:4])
         raise ToolError(f"I don't hear {fmt.quote(words, 80)} in {name}" + (f". Closest: {near}" if near else "") + ". Read the lyrics with `read_lyrics` and use its words, or its times.")
+    if bars:
+        size, said = bars * studio.grid(project).bar_length, [w["start"] for v in got.get("lines") or [] for w in v["words"]]
+        same = [h for h in hits if h["like"] >= hits[0]["like"] - 0.05]
+        hits = sorted(same, key=lambda h: (-sum(h["start"] <= t < h["start"] + size for t in said), h["start"]))
     return hits[0]["end" if end else "start"], True
 
 
@@ -111,7 +116,7 @@ def _scenes(a: dict[str, Any], b: dict[str, Any], rows: list[dict[str, Any]]) ->
                 row[key] = values.get(row[key], row[key])
         if r.get("base_start"):
             row["baseAt"] = _where(b if str(r.get("base")) == "2" else a, r["base_start"], end=False)[0]
-        voices = {n: _where(p, r[f"voice{n}_start"], end=False)[0] for n, p in (("1", a), ("2", b)) if r.get(f"voice{n}_start")}
+        voices = {n: _where(p, r[f"voice{n}_start"], end=False, bars=float(r.get("bars") or 8))[0] for n, p in (("1", a), ("2", b)) if r.get(f"voice{n}_start")}
         out.append({**row, **({"voiceAt": voices} if voices else {})})
     return out
 
@@ -306,7 +311,7 @@ def _made(result: dict[str, Any]) -> str:
 
         who = ", ".join(f"{i} = {fmt.quote(n, 30)}" for i, n in enumerate(result.get("songs") or [], 1)) or "1 and 2 = the two songs"
         heard = {round(f["start"], 1): f for f in result.get("fronts") or []}
-        shown = "\n".join(_scene(x, heard.get(round(x["start"], 1), {})) for x in acts)
+        shown = "\n".join(_scene(x, heard.get(round(x["start"], 1), {}), 240 / result["bpm"]) for x in acts)
         checked = "\n" + told(project, result["joints"]) if result.get("joints") else ""
         return (f"{head} Running order ({who}; times after “from” are in their own song):\n{shown}{notes}{checked}\n"
                 "All of this is already measured and listened to: don't do it again. To touch it up: volumes `mix_tracks`, a voice `join_phrases` or `edit_clips`, then `check_transition` on that point. "
@@ -319,8 +324,8 @@ def _made(result: dict[str, Any]) -> str:
             "The muted parts are ready to switch back on. If the point is not convincing redo with `first_point`/`second_point`.")
 
 
-def _scene(s: dict[str, Any], heard: dict[str, Any]) -> str:
-    """One scene in a line: who plays, what is laid over it, what is sung, how it sits."""
+def _scene(s: dict[str, Any], heard: dict[str, Any], bar: float) -> str:
+    """One scene in a line: who plays, what is laid over it, what is sung, how it sits. In its last bar a voice that dies away is not one that is covered."""
     base, hook = s["base"], s.get("hook")
     said = f"- {stamp(s['start'])} {fmt.clean(s['name'], 30)}, {s['bars']} bars: backing {f'{base['song']} from {stamp(max(0, base['at']))}' if base else 'none'}"
     if hook:
@@ -333,7 +338,7 @@ def _scene(s: dict[str, Any], heard: dict[str, Any]) -> str:
     voices = s["voices"][:6]
     said += "; " + " / ".join(f"{v['song']} sings {fmt.quote(v['words'], 120)} from {stamp(v['at'])}" for v in voices) if voices else "; no voice"
     if voices and "voice" in heard:
-        said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-5, heard["voice"] - 2) else "")
+        said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-5, heard["voice"] - 2) and heard["worstAt"] < s["start"] + (s["bars"] - 1) * bar else "")
     for what, want, got in s.get("asked") or []:
         said += f"; you asked {what} from {stamp(want)}: " + (f"it starts at {stamp(got)}, where the {'bar' if what == 'base' else 'word'} does" if got is not None else "it found no room")
     return said + "."

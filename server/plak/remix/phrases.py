@@ -153,10 +153,11 @@ class Map:
         for i in range(-1, len(self.words)):
             last, then = self.words[i][1] if i >= 0 else self.words[0][0] - 1, self.words[i + 1][0] if i + 1 < len(self.words) else self.words[-1][1] + 1
             at = last if end else then
-            if k - before <= at <= k + after:
+            silent = end and last <= k <= then + 0.05       # nobody is singing there: not a word of what follows
+            if silent or k - before <= at <= k + after:
                 air = min(1.0, max(0.0, then - last) * self.song.bar / 0.3)
                 live = min(1.0, self.gap(last, then)[1] / 0.12)      # words run together, whatever their times say: a cut there is heard
-                found.append((0.6 * abs(at - k) + line * (round(at, 4) not in borders) + pause * (1 - air) + 0.5 * live, last, then))
+                found.append((0.6 * abs(at - k) * (not silent) + line * (round(at, 4) not in borders) + pause * (1 - air) + 0.5 * live, last, then))
         if not found:
             return None
         cost, last, then = min(found)

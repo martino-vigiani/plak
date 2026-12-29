@@ -444,3 +444,8 @@ def test_both_songs_weigh_the_same_against_the_voice():
     a.lufs, b.lufs = {"vocals": -12.0, "bass": -7.0, "music": -16.0}, {"vocals": -15.0, "bass": -14.0, "music": -21.0}
     now = [{g: m.lufs[g] + level([a, b], g, i) for g in m.lufs} for i, m in enumerate((a, b))]
     assert now[0] == pytest.approx(now[1]) and now[0]["bass"] == -12 and now[0]["vocals"] == -12        # the 808 no longer stands over the singer
+
+
+def test_a_voice_that_has_stopped_does_not_take_a_word_of_the_next_line():
+    m = heard_map([0] * 8, [[(0.0, 0.5), (0.5, 1.0)], [(2.02, 2.1), (2.1, 2.4)]])
+    assert m.closes(2, 0.6, 0.4)[0] == pytest.approx(1.08) and m.closes(2, 0.6, 0.4)[1]
