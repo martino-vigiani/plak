@@ -194,7 +194,7 @@ class Weaver:
             a = max(m.word(exact), k - room) if exact is not None else m.opens(k, room, min(1.0, n / 4))[0]
         b, clean = m.closes(k + n, min(1.2, n / 3), 0.05 if after else 0.4)
         b = max(b, a + 0.5)
-        self.put(who, "vocals", a, b - a, at + a - k, fade_in=0.0 if clean else 0.02, fade_out=0.03 if clean else 0.08)
+        self.put(who, "vocals", a, b - a, at + a - k, fade_in=0.0 if clean else 0.003 if m.words else 0.02, fade_out=0.03 if clean else 0.01 if m.words else 0.08)       # a fade eats the word it is on
         self.throws[who].append(at + b - k)
         self.quiet = max(self.quiet, at + b - k)
         return a, b
@@ -398,7 +398,7 @@ class Weaver:
         for g in ("bass", "music"):
             if g == "bass" and bass < 1:
                 continue                    # senza basso: quando torna, si sente
-            if g == "bass" and bass == n >= 8 and (spots := self.fill(who, k, int(n))):
+            if g == "bass" and bass == n >= (8 if s.voice is None else 4) and (spots := self.fill(who, k, int(n))):
                 for x, j in enumerate(spots):
                     self.put(who, g, j, 1, at + x)
                 continue

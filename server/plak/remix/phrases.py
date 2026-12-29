@@ -20,6 +20,7 @@ from .align import Pulse, Song, is_chorus
 GROUPS = ("vocals", "drums", "bass", "music")
 SLOTS = 8           # note: ottavi di battuta
 FINE = 32           # volume: trentaduesimi, per tagliare nei respiri
+HAIR = 256               # and of the voice alone, where it is cut
 PHRASE = 4          # battute di una frase
 
 
@@ -51,6 +52,7 @@ class Map:
     words: list[tuple[float, float]] = field(default_factory=list)      # battute di ogni parola, se qualcuno le ha ascoltate
 
     lines: list[tuple[float, float]] = field(default_factory=list)      # battute di ogni verso
+    voice: np.ndarray = field(default_factory=lambda: np.zeros(0, np.float32))      # the vocals' volume, HAIR per bar: where exactly to cut
 
     @property
     def bars(self) -> int:
@@ -100,7 +102,17 @@ class Map:
         if near is None or abs(near - k) > 0.12:
             return k
         last = max((b for a, b in self.words if a < near - 0.001), default=near - 1)
-        return max(near - 0.03, min(near, (last + near) / 2))
+        return self.gap(last, near)[0] if near - last < 0.03 else max(near - 0.03, (last + near) / 2)
+
+    def gap(self, last: float, then: float) -> tuple[float, float]:
+        """The quietest instant between two words, and how loud it is there against what is around (0-1). Their times are right to a tenth of a second."""
+        slack = 0.03 / self.song.bar
+        i, j = (max(0, int(round((x - self.song.first) * HAIR))) for x in (min(last, then) - slack, max(last, then) + slack))
+        near, around = self.voice[i:j + 1], self.voice[max(0, i - HAIR // 6):j + HAIR // 6]
+        if not len(near) or around.max() <= 0:
+            return (last + then) / 2, 0.0
+        low = np.flatnonzero(near <= near.min() + 0.01 * around.max())
+        return self.song.first + (i + float(low[len(low) // 2]) + 0.5) / HAIR, float(near.min() / around.max())
 
     def chroma(self, a: float, n: int, *groups: str) -> np.ndarray:
         """(n * SLOTS, 12), già spostato della tonalità del remix; zero dove il brano non c'è."""
@@ -141,12 +153,15 @@ class Map:
             at = last if end else then
             if k - before <= at <= k + after:
                 air = min(1.0, max(0.0, then - last) * self.song.bar / 0.3)
-                found.append((0.6 * abs(at - k) + line * (round(at, 4) not in borders) + pause * (1 - air), last, then))
+                live = min(1.0, self.gap(last, then)[1] / 0.12)      # words run together, whatever their times say: a cut there is heard
+                found.append((0.6 * abs(at - k) + line * (round(at, 4) not in borders) + pause * (1 - air) + 0.5 * live, last, then))
         if not found or not self.words:
             return None
         cost, last, then = min(found)
+        if (then - last) * self.song.bar < 0.12:
+            return self.gap(last, then)[0], cost < 0.9
         middle = (last + then) / 2
-        return (min(last + 0.08, max(last, middle)) if end else max(then - 0.08, min(then, middle))), cost < 0.9
+        return min(last + 0.08, middle) if end else max(then - 0.08, middle), cost < 0.9
 
     def opens(self, k: float, before: float, after: float) -> tuple[float, bool]:
         """Da dove far partire la voce attorno a `k`: dall'inizio di un verso se si sanno le parole, se no da un respiro."""
@@ -194,11 +209,16 @@ def listen(p: Project, beat: Pulse, song: Song, check=lambda: None) -> Map:
     from plak.core import mixdown, paths
     from plak.core.assets import loudness
 
-    notes, level, lufs = {}, {}, {}
+    notes, level, lufs, voice = {}, {}, {}, np.zeros(0, np.float32)
     scale = song.bar / song.ratio / beat.bar        # battute dell'originale per battuta del remix
     edges = np.array([beat.seconds((song.first + i / FINE) * scale) for i in range((song.last - song.first) * FINE + 1)])
 
+    def volume(total: np.ndarray, edges: np.ndarray) -> np.ndarray:
+        at = np.clip((edges * SAMPLE_RATE).astype(int), 0, len(total) - 1)
+        return np.sqrt(np.maximum(0, total[at[1:]] - total[at[:-1]]) / np.maximum(1, np.diff(at)))
+
     def one(g: str) -> None:
+        nonlocal voice
         ids = [t.id for t in p.tracks if group(t.role) == g]
         if not ids:
             return
@@ -209,9 +229,10 @@ def listen(p: Project, beat: Pulse, song: Song, check=lambda: None) -> Map:
             return
         lufs[g] = loud
         mono = audio.mean(1)
-        at = np.clip((edges * SAMPLE_RATE).astype(int), 0, len(mono))
         total = np.r_[0.0, np.cumsum(mono.astype(np.float64) ** 2)]
-        rms = np.sqrt(np.maximum(0, total[at[1:]] - total[at[:-1]]) / np.maximum(1, np.diff(at)))
+        rms = volume(total, edges)
+        if g == "vocals":
+            voice = volume(total, np.interp(np.arange((len(edges) - 1) * HAIR // FINE + 1) * FINE / HAIR, np.arange(len(edges)), edges)).astype(np.float32)
         level[g] = (rms / max(1e-9, float(np.percentile(rms, 95)))).astype(np.float32)
         if g == "drums":
             return
@@ -227,7 +248,7 @@ def listen(p: Project, beat: Pulse, song: Song, check=lambda: None) -> Map:
 
     with ThreadPoolExecutor(max(1, min(3, paths.threads() - 1))) as pool:
         list(pool.map(one, GROUPS))
-    return Map(song, notes, level, lufs)
+    return Map(song, notes, level, lufs, voice=voice)
 
 
 def alike(x: np.ndarray, y: np.ndarray) -> float:

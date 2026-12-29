@@ -408,6 +408,10 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
     a, b = max(0.0, lo - 5), min(p.duration, hi + 5)
     level = _level(render(p, a, b, apply_master=True), HOP * 5)      # 50 ms
     out = []
+
+    def meant(start: float, end: float) -> bool:
+        """The one void before a drop: up to a bar, and a section begins where the sound is back."""
+        return end - start <= _bar(p) and any(start + 0.1 < s.start < end + 30 / p.bpm for s in p.sections)
     quiet = [(s, e) for s, e in _runs(level < 10 ** (-50 / 20)) if e - s >= 6 and s > 0 and e < len(level)]
     sizes = [e - s for s, e in quiet]
     for s, e in quiet:
@@ -415,7 +419,7 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
         if sum(k > 0.6 * (e - s) for k in sizes) > 3:
             continue        # un tratto rado (sola batteria, colpi staccati) tace di continuo: è il suo modo di suonare
         if end > lo and start < hi:
-            out.append(_fault("buco", "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
+            out.append(_fault("buco", "lieve" if meant(start, end) else "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
                               lang.t("move the clips closer or cover the gap with a tail, unless the pause is on purpose") if end - start <= _bar(p) and not _entrances(p, pieces, start + 0.05, end - 0.05) else
                               lang.t("move the clips closer or cover the gap with a tail")))
     # il calo si giudica su un movimento intero, sennò lo spazio fra due colpi sembrerebbe un buco
@@ -433,7 +437,7 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
         if (e - s) / 20 > 6 or end <= lo or start >= hi or any(f["start"] < end + 0.5 and f["end"] > start - 0.5 for f in out):
             continue
         drop = min(np.median(db[max(0, s - side):s]), np.median(db[e:e + side])) - db[s:e].min()
-        out.append(_fault("buco", "media" if drop > 14 else "lieve", start, end, lang.t("the level drops {db} dB and then comes back", db=round(drop)),
+        out.append(_fault("buco", "media" if drop > 14 and not meant(start, end) else "lieve", start, end, lang.t("the level drops {db} dB and then comes back", db=round(drop)),
                           lang.t("bring in what comes next sooner, or extend what is ending")))
     return out
 
