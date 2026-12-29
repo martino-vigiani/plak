@@ -128,6 +128,8 @@ def cut(action: str, names: list[str], bars: str) -> str:
     """`bars`: il tratto già scritto nella lingua dell'utente («battute 9→13»)."""
     if action == "shorten":
         return t("Removed {bars}, song shortened", bars=bars)
+    if action == "repeat":
+        return t("{bars} played again, song longer", bars=bars[:1].upper() + bars[1:])
     return t(_CUTS[action], bars=bars, who=names[0] if len(names) == 1 else t("all tracks"))
 
 

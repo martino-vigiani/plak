@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from plak.core import mixdown
-from plak.mcp.slicing import ripple
+from plak.mcp.slicing import insert, ripple
 from test_core_support import home, store  # noqa: F401
 
 SR = 48000
@@ -51,3 +51,25 @@ def test_un_tratto_in_mezzo(store, song):
     assert [q.time for q in pan] == sorted(q.time for q in pan) and pan[-1].time == 8 and any(q.value == 0 for q in pan)     # alla giuntura vale quanto valeva lì
     assert levels(store, p) == [1, 2, 5, 6, 7, 8]
     store.undo(p.id)
+
+
+def test_a_section_heard_again(store, song):
+    p = store.apply(song.id, insert(song.json_dict(), 4, 8, 8), label="Again")
+    assert p.duration == pytest.approx(20) and p.downbeats == [i * 2 for i in range(10)] and p.beats == [i / 2 for i in range(40)]
+    assert [c.name for c in p.chords] == ["C", "F", "G", "Am", "G", "Am", "C", "F", "G", "Am"]
+    assert [(s.label, s.start, s.end) for s in p.sections] == [("Intro", 0, 4), ("Strofa", 4, 8), ("Strofa", 8, 12), ("Strofa", 12, 14), ("Ritornello", 14, 20)]
+    assert [(m.id, m.start, m.end) for m in p.markers] == [("mrk_dentro", 5, None), ("mrk_dopo", 15, 17)]
+    assert sorted((c.start + n.start, n.pitch) for c in p.tracks[1].clips for n in c.notes) == [(i * 2, x) for i, x in enumerate([40, 41, 42, 43, 42, 43, 44, 45, 46, 47])]
+    pan = [(q.time, q.value) for q in p.tracks[0].automation["pan"]]
+    assert pan == sorted(pan) and pan[-1] == (16, 1) and (8, -1) in pan
+    assert levels(store, p) == [1, 2, 3, 4, 3, 4, 5, 6, 7, 8]
+
+
+def test_heard_again_elsewhere_and_twice(store, song):
+    p = store.apply(song.id, insert(song.json_dict(), 10, 12, 4, 2), label="Again")
+    assert p.duration == pytest.approx(20) and [c.name for c in p.chords] == ["C", "F", "F", "F", "G", "Am", "C", "F", "G", "Am"]
+    assert levels(store, p) == [1, 2, 6, 6, 3, 4, 5, 6, 7, 8]
+    for _ in range(2):
+        store.undo(song.id)
+    p = store.apply(song.id, insert(song.json_dict(), 0, 2, 16), label="At the end")
+    assert levels(store, p) == [1, 2, 3, 4, 5, 6, 7, 8, 1]

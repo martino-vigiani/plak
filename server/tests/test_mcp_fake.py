@@ -639,6 +639,13 @@ def test_taglia_dividi_silenzia_elimina(song):
     assert song.now().duration == before - 4 and all(any(abs(c.start - 4) < 0.01 for c in t.clips) for t in song.now().tracks if t.clips)
 
 
+def test_the_whole_song_repeats_a_stretch(song):
+    before = song.now().duration
+    assert "whole song" in bad("edit_clips", track="basso", action="repeat", start="bars 1-2")
+    assert "heard again at 0:08" in ok("edit_clips", track="all", action="repeat", start="bars 3-4", times=2)
+    assert song.now().duration == before + 8
+
+
 def test_taglia_duplica_e_sposta(song):
     ok("edit_clips", track="tutte", action="duplicate", start="ritornello", times=2)
     assert song.now().duration == 32
@@ -671,7 +678,8 @@ def test_ascolta_porta_le_immagini(fake, song):
     assert len(one("listen_back", images="all")[2]) == 4 and len(one("listen_back", images="none")[2]) == 1
     assert [b.type for b in blocks] == ["text", "image"] and blocks[1].mime_type == "image/png"
     assert fake.calls("POST", f"/api/projects/{song.now().id}/listen")[0] == {
-        "start": 8.0, "end": 16.0, "trackIds": [song.track("Basso").id], "compareTo": "original"}
+        "start": 8.0, "end": 16.0, "trackIds": [song.track("Basso").id]}
+    assert "no original recording" in text      # a remix, a song written from nothing: said, not an error
 
 
 def test_the_voice_line_and_the_notes_are_short(fake, song):

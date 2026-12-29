@@ -94,6 +94,7 @@
  "Slower, {bpm} bpm": "Più lento, {bpm} bpm",
  "Fixed tempo and key": "Corretti tempo e tonalità",
  "Removed {bars}, song shortened": "Tolte {bars}, brano accorciato",
+ "{bars} played again, song longer": "{bars} ripetute, brano più lungo",
  "Split {who} at {bars}": "Taglio a {bars} su {who}",
  "Repeated {bars} of {who}": "Ripetute {bars} di {who}",
  "Moved {bars} of {who}": "Spostate {bars} di {who}",

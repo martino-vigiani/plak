@@ -198,6 +198,71 @@ def ripple(project: dict[str, Any], a: float, b: float) -> list[dict[str, Any]]:
     return changes + ([{"op": "project.update", "patch": patch}] if patch else [])
 
 
+def insert(project: dict[str, Any], a: float, b: float, at: float, times: int = 1) -> list[dict[str, Any]]:
+    """The opposite of `ripple`: [a, b] is heard again at `at`, `times` times, in the whole song, and what came after moves back with grid, chords, sections, markers and automations."""
+    size, room = b - a, (b - a) * times
+    shifts = [at + k * size - a for k in range(times)]
+
+    def to(t: float) -> float:
+        return round(t + room if t >= at - EPS else t, 6)
+
+    def spans(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for x in items:
+            start, end = x["start"], x["end"]
+            whole = [(start, min(end, at))] if start < at else []
+            whole += [(max(start, at) + room, end + room)] if end > at else []
+            low, high = max(a, start), min(b, end)
+            whole += [(low + s, high + s) for s in shifts]
+            out += [{**x, "start": round(i, 6), "end": round(z, 6)} for i, z in whole if z - i >= 0.05]
+        return sorted(out, key=lambda x: x["start"])
+
+    def joined(clip: dict[str, Any], *, head: bool, tail: bool) -> dict[str, Any]:
+        if clip.get("notes") is not None:
+            return clip
+        return {**clip, **({"fadeIn": max(clip.get("fadeIn") or 0, EDGE / 2)} if head else {}), **({"fadeOut": max(clip.get("fadeOut") or 0, EDGE / 2)} if tail else {})}
+
+    changes: list[dict[str, Any]] = []
+    for track in project["tracks"]:
+        before, after = track.get("clips") or [], []
+        for clip in split(before, [at]):
+            end = clip["start"] + clip["duration"]
+            if clip["start"] >= at - EPS:      # right after the stretch it comes from, the last copy runs into it as it always did
+                after.append(joined({**clip, "start": to(clip["start"])}, head=abs(clip["start"] - at) < EPS and abs(at - b) > EPS, tail=False))
+            else:
+                after.append(joined(clip, head=False, tail=abs(end - at) < EPS))
+        for k, s in enumerate(shifts):
+            for clip in copies(before, a, b, a + s):
+                end = clip["start"] + clip["duration"]
+                last = k == times - 1 and abs(at - b) < EPS
+                after.append(joined(clip, head=abs(clip["start"] - a - s) < EPS, tail=abs(end - b - s) < EPS and not last))
+        changes += ops(track["id"], before, after)
+        for param, points in (track.get("automation") or {}).items():
+            if not points:
+                continue
+            times_, values = [p["time"] for p in points], [p["value"] for p in points]
+            tiny = EPS / 5
+            line = [(t, v) for t, v in zip(times_, values) if t < at] + [(at - tiny, _value(at, times_, values))] * (at > EPS)
+            for s in shifts:
+                line += [(a + s, _value(a, times_, values)), *((t + s, v) for t, v in zip(times_, values) if a < t < b - tiny), (b + s - tiny, _value(b, times_, values))]
+            line += [(at + room, _value(at, times_, values)), *((t + room, v) for t, v in zip(times_, values) if t > at)]
+            changes.append({"op": "automation.set", "trackId": track["id"], "param": param, "points": [{"time": round(t, 6), "value": round(v, 3)} for t, v in line]})
+    for m in project.get("markers") or []:
+        start, end = m["start"], m.get("end")
+        if start >= at - EPS or (end or 0) > at + EPS:
+            changes.append({"op": "marker.update", "markerId": m["id"], "patch": {"start": to(start), **({"end": round(end + room, 6)} if end is not None else {})}})
+    patch: dict[str, Any] = {}
+    for key in ("beats", "downbeats"):
+        if project.get(key):
+            kept = [t for t in project[key] if t < at - 0.08]
+            again = [max(a, t) + s for s in shifts for t in project[key] if a - 0.08 <= t < b - 0.08]
+            patch[key] = [round(t, 6) for t in [*kept, *again, *(max(at, t) + room for t in project[key] if t >= at - 0.08)]]
+    for key in ("sections", "chords"):
+        if project.get(key):
+            patch[key] = spans(project[key])
+    return changes + ([{"op": "project.update", "patch": patch}] if patch else [])
+
+
 def _value(t: float, times: list[float], values: list[float]) -> float:
     i = next((k for k, x in enumerate(times) if x >= t), len(times))
     if i in (0, len(times)):

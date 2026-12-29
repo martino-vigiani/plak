@@ -384,13 +384,13 @@ def tempo_e_tonalita(bpm: float = 0, key: str = "", semitones: int = 0, correct:
 
 
 @tool("edit_clips")
-def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "unmute", "delete", "shorten"],
+def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "unmute", "delete", "shorten", "repeat"],
            start: str, end: str = "", to: str = "", times: int = 1, overlap: bool = False,
            project: str = "") -> str:
     """Works on a piece of one track (or of “all”): cut, repeat, move, remove. To turn it down: `mix_tracks`.
 
     start/end: end=“bar 13” stops where bar 13 begins. A section or “bars 9-12” (12 included) in `start` is enough by itself. Sung words are fine too: “cut a finger” = where they begin, “after cut a finger” = where they end.
-    split: cuts at `start` (and at `end`). duplicate: copies the piece right after it or at `to`, `times` times. move: takes it to `to`. duplicate and move replace what is at the destination, unless overlap=true. delete: leaves the gap. shorten: takes the stretch out of the whole song and closes the gap, with grid, sections, chords, markers and automations (“remove the intro”)."""
+    split: cuts at `start` (and at `end`). duplicate: copies the piece right after it or at `to`, `times` times. move: takes it to `to`. duplicate and move replace what is at the destination, unless overlap=true. delete: leaves the gap. shorten: takes the stretch out of the whole song and closes the gap, with grid, sections, chords, markers and automations (“remove the intro”). repeat: the opposite, in the whole song: the stretch is heard again right after itself, or at `to`, `times` more times, and the rest moves back (“do the chorus twice”)."""
     song = studio.project(project)
     head = studio.ui().get("playhead")
     grid = studio.grid(song)
@@ -413,6 +413,18 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
         return (f"Removed bars {grid.label(begin)}→{grid.label(stop)} ({fmt.clock(begin)}–{fmt.clock(stop)}) and closed the gap: the song lasts {fmt.clock(done['duration'])} "
                 f"and the joint is at {fmt.clock(begin)}. Grid, sections and chords moved along."
                 + _halved(song, song["tracks"], [begin, stop]))
+    if action == "repeat":
+        if not whole:
+            raise ToolError("“repeat” applies to the whole song: track=“all”. To repeat a piece of one track over what follows: “duplicate”.")
+        if not 1 <= times <= 16:
+            raise ToolError("`times` goes from 1 to 16.")
+        at = grid.time(to, head) if to else stop
+        room = (stop - begin) * times
+        done = studio.apply(song["id"], slicing.insert(song, begin, stop, at, times),
+                            labels.cut(action, [], t("bars {start}→{end}", start=grid.label(begin), end=grid.label(stop))))
+        return (f"Bars {grid.label(begin)}→{grid.label(stop)} are heard again at {fmt.clock(at)}–{fmt.clock(at + room)}" + (f", {times} times" if times > 1 else "")
+                + f"; what came after {fmt.clock(at)} now starts at {fmt.clock(at + room)}. The song lasts {fmt.clock(done['duration'])}. Grid, sections and chords moved along."
+                + _halved(song, song["tracks"], [begin, stop, at]))
     if whole:
         chosen = song["tracks"]
     else:

@@ -134,14 +134,18 @@ async def ascolta(start: str = "", end: str = "", track: list[str] | None = None
             body["end"] = last
         if track:
             body["trackIds"] = [tracks.find(found, x, studio.selected())["id"] for x in track]
+        alone = ""
         if compare_with:
             original = compare_with.strip().lower() in ("original", "originale", "mix")  # it
-            body["compareTo"] = "original" if original else tracks.find(found, compare_with)["id"]
+            if original and not any(x.get("role") == "mix" for x in found["tracks"]):
+                alone = "This project has no original recording to compare with: this is the song as it is."
+            else:
+                body["compareTo"] = "original" if original else tracks.find(found, compare_with)["id"]
         # Il demone aspetta da solo le rese in corso: si ascolta il progetto com'è scritto ora.
         report = studio.demone.post(f"/api/projects/{pid}/listen", body, timeout=320.0)
         _, note = studio.wait_renders(pid, 0)
         span = f"bars {grid.label(first or 0)}→{grid.label(last if last is not None else found['duration'])}"
-        return report, span, note
+        return report, span, " ".join(x for x in (alone, note) if x)
 
     report, span, note = await anyio.to_thread.run_sync(run)
     lines = [f"Listening ({span})."]
