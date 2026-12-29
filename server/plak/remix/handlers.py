@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 
 from plak.core import lang
+from plak.core.errors import PlakError
 from plak.core.jobs import JobContext, JobError, job
 from plak.core.models import SAMPLE_RATE, Clip, Project, new_id
 from plak.core.names import section_kind
@@ -150,15 +151,17 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         bpm = round(bpm) if beats[0].drift > STEADY or abs(bpm - beats[0].bpm) > 0.05 else beats[0].bpm
     bar = 60 * per / bpm
     durations = _durations(store, sources)
-    maps = []
+    maps, texts = [], []
+    scales = []     # bars of the remix in a bar of each song
     for i, (p, b) in enumerate(zip(sources, beats)):
         ctx.progress(0.05 + 0.2 * i, lang.t("Listening to “{name}” phrase by phrase", name=short(p.name)))
         m = phrases.listen(p, b, align(p, bar, 0, durations.get, b, guest=i > 0, beats=per), ctx.check)
-        scale = b.bar * m.song.ratio / bar
+        scales.append(scale := b.bar * m.song.ratio / bar)
         verses = lyrics.sheet(p)
         m.words = [(b.bars(w["start"]) * scale, b.bars(w["end"]) * scale) for v in verses for w in v["words"]]
         m.lines = [(b.bars(v["start"]) * scale, b.bars(v["end"]) * scale) for v in verses]
         maps.append(m)
+        texts.append([w for v in verses for w in v["words"]])
     weave.check(maps)
     keys = [m.song.key for m in maps]
     if semitones is None:   # prima la teoria (stesse note, poco spostamento), poi l'orecchio fra quelle che restano alla pari
@@ -175,12 +178,12 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
     if mode == "idee":
         found = weave.ideas(maps)
         def spot(i: int, k: int) -> dict[str, Any]:
-            return {"at": round(max(0.0, beats[i].seconds(k * bar / maps[i].song.ratio / beats[i].bar)), 2), "section": maps[i].label(k)}
+            return {"at": round(max(0.0, beats[i].seconds(k / scales[i])), 2), "section": maps[i].label(k)}
         return {"mode": mode, "bpm": round(bpm, 2), "semitones": semitones, "distance": match.fifths(*keys, semitones),
                 "pairs": [{"like": x["like"], "first": spot(0, x["first"]), "second": spot(1, x["second"])} for x in found["pairs"]],
                 "voices": [[{**spot(i, x["bar"]), "sung": x["sung"], "clean": x["clean"]} for x in own] for i, own in enumerate(found["voices"])]}
 
-    plan = weave.read(scenes, maps, lambda i, t: _bar_at(t, beats[i], maps[i].song)) if scenes else weave.plan(maps)
+    plan = weave.read(scenes, maps, lambda i, t: beats[i].bars(t) * scales[i]) if scenes else weave.plan(maps)
     title = name or f"{short(sources[0].name, 40)} × {short(sources[1].name, 40)}"
     made = store.create(title, bpm=bpm, time_signature=sources[0].time_signature,
                         source={"title": title, "artist": " × ".join(dict.fromkeys(a for p in sources if (a := p.source.artist)))[:120]})
@@ -213,18 +216,71 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
                            "mute": False, "effects": [], "automation": {}, "clips": [{"start": 0.0, "duration": asset.duration, "assetId": asset.id, "name": risers}]})
         info = {"chords": [{**c, "start": round(c["start"] * bar, 6), "end": round(c["end"] * bar, 6)} for c in w.chords],
                 "sections": [{**s, "start": round(s["start"] * bar, 6), "end": round(s["end"] * bar, 6)} for s in w.sections]}
-        _write(store, made.id, tracks, info, [0.0, 0.0], originals[0], maps[0].song.key, False)
+        _write(store, made.id, tracks, info, [0.0, 0.0], originals[0], maps[0].song.key, False, w.master())
     except BaseException:
         store.delete(made.id)
         raise
+    def moment(i: int, k: float) -> float:
+        return beats[i].seconds(k / scales[i])
+
     def told(x: tuple[int, int] | None) -> dict[str, Any] | None:
-        return None if x is None else {"song": x[0] + 1, "at": round(beats[x[0]].seconds(x[1] * bar / maps[x[0]].song.ratio / beats[x[0]].bar), 1), "section": maps[x[0]].label(x[1])}
-    acts = [{"name": s["name"], "start": round(s["bar"] * bar, 2), "bars": s["bars"], "base": told(s["base"]), "voices": [told(v) for v in s["voices"]],
-             **({"hook": {"like": h["like"], "from": told(h["from"]), "start": round(h["bar"] * bar, 2)}} if (h := s.get("hook")) else {})} for s in w.told]
-    return {"projectId": made.id, "songs": [short(m.song.name) for m in maps], **_mixture(store, made.id), "mode": mode, "semitones": semitones, "shifts": [m.song.semitones for m in maps], "bpm": round(bpm, 3),
+        return None if x is None else {"song": x[0] + 1, "at": round(moment(*x), 2), "section": maps[x[0]].label(x[1])}
+
+    def sung(i: int, a: float, b: float) -> dict[str, Any]:
+        """What that voice says there, from its first word to its last."""
+        a, b = moment(i, a), moment(i, b)
+        said = [w for w in texts[i] if a - 0.05 <= (w["start"] + w["end"]) / 2 <= b + 0.05]
+        text = [w["text"].strip() for w in said]
+        return {"song": i + 1, "at": round(said[0]["start"] if said else a, 2), "end": round(said[-1]["end"] if said else b, 2),
+                "words": " ".join(text) if len(text) <= 12 else f"{' '.join(text[:6])} … {' '.join(text[-5:])}"}
+    acts = []
+    for s, plain in zip(w.told, plan):
+        act = {"name": s["name"], "start": round(s["bar"] * bar, 2), "bars": s["bars"], "base": told(s["base"]), "voices": [sung(*v) for v in s["voices"]]}
+        if h := s.get("hook"):
+            act["hook"] = {"song": h["song"] + 1, "fit": h["fit"], "pieces": h["pieces"], "moved": h["moved"]}
+        elif plain.hook and s["base"]:
+            act["bare"] = s.get("fades") or 0       # asked for, and nothing in the other song sits on these chords: for so many bars the one before still fades out
+        if s.get("choir"):
+            act["choir"] = True
+        if "bass" in s:
+            act["bassOf"] = 0 if s["bass"] is None else s["bass"] + 1
+        if "alone" in s:
+            act["drumsOf"] = s["alone"] + 1
+        want = (scenes or [])[len(acts)] if scenes else {}
+        moved = [["base", round(t, 2), act["base"]["at"], ""]] if s["base"] and want.get("baseAt") is not None and abs((t := float(want["baseAt"])) - act["base"]["at"]) > 0.35 else []
+        for i in (0, 1):
+            if (t := (want.get("voiceAt") or {}).get(str(i + 1))) is not None:
+                at = next((v["at"] for v in act["voices"] if v["song"] == i + 1), None)
+                lost = [w["text"].strip() for w in texts[i] if at is not None and (w["start"] + w["end"]) / 2 > float(t) and w["start"] < at - 0.02]      # asked for, and not sung
+                if at is None or lost or abs(float(t) - at) > 0.35:
+                    moved.append([f"voice{i + 1}", round(float(t), 2), at, " ".join(lost[:6]) + " …" * (len(lost) > 6)])
+        if moved:
+            act["asked"] = moved
+        acts.append(act)
+    heard = _heard(ctx, made.id)
+    return {"projectId": made.id, "songs": [short(m.song.name) for m in maps], **_mixture(store, made.id), **heard, "mode": mode, "semitones": semitones, "shifts": [m.song.semitones for m in maps], "bpm": round(bpm, 3),
             "tempo": round((1 / maps[1].song.ratio - 1) * 100, 1), "tempos": [round((1 / m.song.ratio - 1) * 100, 1) for m in maps],
             "meet": next((s["start"] for s in acts if len(s["voices"]) > 1), 0.0), "notes": [n for m in maps for n in m.song.notes],
             "distance": match.fifths(*keys, semitones), "scenes": acts}
+
+
+def _heard(ctx: JobContext, pid: str) -> dict[str, Any]:
+    """What would be asked next anyway: levels scene by scene, and every joint listened to. The remix is already there: if this fails it stays."""
+    from plak.core import mixdown
+    from plak.core.handlers import settle
+    from plak.music import lyrics
+
+    from . import joints, mixture
+
+    try:
+        ctx.progress(0.92, lang.t("Listening back to the joints"))
+        settle(ctx.store, pid, ctx.cancelled)
+        p = ctx.store.get(pid)
+        hear = (lambda audio, language: lyrics.recognise(audio, language, cancelled=ctx.cancelled)) if lyrics.ready() else None
+        points = joints.find(p, joints.AROUND)
+        return {"fronts": mixture.fronts(p, mixdown.render), "joints": joints.check(p, points[:joints.MOST], joints.AROUND, mixdown.render, hear), "left": points[joints.MOST:]}
+    except PlakError:
+        return {}
 
 
 def _mixture(store, pid: str, second: set[str] | None = None) -> dict[str, Any]:
@@ -301,7 +357,7 @@ def _halves(p: Project, beat) -> bool:
 
 
 def _bar_at(seconds: float | None, beat, song) -> int | None:
-    return None if seconds is None else round((seconds - beat.first) * song.ratio / song.bar)
+    return None if seconds is None else round(beat.bars(seconds) * beat.bar * song.ratio / song.bar)
 
 
 def _levels(ctx: JobContext, sources, beats, songs, mode: str, roles: set[str]) -> tuple[list[float], np.ndarray]:
@@ -470,7 +526,7 @@ def flatten(project: dict[str, Any], end: float, marks: list[tuple[float, float]
     return {"id": asset.id, "duration": asset.duration}
 
 
-def _write(store, pid: str, tracks: list[dict[str, Any]], info: dict[str, Any], levels: list[float], base: Project, key: str, keep_master: bool) -> None:
+def _write(store, pid: str, tracks: list[dict[str, Any]], info: dict[str, Any], levels: list[float], base: Project, key: str, keep_master: bool, master: float = 0.0) -> None:
     ops: list[dict[str, Any]] = []
     later: list[dict[str, Any]] = []
     ids = {t["id"] for t in tracks}
@@ -503,6 +559,6 @@ def _write(store, pid: str, tracks: list[dict[str, Any]], info: dict[str, Any], 
         bar, per = 60 * store.get(pid).time_signature[0] / store.get(pid).bpm, store.get(pid).time_signature[0]
         beats = [a + i / per for a, b in zip(downs, [*downs[1:], downs[-1] + 1]) for i in range(max(1, round((b - a) * per)))]
         grid = {"downbeats": [round(k * bar, 6) for k in downs], "beats": [round(k * bar, 6) for k in beats]}
-    store.apply(pid, [*ops, *later, {"op": "master.update", "patch": {"gainDb": round(min(0.0, base.master.gain_db) + lift, 2), "limiter": True, "ceilingDb": base.master.ceiling_db}},
+    store.apply(pid, [*ops, *later, {"op": "master.update", "patch": {"gainDb": round(min(0.0, base.master.gain_db) + lift + master, 2), "limiter": True, "ceilingDb": base.master.ceiling_db}},
                       {"op": "project.update", "patch": {"key": key, "chords": info["chords"], "sections": marks, **grid}}],
                 label="Remix", author="sistema", record=False)

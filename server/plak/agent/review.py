@@ -19,6 +19,7 @@ FADER = {"gain_db", "pan", "mute", "solo"}      # of a track or the master: does
 PLAYS = {"generate_audio", "add_accompaniment", "convert_track"}      # their jobs write in the history as Plak, not as Claude
 _MEASURES = re.compile(r"\bo\.(?:level|audio|timeline|levels|words)\b")
 _LEFT = re.compile(r"^- \[(severe|medium)\] (.+)$", re.M)
+WOVEN = re.compile(r"Job finished \(remix\)")      # `wait_for_job`
 _JOB = re.compile(r'`wait_for_job` with job="(\w+)"')
 
 
@@ -64,6 +65,8 @@ class Review:
     def result(self, tool: dict[str, Any], text: str) -> None:
         """A tool has answered: what was listened to, and what it found."""
         name, args = tool["name"], tool.get("args") or {}
+        if name == "wait_for_job" and WOVEN.match(text):
+            name, args = "remix_songs", {}      # it took longer than the tool waits: the same answer, from here
         if name == "wait_for_job":
             job = args.get("job") or next(iter(self.checks), "")
             if (then := self.checks.get(job)) is not None and not _JOB.search(text):
@@ -73,12 +76,13 @@ class Review:
             return
         if name in PLAYS:
             self.authors.add("sistema")
-        listened = name in ("listen_back", "check_transition") or name == "check_request" and args.get("action", "check") == "check"
+        woven = name == "remix_songs" and "Joints listened to" in text       # it listens to what it makes
+        listened = woven or name in ("listen_back", "check_transition") or name == "check_request" and args.get("action", "check") == "check"
         if listened or name == "run_code" and not args.get("apply") and _MEASURES.search(str(args.get("code"))):
             self.heard = sound(self.project_id)
         if name == "check_transition" and (job := _JOB.search(text)):
             self.checks[job[1]] = self.heard[1]
-        elif name in ("listen_back", "check_transition"):
+        elif woven or name in ("listen_back", "check_transition"):
             # The medium ones of a listen are mostly matters of taste (“a bit dark”): a note for each would never end.
             self._found(self.heard[1], text, ("severe",) if name == "listen_back" else ("severe", "medium"))
 

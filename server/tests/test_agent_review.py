@@ -127,6 +127,15 @@ def test_an_import_still_bringing_its_tracks_is_not_a_change(song):
     assert "after you last listened" in r.note("Done.")
 
 
+def test_a_remix_that_took_longer_than_the_tool_waits_is_reviewed_too(song):
+    text = "Job finished (remix). Created “x”.\nJoints listened to, words included: 7.\n- [severe] 0:46.45 (b13): 4 doubled hits out of 6. Fix: keep one set."
+    r = review.Review(None)
+    r.result({"name": "remix_songs"}, 'Still running (10%, x). Call `wait_for_job` with job="job_1" to follow it: it goes on by itself too.')
+    r.move(song, review.WOVEN.match(text) is not None)
+    r.result({"name": "wait_for_job", "args": {"job": "job_1"}}, text)
+    assert "doubled hits" in r.note("Here is your remix.")
+
+
 def test_the_gain_of_a_clip_and_a_moving_pan_are_heard(home):  # noqa: F811
     store._entries.clear()
     pid = store.create("Song", tracks=[Track(name="Lead", kind="midi", clips=[Clip(duration=4, notes=[])]).model_dump()]).id

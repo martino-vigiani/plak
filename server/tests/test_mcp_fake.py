@@ -1115,6 +1115,11 @@ def test_remix_prove_idee_e_scene(fake, pair):
     ok("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "bars": 8, "base": 2, "voice": "alternate", "hook": True, "voice1_start": "taglia un dito"}])
     assert last()["scenes"] == [{"name": "A", "bars": 8, "base": 2, "voice": "alterna", "hook": True, "voiceAt": {"1": 42.0}}]
     assert "unknown colore" in bad("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "colore": 1}])
+    word = lambda t, x: {"start": t, "end": t + 0.4, "text": x}  # noqa: E731
+    line = lambda t, *said: {"start": t, "end": t + len(said) / 2, "words": [word(t + i / 2, x) for i, x in enumerate(said)]}  # noqa: E731
+    fake.words[pair[0]] = [line(20, "gira", "ancora"), line(22, "resta", "la", "luce"), line(24, "gira", "ancora"), line(26, "che", "la", "notte"), line(33, "un", "altro", "verso", "qui"), line(80, "gira", "ancora")]
+    ok("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "bars": 8, "base": 2, "voice": "1", "voice1_start": "gira ancora"}])
+    assert last()["scenes"][0]["voiceAt"] == {"1": 20.0}      # the start of the chorus: not its third line, nor the last one of the song
 
 
 def test_an_import_does_not_take_the_chat_away_from_its_song(fake, song, monkeypatch):

@@ -77,7 +77,8 @@ def pulse(p: Project) -> Pulse:
             raise RemixError(lang.t("The tempo of “{name}” is unknown: analyze it first", name=p.name))
         return Pulse(0.0, per_bar * 60 / p.bpm, 0.0, [], per_bar)
     step = float(np.median(np.diff(beats)))
-    index = np.r_[0, np.cumsum(np.maximum(1, np.round(np.diff(beats) / step)))]
+    # The analysis may count twice as fast for a while, or miss a beat: half beats are counted as such, or that stretch would be played at double speed.
+    index = np.r_[0, np.cumsum(np.maximum(0.5, np.round(np.diff(beats) / step * 2) / 2))]
     good = np.ones(len(beats), bool)
     for _ in range(5):
         slope, start = np.polyfit(index[good], beats[good], 1)
@@ -86,6 +87,9 @@ def pulse(p: Project) -> Pulse:
         if good.sum() < 8:
             good[:] = True
             break
+    half = float(np.mean(index % 1 > 0.25) > 0.5) / 2       # most of the song is counted from there: the others are the ones in between
+    keep = np.abs(index % 1 - half) < 0.25
+    index, beats, off, start = (index[keep] - half).round(), beats[keep], off[keep], start + half * slope
     slow = median_filter(off, min(17, len(off)), mode="nearest")
     phase = 0
     if p.downbeats:

@@ -3,6 +3,7 @@
 Read from the clips and from the levels every recording already has beside it (`.peaks`): no rendering, so it can be said as soon as a remix is made."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,30 @@ def level(p: Project, folder: Path, tracks: list[Track], step: float, n: int) ->
     return out
 
 
+def fronts(p: Project, render: Callable[..., np.ndarray]) -> list[dict[str, Any]]:
+    """For each section, heard and not estimated: how far the voice is above everything else, and the melody of the second song against the first one's (dB)."""
+    from plak.core.assets import _channel_power
+    from plak.music import listen_voice
+
+    def power(tracks: list[Track]) -> np.ndarray | None:
+        if not tracks:
+            return None
+        audio = render(p, track_ids=[t.id for t in tracks], apply_master=False)
+        return sum(_channel_power(audio[:, c], SAMPLE_RATE // 10) for c in (0, 1))
+    on, (_, own) = audible(p), sides(p)
+    voice, rest = power([t for t in on if t.role == "vocals"]), power([t for t in on if t.role != "vocals"])
+    tunes = [power([t for t in ts if group(t.role) == "music"]) for ts in own]
+    sung = {} if voice is None or rest is None else {
+        r["start"]: r for r in listen_voice.by_section(listen_voice.balance(voice, rest), None, [s.json_dict() for s in p.sections], p.duration)}
+    out = []
+    for s in p.sections:
+        a, b, row = int(s.start * 10), int(s.end * 10), sung.get(s.start)
+        both = [10 * np.log10(float(t[a:b].mean()) + 1e-9) for t in tunes if t is not None and len(t[a:b])]
+        out.append({"start": s.start, **({"voice": round(row["db"], 1), "worst": round(row["worst"], 1), "worstAt": round(row["at"], 1)} if row else {}),
+                    **({"tunes": round(both[1] - both[0], 1)} if len(both) == 2 and min(both) > -50 else {})})
+    return out
+
+
 def _turns(who: np.ndarray) -> list[tuple[int, float]]:
     """(voice, bars) one after the other: breaths and asides of less than a bar do not count."""
     runs: list[list[float]] = []
@@ -92,7 +117,9 @@ def measure(p: Project, folder: Path, second: set[str] | None = None) -> dict[st
     def on(x: np.ndarray) -> np.ndarray:
         return x > max(np.percentile(x[x > 0], 90) * HEARD, 1e-8) if (x > 0).any() else np.zeros(n, bool)
 
-    sings, plays = [on(x) for x in voice], [on(x) & (x > CLOSE * y) for x, y in zip(base, base[::-1])]
+    # what covers a melody is the rest of the band, not an 808 under it
+    over_bass = [level(p, folder, [t for t in ts if t.role not in ("vocals", "bass")], step, n) for ts in own]
+    sings, plays = [on(x) for x in voice], [on(x) & (x > CLOSE * y) for x, y in zip(base, over_bass[::-1])]
     some = plays[0] | plays[1]
     turns = _turns(np.where(sings[0] & (voice[0] >= voice[1]), 0, np.where(sings[1], 1, -1)))
     share = lambda x, of: round(float((x & of).sum() / of.sum()), 3) if of.any() else 0.0  # noqa: E731

@@ -408,6 +408,10 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
     a, b = max(0.0, lo - 5), min(p.duration, hi + 5)
     level = _level(render(p, a, b, apply_master=True), HOP * 5)      # 50 ms
     out = []
+
+    def meant(start: float, end: float) -> bool:
+        """The one void before a drop: a beat, and a section begins where the sound is back. A longer one may be a mistake, and is told."""
+        return end - start <= 1.25 * 60 / p.bpm and any(start + 0.1 < s.start < end + 30 / p.bpm for s in p.sections)
     quiet = [(s, e) for s, e in _runs(level < 10 ** (-50 / 20)) if e - s >= 6 and s > 0 and e < len(level)]
     sizes = [e - s for s, e in quiet]
     for s, e in quiet:
@@ -415,7 +419,7 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
         if sum(k > 0.6 * (e - s) for k in sizes) > 3:
             continue        # un tratto rado (sola batteria, colpi staccati) tace di continuo: è il suo modo di suonare
         if end > lo and start < hi:
-            out.append(_fault("buco", "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
+            out.append(_fault("buco", "lieve" if meant(start, end) else "grave" if e - s >= 20 else "media", start, end, lang.t("complete silence for {seconds} s", seconds=_n((e - s) / 20)),
                               lang.t("move the clips closer or cover the gap with a tail, unless the pause is on purpose") if end - start <= _bar(p) and not _entrances(p, pieces, start + 0.05, end - 0.05) else
                               lang.t("move the clips closer or cover the gap with a tail")))
     # il calo si giudica su un movimento intero, sennò lo spazio fra due colpi sembrerebbe un buco
@@ -433,7 +437,7 @@ def _holes(p: Project, pieces: list[Piece], lo: float, hi: float, render: Render
         if (e - s) / 20 > 6 or end <= lo or start >= hi or any(f["start"] < end + 0.5 and f["end"] > start - 0.5 for f in out):
             continue
         drop = min(np.median(db[max(0, s - side):s]), np.median(db[e:e + side])) - db[s:e].min()
-        out.append(_fault("buco", "media" if drop > 14 else "lieve", start, end, lang.t("the level drops {db} dB and then comes back", db=round(drop)),
+        out.append(_fault("buco", "media" if drop > 14 and not meant(start, end) else "lieve", start, end, lang.t("the level drops {db} dB and then comes back", db=round(drop)),
                           lang.t("bring in what comes next sooner, or extend what is ending")))
     return out
 
@@ -563,16 +567,22 @@ def _read(p: Project, near: list[Piece], lo: float, hi: float, render: Render, r
     # si parte e si finisce a inizio e fine parola, o la prima risulterebbe tagliata dalla verifica stessa
     said = [w for w in said if w.start >= lo and w.end <= hi]
     a, b = (max(0.0, said[0].start - 0.1), min(p.duration, said[-1].end + 0.15)) if said else (lo, hi)
-    tongues = {(lyrics.known(q.clips[0].asset_id or "") or {}).get("language", "") for q in near}
+    spoken = {q.track.id: (lyrics.known(q.clips[0].asset_id or "") or {}).get("language", "") for q in near}
     turns = [(v, w) for v, w in zip(said, said[1:]) if v.piece.track.id != w.piece.track.id]
     # fra due voci che non si toccano si mette una pausa: tenute insieme dall'eco, il modello si ferma alla prima
     pauses = [(end, w.start) for v, w in turns if w.start - (end := max(x.stop for x in said if x.start <= v.start)) > 0.3]
 
     def listen(tracks: list[Track], more: float = 0.0) -> list[dict[str, Any]]:
+        # each voice in its own language: read as one, the second would come back translated into the first
+        by = {tongue: [t for t in tracks if spoken[t.id] == tongue] for tongue in dict.fromkeys(spoken[t.id] for t in tracks)}
+        got = [w for tongue, own in by.items() for w in hear(own, tongue, more)]
+        return sorted(got, key=lambda w: w["start"]) if len(by) > 1 else got
+
+    def hear(tracks: list[Track], tongue: str, more: float) -> list[dict[str, Any]]:
         q, first = p.model_copy(update={"tracks": tracks}), max(0.0, a - more)
         audio = _spaced(render(q, first, min(p.duration, b + more), track_ids=[t.id for t in tracks], apply_master=False), [min(end + 0.6, (end + start) / 2) - first for end, start in pauses],
                         [start - first - 0.1 for _, start in pauses])
-        return recognise(audio, next(iter(tongues)) if len(tongues) == 1 else "")["words"]
+        return recognise(audio, tongue)["words"]
 
     voices = list({q.track.id: q.track for q in near}.values())
     got = listen(voices)

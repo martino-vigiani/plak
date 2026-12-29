@@ -75,12 +75,18 @@ Just paste two YouTube links to Claude along with the idea: it imports them, sep
 - **Blend between two beats**: “melt the Old Fashion beat into Pablo's from 2:10”. Halfway you hear them together, the basses swap over one bar, the voices are not touched. You notice it from 4 bars up; with a return point it goes back to the first.
 - **Rhythmic chops and gate** (club effect): “in the chorus do the chops with just the vocals”, “make the organ pulse before the chorus, faster and faster”.
 - **Previews**: three or four short versions of the transition in a single project, one after the other. You listen and say “number 2”.
-- **Weave**: a remix in scenes. Each voice sings whole verses, also over the other's backing; the similar melodies lock together, one backing dissolves into the other, with a breath, a riser and a finale.
+- **Weave**: a remix in scenes. Each voice sings whole verses over the other's backing, and the two melodies play together all along: the pieces of one are chosen, and moved as little as possible, so that they follow the chords of the other. A riser, then a finale with both drum sets.
 - **Alternate**: a piece of one and a piece of the other.
 
 A new project is born, the originals stay as they were. Tempo, bars, key and volume line up by themselves. You can choose where they meet: “bring the voice in at the chorus”.
 
-For Claude, the `scenes` of the weave: a list of `{name, bars, base, drums, voice, hook, effect, turn, base_start, voice1_start, voice2_start}`. base and drums: 1, 2 or empty; voice: 1, 2, `alternate` (every `turn` bars), `both`; hook: true = the other song's melody over the beat where they resemble each other; effect: open · breathe · build · close; `…_start`: where in their own song to take the beat or the voices from, also with sung words. Better to run `remix_songs` type `ideas` first.
+For Claude, a remix in few steps:
+
+1. `remix_songs` `weave`, with no `scenes` if they left it to you; to choose the verses, `read_lyrics` of both songs first. Its answer already says what is sung in each scene, how far the voice is above the backing, and what was found at every joint.
+2. Correct what it reports, two or three calls: `mix_tracks`, `join_phrases`, `edit_clips`. Another structure: again with `scenes`. What it does (melodies fitted to the chords, levels, cuts on the words) is not to be redone or measured again by hand.
+3. `check_transition` on the points you changed, all in one call. Then answer.
+
+`scenes`: a list of `{name, bars, base, drums, voice, hook, effect, turn, base_start, voice1_start, voice2_start}`. base: 1 or 2, whose bass and chords lead; drums: 1, 2, `both` (layered, if they land together) or empty; voice: 1, 2, `alternate` (every `turn` bars), `both` (the second answers where the first rests, or on top if you give its start and there is no room); hook: false = without the other song's melody, which otherwise is always there; effect: open · breathe · build · close; `…_start`: where in their own song, with sung words or a time. A voice starts on that very word, on its own beat of the bar. Whole verses are 8 bars at a slow tempo, 16 at a fast one. Where a voice comes in keep the drums; without them (breathe, build), let the one who was singing go on.
 
 ## Lyrics
 

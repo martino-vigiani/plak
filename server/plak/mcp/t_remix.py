@@ -42,8 +42,10 @@ def _parts(names: list[str], project: dict[str, Any]) -> list[str]:
     return out
 
 
-def _where(project: dict[str, Any], text: str, *, end: bool) -> tuple[float, bool]:
-    """(secondi, preciso?). Parole cantate («taglia un dito», anche senza virgolette) → la fine o l'inizio della frase."""
+def _where(project: dict[str, Any], text: str, *, end: bool, bars: float = 0) -> tuple[float, bool]:
+    """(secondi, preciso?). Parole cantate («taglia un dito», anche senza virgolette) → la fine o l'inizio della frase. `bars`: how many will be sung
+    from there. Of words sung more than once, the first with enough to sing after them: the start of the chorus, not its
+    third line nor the last one of the song."""
     plain = str(text).strip()
     quoted = plain[:1] in "«\"“'" and plain[-1:] in "»\"”'"
     if not quoted:
@@ -59,6 +61,10 @@ def _where(project: dict[str, Any], text: str, *, end: bool) -> tuple[float, boo
     if not hits or hits[0]["like"] < 0.6:
         near = "; ".join(f"{stamp(h['start'])}-{stamp(h['end'])} {fmt.clean(h['text'], 80, quotes=True)}" for h in hits[:4])
         raise ToolError(f"I don't hear {fmt.quote(words, 80)} in {name}" + (f". Closest: {near}" if near else "") + ". Read the lyrics with `read_lyrics` and use its words, or its times.")
+    if bars:
+        size, said = bars * studio.grid(project).bar_length, [w["start"] for v in got.get("lines") or [] for w in v["words"]]
+        same = {h["start"]: (h, sum(h["start"] <= t < h["start"] + size for t in said)) for h in hits if h["like"] >= hits[0]["like"] - 0.05}
+        hits = [h for _, (h, n) in sorted(same.items()) if n >= 0.6 * max(n for _, n in same.values())]
     return hits[0]["end" if end else "start"], True
 
 
@@ -111,7 +117,7 @@ def _scenes(a: dict[str, Any], b: dict[str, Any], rows: list[dict[str, Any]]) ->
                 row[key] = values.get(row[key], row[key])
         if r.get("base_start"):
             row["baseAt"] = _where(b if str(r.get("base")) == "2" else a, r["base_start"], end=False)[0]
-        voices = {n: _where(p, r[f"voice{n}_start"], end=False)[0] for n, p in (("1", a), ("2", b)) if r.get(f"voice{n}_start")}
+        voices = {n: _where(p, r[f"voice{n}_start"], end=False, bars=float(r.get("bars") or 8))[0] for n, p in (("1", a), ("2", b)) if r.get(f"voice{n}_start")}
         out.append({**row, **({"voiceAt": voices} if voices else {})})
     return out
 
@@ -127,7 +133,7 @@ async def remix(ctx: Context, second: str = "", first: str = "", type: Literal["
     - overlay: backing of the first + `from_second` (“vocals”, or track names).
     - transition: from the first you arrive at the second. With sung words at the points (“cut a finger” → “heading out”) the first voice ends there, the second comes in right after, the backings dissolve. Without words: `style` (bridge = drums only).
     - previews: 1-5 short transitions one after another, for the user to pick by ear. versions: [{after, then, bars?, shift?, name?}]; empty = the best rhymes.
-    - weave: creative remix in scenes, for “a remix” with no other word: whole verses, each voice also over the other's backing, backings that dissolve. Plans the scenes itself; to set them, `scenes`: [{name, bars, base, drums, voice, hook, effect, turn, base_start, voice1_start, voice2_start}]; base/drums 1, 2 or empty; voice 1, 2, alternate, both; effect open, breathe, build, close (more in read_guide("usage", part="remix")).
+    - weave: a real remix, for “a remix” with no other word: in every scene one singer, whole verses, over the other's backing, with both melodies together, fitted to the same chords and levelled. It comes back already measured, joints listened to. Plans the scenes itself; to set them, `scenes`: [{name, bars, base, drums, voice, effect, base_start, voice1_start, voice2_start}]; base 1 or 2, drums 1, 2, both or empty, voice 1, 2, alternate, both; effect open, breathe, build, close; starts: sung words or a time in that song (more in read_guide("usage", part="remix")).
     - alternate: one piece each, `bars` long.
     - ideas: creates nothing: similar melodies, clean verses, rhymes. Without `second`: which of the user's other songs fit, by tempo and key.
     - report: how mixed a remix already made (`first`) is, or if it is one song after the other. If the track names don't say the song, `from_second` = those of the second.
@@ -213,6 +219,7 @@ def _ideas(a: dict[str, Any], b: dict[str, Any], r: dict[str, Any]) -> str:
     return "\n".join(lines) + "\nThen: `remix_songs` type “weave” (also with your own `scenes`), or “previews” to let the user hear several transitions."
 
 
+UNDER = -3              # dB against the backing: a voice that stays there is not understood
 CLOSE, FAR = 12, 4       # % of tempo change that still sounds natural; semitones a voice can move
 
 
@@ -302,18 +309,49 @@ def _made(result: dict[str, Any]) -> str:
         return (f"{head} Versions to compare, one after another:\n{tries}{notes}\n"
                 "Play them to the user and ask which to keep; then `remix_songs` type “transition” with those points makes the whole song.")
     if acts := result.get("scenes"):
+        from .t_verifica import told
+
         who = ", ".join(f"{i} = {fmt.quote(n, 30)}" for i, n in enumerate(result.get("songs") or [], 1)) or "1 and 2 = the two songs"
-        song = lambda x: "" if not x else f"{x['song']} from {stamp(max(0, x['at']))}"  # noqa: E731
-        shown = "\n".join(f"- {stamp(s['start'])} {fmt.clean(s['name'], 30)}, {s['bars']} bars: backing {song(s['base']) or 'none'}"
-                          + (f"; sung by {' and '.join(song(v) for v in s['voices'])}" if s["voices"] else "; no voice")
-                          + (f"; at {stamp(s['hook']['start'])} the other song's melody ({round(s['hook']['like'] * 100)}% alike)" if s.get("hook") else "") for s in acts)
-        return (f"{head} Running order ({who}):\n{shown}{notes}\nTo change it, redo it with `scenes`.")
+        heard = {round(f["start"], 1): f for f in result.get("fronts") or []}
+        shown = "\n".join(_scene(x, heard.get(round(x["start"], 1), {}), 240 / result["bpm"]) for x in acts)
+        checked = "\n" + told(project, result["joints"], result.get("left")) if result.get("joints") else ""
+        buried = [x for x in acts if x["voices"] and heard.get(round(x["start"], 1), {}).get("voice", 0) <= UNDER]
+        checked += "".join(f"\n- [medium] {stamp(x['start'])}: for the whole scene the voice stays {-heard[round(x['start'], 1)]['voice']:.0f} dB under the backing. "
+                           "Fix: another verse with `scenes`, or `mix_tracks` with the backing lower there." for x in buried)
+        return (f"{head} Running order ({who}; times after “from” are in their own song):\n{shown}{notes}{checked}\n"
+                "All of this is already measured and listened to: don't do it again. To touch it up: volumes `mix_tracks`, a voice `join_phrases` or `edit_clips`, then `check_transition` on that point. "
+                f"Redo it with `scenes` only to change who does what.\n{rows}")
     bar = grid.label(result["meet"])
     if "gap" in result:
         return (f"{head} The voice switches at {stamp(result['meet'])} (bar {bar}), {_gap(result['gap'])}.{notes}\n{rows}\n"
                 "“Earlier” or “later”: redo with `shift` (-2 / +2 beats).")
     return (f"{head} The two songs meet at bar {bar}.{notes}\n{rows}\n"
             "The muted parts are ready to switch back on. If the point is not convincing redo with `first_point`/`second_point`.")
+
+
+def _scene(s: dict[str, Any], heard: dict[str, Any], bar: float) -> str:
+    """One scene in a line: who plays, what is laid over it, what is sung, how it sits. In its last bar a voice that dies away is not one that is covered."""
+    base, hook = s["base"], s.get("hook")
+    said = f"- {stamp(s['start'])} {fmt.clean(s['name'], 30)}, {s['bars']} bars: backing {f'{base['song']} from {stamp(max(0, base['at']))}' if base else 'none'}"
+    if hook:
+        moved = f", moved by {', '.join(f'{x:+d}' for x in hook['moved'])} semitones in places" if hook["moved"] else ""
+        said += f" + melody of {hook['song']}, fitted to its chords ({round(hook['fit'] * 100)}%{moved})"
+    elif "bare" in s:
+        said += " alone: no part of the other melody sits on these chords" + (f" (the one before fades out under the first {fmt.num(s['bare'])} bars)" if s["bare"] else "")
+    if "bassOf" in s:
+        said += f"; its song has no bass: {f'the one of {s['bassOf']} follows its chords' if s['bassOf'] else 'none here, no part of the other one follows its chords'}"
+    if s.get("drumsOf"):
+        said += f"; drums of {s['drumsOf']} only, the two sets do not land together"
+    voices = s["voices"][:6]
+    said += "; " + " / ".join(f"{v['song']} sings {fmt.quote(v['words'], 120)} from {stamp(v['at'])}" for v in voices) if voices else "; no voice"
+    if s.get("choir"):
+        said += " (at the same time: the pauses of 1 have no room for the line you asked of 2)"
+    if voices and "voice" in heard:
+        said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-5, heard["voice"] - 2) and heard["worstAt"] < s["start"] + (s["bars"] - 1) * bar else "")
+    for what, want, got, lost in s.get("asked") or []:
+        said += f"; you asked {what} from {stamp(want)}: " + (
+            "it found no room" if got is None else f"it starts at {stamp(got)}" + (f", WITHOUT {fmt.quote(lost, 80)}: no room for it here" if lost else ", the nearest bar it can start from" if what == "base" else ""))
+    return said + "."
 
 
 def _gap(seconds: float) -> str:
