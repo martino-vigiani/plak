@@ -364,10 +364,14 @@ def _swap(p: Project, pieces: list[Piece], at: float) -> dict[str, Any] | None:
 
 # --- buchi ---
 
+def _said(pieces: list[Piece]) -> list[tuple[float, float, Piece]]:
+    """(start, end, piece) of each sung word, or of the whole piece if its lyrics are not known."""
+    return sorted(((max(w.start, q.start), min(w.end, q.end), q) for q in pieces for w in (q.words or [Word("", q.start, q.end, q)]) if q.start <= (w.start + w.end) / 2 <= q.end), key=lambda s: s[0])
+
+
 def _entrances(p: Project, pieces: list[Piece], lo: float, hi: float) -> list[tuple[float, str]]:
     """(when, who) each time a voice starts singing after at least a bar without it."""
-    said = sorted(((max(w.start, q.start), min(w.end, q.end), q) for q in pieces for w in (q.words or [Word("", q.start, q.end, q)]) if q.start <= (w.start + w.end) / 2 <= q.end), key=lambda s: s[0])
-    out = []
+    said, out = _said(pieces), []
     for i, (start, _, q) in enumerate(said):
         if lo <= start <= hi and start - max((s[1] for s in said[:i] if s[2].clips[0].asset_id == q.clips[0].asset_id), default=-np.inf) > _bar(p):
             out.append((start, q.who))
@@ -380,9 +384,11 @@ def _backing(p: Project, pieces: list[Piece], lo: float, hi: float, render: Rend
     band = [t for t in audible(p) if not any(t is q.track for q in pieces)]
     marks = [x for t in band for x in (*(x for c in t.clips if not c.muted for x in (c.start, c.start + c.duration)), *(k.time for k in t.automation.get("gainDb", [])))]
     bar, out = _bar(p), []
+    # past the last backing the song is ending, unless they sing on for long
+    ending = bool(marks) and max((e for _, e, _ in _said(pieces)), default=0) - max(marks) <= 4 * bar
     for at, who in _entrances(p, pieces, lo, hi):
         end = at + 4 * bar
-        if at < bar or not marks or max(marks) < end or out and at < out[-1]["end"]:     # past the last backing the song is ending
+        if at < bar or not marks or ending and max(marks) < end or out and at < out[-1]["end"]:
             continue
         level = _level(render(p, at - bar, end, track_ids=[t.id for t in band], apply_master=False), HOP * 10) ** 2
         size = max(1, round(bar * 10))

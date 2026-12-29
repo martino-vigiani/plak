@@ -207,6 +207,17 @@ def test_the_backing_drops_when_a_voice_comes_in(bench):
     assert bench.look(6.4)["faults"] == []
 
 
+def test_the_backing_that_never_comes_back(bench):
+    full = bench.asset(pad(24, 300, 0.2))
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.95)])
+    voice = bench.track("Voce · Due", "vocals", [clip(bench.two, 6.45, 5, 0.45)])
+    bench.track("Batteria · Uno", "synth", [clip(full, 0, 6.5)])
+    assert "base" not in kinds(bench.look(6.4))         # a last line on its own: the song is ending
+    bench.p = bench.store.apply(bench.p.id, [{"op": "clip.add", "trackId": voice, "clip": clip(bench.two, at, 5, 0.45)} for at in (12, 18, 24)])
+    found = [f for f in bench.look(6.4)["faults"] if f["kind"] == "base"]
+    assert len(found) == 1 and found[0]["severity"] == "grave"
+
+
 def test_the_song_may_drop_by_itself(bench):
     """A verse quieter than what comes before, in the same recording and with no cut, is how the song goes."""
     fall = pad(24, 300, 0.2)
