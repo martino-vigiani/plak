@@ -24,6 +24,7 @@ Non serve saper usare uno studio. Si dice che cosa si vuole sentire e Claude lo 
 - **Mostra lo spartito**: mano destra e sinistra per il pianoforte, da stampare o aprire in MuseScore.
 - **Tiene le versioni**: un'idea si prova in una variante e l'originale resta com'era. I suoni e i momenti che piacciono si salvano e si riusano in altre canzoni.
 - **Si costruisce gli attrezzi**: se manca qualcosa Claude lo scrive, lo prova e lo tiene. Quelli riusciti si possono proporre qui con una issue, che parte solo se la invia chi lo usa.
+- **Chiede un secondo parere**: Claude può chiamare aiutanti, altri Claude con un compito ciascuno. Uno ascolta a orecchie fresche, altri preparano una versione a testa nello stesso momento. Non toccano mai la canzone, se ne possono scrivere di propri, e si decide se Claude li chiama da solo.
 - **Esporta** il brano intero o le singole tracce, in WAV, FLAC, MP3 o M4A.
 
 ## Installare
@@ -53,6 +54,8 @@ Per esempio:
 > Metti degli archi larghi sotto i ritornelli
 >
 > Fai un remix di questi due link
+>
+> Trovami una canzone che riprende l'ultima riga di questa strofa
 >
 > Togli tutto tranne la voce, quattro volte, subito prima del ritornello
 >

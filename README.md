@@ -55,6 +55,8 @@ Things you can ask:
 >
 > Make a remix of these two links
 >
+> Find me a song that picks up the last line of this verse
+>
 > Drop everything but the voice, four times, right before the chorus
 >
 > Make a trap beat in F minor
