@@ -294,12 +294,12 @@ class Banco:
 
     @_anche(traccia="track", punti="points")
     def curve(self, track: str, points: list[tuple[float, float]], param: str = "gainDb") -> dict[str, Any]:
-        """L'operazione che disegna una curva nel tempo e lascia com'era il resto della traccia. `points`: [(secondi, valore)]; per `gainDb` il valore è il volume
+        """L'operazione che disegna una curva nel tempo e lascia com'era il resto della traccia. `points`: [(tempo, valore)], il tempo in secondi o “bar 9”; per `gainDb` il valore è il volume
         vero della traccia in dB, non di quanto cambia. `param`: «gainDb», «pan» o «<id effetto>.freq». Si dà ad `apply` con le altre."""
         chi = self.track(track)
         base = chi["gainDb"] if param == "gainDb" else chi["pan"] if param == "pan" else next(
             (e["params"][param.partition(".")[2]] for e in chi["effects"] if e["id"] == param.partition(".")[0]), points[0][1])
-        nuovi = [{"time": float(s), "value": float(v)} for s, v in points]
+        nuovi = [{"time": self._at(s), "value": float(v)} for s, v in points]
         return {"op": "automation.set", "trackId": chi["id"], "param": param, "points": innesta(chi["automation"].get(param, []), nuovi, float(base))}
 
     def new_audio(self, audio: np.ndarray) -> str:

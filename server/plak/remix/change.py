@@ -14,6 +14,7 @@ from .seam import audible
 WINDOW, WINDOWS = 5.0, 3        # seconds heard at a time, and how many times
 BANDS = {"low": (30, 200), "mid": (200, 2000), "high": (2000, 8000), "air": (8000, 16000)}
 FLOOR = -70.0
+PATIENCE = 2.0      # s for clips still being rendered
 
 
 def spots(p: Project, folder, ids: list[str], start: float, end: float) -> list[tuple[float, float]]:
@@ -69,8 +70,9 @@ def compare(old: Project, new: Project, folder, ids: list[str], start: float, en
         moved = level[1] - level[0]
         both = min(level) > FLOOR + 5
         size = min(map(len, (*whole, *mine)))
+        rest = None if i == "master" else [_db(w[:size] - m[:size]) for w, m in zip(whole, mine)]
         out.append({"id": i, "level": [round(x, 1) for x in level],
-                    "rest": None if i == "master" else [round(a - _db(w[:size] - m[:size]), 1) for a, w, m in zip(level, whole, mine)],
+                    "rest": [round(a - b, 1) for a, b in zip(level, rest)] if rest and min(rest) > FLOOR + 5 else None,     # playing alone: nothing to compare with
                     "tone": {k: round(v, 1) for k in BANDS if both and abs(v := bands[1][k] - bands[0][k] - moved) >= 1 and max(bands[0][k], bands[1][k]) > max(max(b.values()) for b in bands) - 30},
                     # true silence stays silence at any volume: it did not get emptier
                     "gaps": round(gaps[1] - gaps[0] - moved, 1) if both and max(gaps) > -75 else 0.0})
@@ -78,19 +80,21 @@ def compare(old: Project, new: Project, folder, ids: list[str], start: float, en
 
 
 @job("change.heard")
-def heard_job(ctx: JobContext, ids: list[str], since: int, start: float = 0.0, end: float | None = None) -> dict[str, Any]:
-    """`since`: the revision before the change."""
+def heard_job(ctx: JobContext, parts: list[tuple[str, float, float | None]], since: int) -> dict[str, Any]:
+    """`parts`: (track or “master”, start, end), each measured where it changed. `since`: the revision before the change."""
     from plak.core import mixdown
-    from plak.core.handlers import settle
     from plak.core.history import patched
 
     if not ctx.project_id:
         raise JobError(lang.t("No project"))
-    settle(ctx.store, ctx.project_id, ctx.cancelled, 20)
+    if (renderer := ctx.store.renderer) and not renderer.wait(ctx.project_id, PATIENCE, ctx.cancelled):
+        return {"rows": [], "pending": True}        # the change is made: no reason to keep anyone waiting, nor an error
     with ctx.store._open(ctx.project_id) as e:
         new, h = e.project, e.history
         old = patched(new, [x["undo"] for x in reversed(h.entries[:h.position]) if x["revision"] > since])
-    end = min(new.duration, old.duration if end is None else end)
-    if end - start < 0.5:
-        return {"rows": []}
-    return {"rows": compare(old, new, ctx.store.asset_folder(ctx.project_id), ids, start, end, mixdown.render)}
+    places: dict[tuple[float, float, bool], list[str]] = {}
+    for i, start, end in parts:
+        places.setdefault((start, min(new.duration, old.duration if end is None else end), i == "master"), []).append(i)
+    rows = {(i, *where): row for where, ids in places.items() if where[1] - where[0] >= 0.5
+            for i, row in zip(ids, compare(old, new, ctx.store.asset_folder(ctx.project_id), ids, *where[:2], mixdown.render))}
+    return {"rows": list(rows.values())}

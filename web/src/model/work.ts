@@ -18,6 +18,8 @@ export const LOOKS: Record<string, Look> = {
   "models.get": { title: t("Downloading a model"), done: t("Model ready"), voices: [OTHER], from: 0 },
   seam: { title: t("Listening to the transition again"), done: t("Transition checked"), voices: [VOICE, BASS], from: 0 },
 };
+/** Checks Claude makes along the way, one after every volume change: they are not worth a line, and if they fail the change is still there. */
+export const QUIET = new Set(["change.heard", "remix.report"]);
 export const active = (j: Job): boolean => j.status === "running" || j.status === "queued";
 /** Il progetto di un lavoro; un'importazione appena partita non ne ha ancora uno. */
 export const home = (j: Job): string | null => j.projectId ?? (j.result?.projectId as string | undefined) ?? null;

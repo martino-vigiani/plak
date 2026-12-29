@@ -158,16 +158,19 @@ class Studio:
         return self.demone.post(f"/api/projects/{project_id}/ops",
                                 {"ops": ops, "label": labels.tidy(label), "author": "claude"})
 
-    def heard(self, project: dict[str, Any], ids: list[str], start: float = 0.0, end: float | None = None) -> str:
-        """What the change just made does to the ear, on the tracks `ids` (or “master”): `project` is how it was. Empty if it can't be measured: a change
-        that went through is not an error because of this."""
+    def heard(self, project: dict[str, Any], parts: list[tuple[str, float, float | None]]) -> str:
+        """What the change just made does to the ear, for each (track or “master”, start, end): `project` is how it was. Empty if it can't be measured:
+        a change that went through is not an error because of this."""
         try:
-            job = self.start_job("change.heard", {"ids": ids[:4], "since": project["revision"], "start": start, "end": end}, project["id"])
+            job = self.start_job("change.heard", {"parts": [list(p) for p in parts[:4]], "since": project["revision"]}, project["id"])
             deadline = time.monotonic() + 25
             while job["status"] not in FINISHED and time.monotonic() < deadline:
                 time.sleep(0.15)
                 job = self.job(job["id"])
-            rows = (job.get("result") or {}).get("rows") or []
+            result = job.get("result") or {}
+            if result.get("pending"):
+                return "\nNot measured: clips are still being rendered."
+            rows = result.get("rows") or []
             return "\n" + "\n".join(_ear(self.project(project["id"]), r) for r in rows) if rows else ""
         except (ToolError, KeyError, TypeError):
             return ""
@@ -236,7 +239,8 @@ def _ear(project: dict[str, Any], r: dict[str, Any]) -> str:
     name = "The song" if r["id"] == "master" else next((fmt.quote(x["name"], 40) for x in project["tracks"] if x["id"] == r["id"]), "It")
     side = lambda x: f"{fmt.num(abs(x))} dB {'above' if x >= 0 else 'below'}"  # noqa: E731
     (was, now), grid = r["level"], Grid(project)
-    where = f" Measured at bars {', '.join(dict.fromkeys(grid.label(x).split('.')[0] for x in r['at']))}."
+    bars = list(dict.fromkeys(grid.label(x).split('.')[0] for x in r["at"]))
+    where = f" Measured at bar{'s' if len(bars) > 1 else ''} {', '.join(bars)}."
     if now <= -65:
         return f"{name} {'is silent there now' if was > -65 else 'was silent there and still is: nothing changes to the ear'}.{where}"
     if was <= -65:

@@ -354,10 +354,10 @@ def test_what_a_change_does_to_the_ear(store):
     a = full(store, "Uno", "C major", [60, 64, 67, 72], bars=16)
     keys, voice = (next(t.id for t in a.tracks if t.name == n) for n in ("Tasti", "Voce"))
 
-    def after(op, ids, **more):
+    def after(op, ids, start=0.0, end=None):
         since = store.get(a.id).revision
         store.apply(a.id, [op], author="claude")
-        return heard_job(SimpleNamespace(store=store, project_id=a.id, cancelled=lambda: False), ids, since, **more)["rows"][0]
+        return heard_job(SimpleNamespace(store=store, project_id=a.id, cancelled=lambda: False), [(i, start, end) for i in ids], since)["rows"][0]
     up = after({"op": "track.update", "trackId": keys, "patch": {"gainDb": 4.0}}, [keys])
     assert up["level"][1] - up["level"][0] == pytest.approx(4, abs=0.2) and up["rest"][1] - up["rest"][0] == pytest.approx(4, abs=0.3) and not up["tone"]
     assert up["gaps"] == 0       # silence between the notes did not get emptier
@@ -366,3 +366,31 @@ def test_what_a_change_does_to_the_ear(store):
     gone = after({"op": "track.update", "trackId": voice, "patch": {"mute": True}}, [voice])
     assert gone["level"][1] == -70 and gone["level"][0] > -50
     assert after({"op": "master.update", "patch": {"gainDb": -6}}, ["master"])["rest"] is None
+
+    # each one is measured in its own stretch, and the master by itself
+    since, ctx = store.get(a.id).revision, SimpleNamespace(store=store, project_id=a.id, cancelled=lambda: False)
+    clip = next(t for t in store.get(a.id).tracks if t.id == keys).clips[0]
+    store.apply(a.id, [{"op": "clip.split", "trackId": keys, "clipId": clip.id, "time": 8.0}], author="claude")
+    late = next(t for t in store.get(a.id).tracks if t.id == keys).clips[-1]
+    store.apply(a.id, [{"op": "clip.update", "trackId": keys, "clipId": late.id, "patch": {"gainDb": 6.0}}, {"op": "master.update", "patch": {"gainDb": -12}}], author="claude")
+    rows = heard_job(ctx, [(keys, 0.0, 7.5), (keys, 8.5, 16.0), ("master", 0.0, None)], since)["rows"]
+    assert [r["id"] for r in rows] == [keys, keys, "master"]
+    moved = [r["level"][1] - r["level"][0] for r in rows]
+    assert abs(moved[0]) < 0.2 and moved[1] == pytest.approx(6, abs=0.3) and moved[2] < -1 and all(x >= 8.5 for x in rows[1]["at"])
+
+    # alone, there is no rest to compare with; clips still being rendered are not an error
+    store.apply(a.id, [{"op": "track.update", "trackId": keys, "patch": {"solo": True}}], author="claude")
+    assert after({"op": "track.update", "trackId": keys, "patch": {"gainDb": -3.0}}, [keys])["rest"] is None
+    waiting = SimpleNamespace(store=SimpleNamespace(renderer=SimpleNamespace(wait=lambda *_: False)), project_id=a.id, cancelled=lambda: False)
+    assert heard_job(waiting, [(keys, 0.0, None)], since) == {"rows": [], "pending": True}
+
+
+def test_a_backing_dissolves_even_at_the_end_of_its_song():
+    from plak.remix.weave import Part, Weaver
+
+    old = SimpleNamespace(song=SimpleNamespace(first=0, last=50), has=lambda g: True, spend=lambda *_: None)
+    for ends, start in ((48, 40), (45, 41), (42, 42), (30, 30)):        # no room: the last phrases again, on the same bars of the phrase
+        w = Weaver([old, old], [])
+        w.parts = [Part(0, "music", ends - 16, ends, 24)]
+        w.melt(1, 40, 8, drums=False)
+        assert [(p.a, p.b, p.at, p.fade_out) for p in w.parts[1:]] == [(start, start + 8, 40, 8.0)]

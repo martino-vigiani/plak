@@ -73,13 +73,18 @@ def _guasto(exc: BaseException, code: str) -> dict:
 def _values(code: str, frame, line: int) -> str:
     """What the names on the line that stopped were worth: finding out otherwise costs another run."""
     import re
+    from reprlib import Repr
+
+    few = Repr()        # a big list is never written out whole: it can take seconds
+    few.maxlevel, few.maxlist, few.maxtuple, few.maxdict, few.maxset, few.maxstring, few.maxother = 3, 12, 12, 12, 12, 80, 80
+    brief = few.repr
 
     def short(v) -> str:
         if hasattr(v, "shape") and getattr(v, "size", 1) > 6:
             return f"array {list(v.shape)}"
-        if isinstance(v, (list, tuple, dict, set)) and len(repr(v)) > 80:
-            return f"{type(v).__name__} of {len(v)}" + (f", keys {list(v)[:8]}"[:90] if isinstance(v, dict) else f", first {next(iter(v))!r}"[:70])
-        return repr(v)[:80]
+        if isinstance(v, (list, tuple, dict, set)) and (len(v) > 12 or len(brief(v)) > 80):
+            return f"{type(v).__name__} of {len(v)}" + (f", keys {brief([k for k, _ in zip(v, range(8))])}"[:90] if isinstance(v, dict) else f", first {brief(next(iter(v)))}"[:70])
+        return brief(v)[:80]
 
     known, out = {**frame.f_globals, **frame.f_locals}, []
     source = code.splitlines()[line - 1:line]

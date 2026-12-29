@@ -297,9 +297,13 @@ class Weaver:
         old = self.maps[1 - base]
         for g in ("music", "drums") if drums else ("music",):
             last = next((p for p in reversed(self.parts) if p.who == 1 - base and p.group == g and abs(p.at + p.b - p.a - at) < 0.02 and p.gain == 0), None)
-            size = min(n, old.song.last - last.b) if last else 0
+            if not last:
+                continue
+            room = old.song.last - last.b
+            back = max(0, int(np.ceil((n - room) / PHRASE))) * PHRASE      # the song ends too soon: its last phrases come round again
+            start, size = (last.b - back, n) if last.b - back >= old.song.first else (last.b, min(n, room))
             if size >= 2:
-                self.put(1 - base, g, last.b, size, at, fade_out=float(size))
+                self.put(1 - base, g, start, size, at, fade_out=float(size))
                 if g == "music":
                     self.shade(1 - base, g, at, at + size, (OPEN_HP, 500))
 

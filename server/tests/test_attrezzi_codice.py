@@ -119,3 +119,14 @@ def test_a_track_added_and_named_in_one_go(store, brano):  # noqa: F811
             "{'op': 'effect.add', 'target': 'Basso', 'effect': {'type': 'duck', 'params': {'source': 'Organo a scatti', 'amountDb': 4}}}], 'x')\n"
             "[o.track('bass')['effects'][-1]['params']['source'] == o.track('Organo a scatti')['id'], len(o.track('Organo a scatti')['effects'])]")
     assert corri(store, brano, code)["testo"] == "[true, 1]"
+
+
+def test_a_curve_takes_written_times_and_a_big_list_is_not_written_out(store, brano):  # noqa: F811
+    assert corri(store, brano, "[p['time'] for p in o.curve('vocals', [('bar 2', -3), (3.0, 0)])['points'] if p['value'] == -3]")["testo"] == "[2.0]"
+    from plak.attrezzi.dentro import _values
+
+    class Heavy(list):
+        def __repr__(self):
+            raise AssertionError("written out whole")
+    frame = SimpleNamespace(f_globals={}, f_locals={"a": Heavy(range(100)), "b": {"k": list(range(10 ** 6))}, "c": [1, 2]})
+    assert _values("a[b] + c", frame, 1) == "a = Heavy of 100, first 0; b = {'k': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, ...]}; c = [1, 2]"

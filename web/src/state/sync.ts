@@ -10,7 +10,7 @@ import { finished, seen as noticed } from "./finish.ts";
 import { comeBack, draftOf, forget, leave } from "./places.ts";
 import type { Ask as Move } from "../pointer/run.ts";
 import { get, oops, set, dropEditToasts, toast, useStore, type Work } from "./store.ts";
-import { home, LOOKS } from "../model/work.ts";
+import { home, LOOKS, QUIET } from "../model/work.ts";
 import { view } from "../timeline/view.ts";
 import { related } from "./roads.ts";
 
@@ -254,7 +254,7 @@ function receive(m: Msg): void {
       }
       // The Tools window says it itself, next to what was being used.
       const shown = get().dialog === "attrezzi" && m.job.type === "attrezzo" && m.job.params["person"] === true; // it
-      if (m.job.status === "error" && !shown && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? t("Something went wrong##job")));
+      if (m.job.status === "error" && !shown && !QUIET.has(m.job.type) && m.job.projectId && m.job.projectId === get().projectId) oops(new Error(m.job.error ?? t("Something went wrong##job")));
       return;
     }
     case "agent":

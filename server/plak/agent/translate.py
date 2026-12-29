@@ -25,6 +25,7 @@ _LIMIT = re.compile(r"usage limit|hit your .{0,30}limit|limit (reached|exceeded)
 _QUOTED = re.compile(r"«[^»]*»|“[^”]*”")                                  # nomi: li sceglie chiunque
 _NAMED = re.compile(r"[«“]([^«»“”]+)[»”][\s(]{1,2}(prj_\w+)")
 _CHOSEN = re.compile(r"The user chose “(.*?)”(?: \([^()]*\))?\.")             # `ask_user`
+_STAYS = re.compile(r"\bYou still work on\b|\bnot the one you are working on\b")     # an import that leaves the work, and so the chat, where it was
 _ENDED = re.compile(r"Job finished \((remix|import)\b")                          # `wait_for_job`
 
 MESSAGES = {
@@ -250,7 +251,8 @@ class Translator:
                     item["name"] == "manage_forks" and done in ("create", "move")) or (
                     item["name"] == "wait_for_job" and _ENDED.match(text) is not None)
                 # i nomi fra virgolette li sceglie chiunque: un id scritto in un titolo non conta
-                if ok and creating and (found := _PROJECT.search(_QUOTED.sub("", text))):
+                plain = _QUOTED.sub("", text)
+                if ok and creating and not _STAYS.search(plain) and (found := _PROJECT.search(plain)):
                     self.created_project = found.group(0)
                 if self.returned and ok:
                     self.returned(item, text)

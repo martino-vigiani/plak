@@ -239,6 +239,8 @@ def _candidates(first: str) -> str:
         seen.add(source(p))
         tempo = min((a["bpm"] / p["bpm"] / k * 100 - 100 for k in (0.5, 1, 2)), key=abs)
         move = _move(a.get("key") or "", p.get("key") or "")
+        if len({x["name"].split(" · ", 1)[1] for x in studio.project(p["id"])["tracks"] if " · " in x["name"]}) > 1:
+            continue        # a remix under another name: its tracks say which song they come from
         text = (f"{fmt.quote(p['name'], 60)} {p['id']}: {fmt.num(p['bpm'])} bpm, {fmt.clean(p.get('key') or 'key unknown', 16)}: "
                 f"{'same tempo' if abs(tempo) < 0.5 else f'{abs(tempo):.0f}% ' + ('faster' if tempo > 0 else 'slower')}"
                 + (", key fits" if move == 0 else f", {move:+d} semitones" if move is not None else "") + ("" if p["trackCount"] > 1 else ", still to separate"))
@@ -269,7 +271,8 @@ def mixed(m: dict[str, Any] | None) -> str:
     if not m:
         return ""
     share = lambda x: f"{round(100 * x)}%"  # noqa: E731
-    over = [f"{i + 1} sings over {2 - i}'s backing for {share(m['over'][i])} of its lines" for i in (0, 1) if m["sung"][i]]
+    names = [fmt.quote(n, 30) if n else f"the {nth} song" for n, nth in zip(m["songs"], ("first", "second"))]     # in the order of the tracks: not the 1 and 2 of the scenes
+    over = [f"{names[i]} sings over the backing of {names[1 - i]} for {share(m['over'][i])} of its lines" for i in (0, 1) if m["sung"][i]]
     said = (f"How mixed it is: the two backings play together {share(m['together'])} of the time; {'; '.join(over) or 'nobody sings'}; the voice changes {m['changes']} times"
             + (f", {m['whole']} turns out of {m['turns']} are whole verses" if m["turns"] else "") + ".")
     if m["kind"] == "queue":
@@ -299,11 +302,12 @@ def _made(result: dict[str, Any]) -> str:
         return (f"{head} Versions to compare, one after another:\n{tries}{notes}\n"
                 "Play them to the user and ask which to keep; then `remix_songs` type “transition” with those points makes the whole song.")
     if acts := result.get("scenes"):
+        who = ", ".join(f"{i} = {fmt.quote(n, 30)}" for i, n in enumerate(result.get("songs") or [], 1)) or "1 and 2 = the two songs"
         song = lambda x: "" if not x else f"{x['song']} from {stamp(max(0, x['at']))}"  # noqa: E731
         shown = "\n".join(f"- {stamp(s['start'])} {fmt.clean(s['name'], 30)}, {s['bars']} bars: backing {song(s['base']) or 'none'}"
                           + (f"; sung by {' and '.join(song(v) for v in s['voices'])}" if s["voices"] else "; no voice")
                           + (f"; at {stamp(s['hook']['start'])} the other song's melody ({round(s['hook']['like'] * 100)}% alike)" if s.get("hook") else "") for s in acts)
-        return (f"{head} Running order (1 and 2 = the two songs):\n{shown}{notes}\nTo change it, redo it with `scenes`.")
+        return (f"{head} Running order ({who}):\n{shown}{notes}\nTo change it, redo it with `scenes`.")
     bar = grid.label(result["meet"])
     if "gap" in result:
         return (f"{head} The voice switches at {stamp(result['meet'])} (bar {bar}), {_gap(result['gap'])}.{notes}\n{rows}\n"

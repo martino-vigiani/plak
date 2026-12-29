@@ -126,7 +126,7 @@ def remix_job(ctx: JobContext, first: str, second: str, mode: str = "sovrapponi"
         store.delete(made.id)
         raise
     notes = [n for s in songs for n in s.notes]
-    return {"projectId": made.id, **({} if mode == "prove" else _mixture(store, made.id)), "mode": mode, "semitones": shift, "bpm": round(goal, 3), "tempo": round((1 / songs[1].ratio - 1) * 100, 1),
+    return {"projectId": made.id, "songs": [short(s.name) for s in songs], **({} if mode == "prove" else _mixture(store, made.id)), "mode": mode, "semitones": shift, "bpm": round(goal, 3), "tempo": round((1 / songs[1].ratio - 1) * 100, 1),
             "meet": round(info["meet"] * bar, 3), "notes": notes, "distance": match.fifths(base.key, guest.key, shift),
             **({"gap": round(info["gap"], 2)} if "gap" in info else {}),
             **({"versions": [{"name": t["name"], "start": round(t["start"] * bar, 2), "meet": round(t["meet"] * bar, 2), "gap": round(t["gap"], 2)} for t in info["tries"]]} if "tries" in info else {})}
@@ -221,7 +221,7 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         return None if x is None else {"song": x[0] + 1, "at": round(beats[x[0]].seconds(x[1] * bar / maps[x[0]].song.ratio / beats[x[0]].bar), 1), "section": maps[x[0]].label(x[1])}
     acts = [{"name": s["name"], "start": round(s["bar"] * bar, 2), "bars": s["bars"], "base": told(s["base"]), "voices": [told(v) for v in s["voices"]],
              **({"hook": {"like": h["like"], "from": told(h["from"]), "start": round(h["bar"] * bar, 2)}} if (h := s.get("hook")) else {})} for s in w.told]
-    return {"projectId": made.id, **_mixture(store, made.id), "mode": mode, "semitones": semitones, "shifts": [m.song.semitones for m in maps], "bpm": round(bpm, 3),
+    return {"projectId": made.id, "songs": [short(m.song.name) for m in maps], **_mixture(store, made.id), "mode": mode, "semitones": semitones, "shifts": [m.song.semitones for m in maps], "bpm": round(bpm, 3),
             "tempo": round((1 / maps[1].song.ratio - 1) * 100, 1), "tempos": [round((1 / m.song.ratio - 1) * 100, 1) for m in maps],
             "meet": next((s["start"] for s in acts if len(s["voices"]) > 1), 0.0), "notes": [n for m in maps for n in m.song.notes],
             "distance": match.fifths(*keys, semitones), "scenes": acts}
