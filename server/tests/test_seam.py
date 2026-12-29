@@ -368,3 +368,71 @@ def test_several_points_are_one_call(monkeypatch):
     for at in ("all", "0:41.5, 1:08", "0:41,5"):
         asyncio.run(t_verifica.verifica(None, at=at))
     assert sent[0]["every"] and sent[1]["points"] == [41.5, 68] and sent[2]["at"] == 41.5
+
+
+def test_what_is_remembered_goes_with_the_words_and_the_sections(bench, monkeypatch):
+    from plak.remix import joints
+
+    joints._known.clear()
+    bench.track("Voce · Uno", "vocals", [clip(bench.one, 0, 5.65)])
+    bench.track("Altro", "other", [clip(bench.asset(pad(20)), 0, 7.5), clip(bench.asset(pad(20)), 8.0, 10)])
+
+    def look():
+        return joints.check(bench.p, [7.0], 4, mixdown.render, lambda *a: {"words": []})[0]
+
+    def sections(at):
+        bench.p = bench.store.apply(bench.p.id, [{"op": "project.update", "patch": {"sections": [{"start": 0, "end": at, "label": "A"}, {"start": at, "end": 18, "label": "B"}]}}])
+    hole = lambda r: next(f["severity"] for f in r["faults"] if f["kind"] == "buco")  # noqa: E731
+    sections(8.0)
+    assert hole(look()) == "lieve" and look()["again"]
+    sections(12.0)
+    assert hole(moved := look()) == "media" and not moved.get("again")
+    rows = [{"start": a, "end": b, "text": "altro", "sure": 0.9, "row": 0} for a, b, _ in words(FIRST)]
+    lyrics.remember(bench.one, {"language": "it", "words": rows, "lines": lyrics.lines(rows), "version": lyrics.VERSION})
+    assert "altro" in look()["reading"]["expected"]
+
+
+def test_a_long_silence_before_a_section_is_told(bench, monkeypatch):
+    from plak.mcp import t_verifica
+
+    pads = bench.asset(pad(20))
+    track = bench.track("Altro", "other", [clip(pads, 0, 6.8), clip(pads, 8.0, 10)])
+    bench.p = bench.store.apply(bench.p.id, [{"op": "project.update", "patch": {"sections": [{"start": 0, "end": 8, "label": "A"}, {"start": 8, "end": 18, "label": "B"}]}}])
+    assert bench.look(8)["faults"][0]["severity"] == "grave"
+    first = next(t for t in bench.p.tracks if t.id == track).clips[0]
+    bench.p = bench.store.apply(bench.p.id, [{"op": "clip.update", "trackId": track, "clipId": first.id, "patch": {"duration": 7.5}}])
+    r = bench.look(8)
+    assert [f["severity"] for f in r["faults"]] == ["lieve"]
+    monkeypatch.setattr(t_verifica.studio, "project", lambda ref: bench.p.json_dict())
+    assert "silen" in t_verifica.told(bench.p.json_dict(), [r]) and "NOT listened to yet, too many for one call: 1:30" in t_verifica.told(bench.p.json_dict(), [r], [90.0])
+
+
+def test_joints_past_the_most_are_said(bench, monkeypatch):
+    from plak.remix import joints
+
+    monkeypatch.setattr(joints, "MOST", 1)
+    bench.track("Voce", "vocals", [clip(bench.one, 0, 4), clip(bench.one, 8, 4), clip(bench.one, 24, 4)])
+    ctx = SimpleNamespace(store=bench.store, project_id=bench.p.id, cancelled=lambda: False, check=lambda: None, progress=lambda *_: None)
+    r = seam_job(ctx, every=True, around=2, read=False)
+    assert len(r["joints"]) == 1 and len(r["left"]) == len(joints.find(bench.p, 2)) - 1 > 0
+
+
+def test_two_languages_are_read_one_at_a_time(bench):
+    rows = [{"start": a, "end": b, "text": t, "sure": 0.9, "row": 0} for a, b, t in words(SECOND)]
+    lyrics.remember(bench.two, {"language": "fr", "words": rows, "lines": lyrics.lines(rows), "version": lyrics.VERSION})
+    handoff(bench)
+    asked = []
+
+    def ear(audio, language):
+        asked.append(language)
+        said, start = (FIRST[4:], 0) if language == "it" else (SECOND[:7], 9)
+        return {"words": [{"text": t, "start": start + i, "end": start + i + 1} for i, t in enumerate(said)]}
+    assert bench.look(6.2, heard=ear)["reading"]["like"] > 0.95 and asked == ["it", "fr"]
+
+
+@pytest.mark.parametrize("at, points", [("0:41,1:08", ["0:41", "1:08"]), ("0:41,5,1:08", ["0:41,5", "1:08"]), ("41,2, 68,5", ["41,2", "68,5"]), ("bar 5,bar 13", ["bar 5", "bar 13"]),
+                                        ("bars 5, 13, 21", ["bar 5", "bar 13", "bar 21"]), ("0:41, 13", ["0:41", "13"]), ("bar 5, 0:30", ["bar 5", "0:30"]), ("0:41,5", ["0:41,5"])])
+def test_points_as_they_are_written(at, points):
+    from plak.mcp.t_verifica import _points
+
+    assert _points(at) == points

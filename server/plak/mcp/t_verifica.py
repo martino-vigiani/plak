@@ -25,7 +25,7 @@ async def verifica(ctx: Context, project: str = "", at: str = "", seconds: float
         params: dict[str, Any] = {"around": max(2.0, min(seconds, 20.0)), "read": listen_again}
         if at.strip().lower() in ("all", "tutti", "tutte", "every"):  # it
             params["every"] = True
-        elif len(points := [x.strip() for x in re.split(r",\s+|;|\n", at) if x.strip()]) > 1:
+        elif len(points := _points(at)) > 1:
             params["points"] = [studio.grid(found).time(x, playhead) for x in points]
         elif at:
             params["at"] = studio.grid(found).time(at, playhead)
@@ -39,7 +39,17 @@ async def verifica(ctx: Context, project: str = "", at: str = "", seconds: float
     return await anyio.to_thread.run_sync(show, job) if job["status"] == "done" else pending(job)
 
 
-def told(project: dict[str, Any], joints: list[dict[str, Any]]) -> str:
+def _points(at: str) -> list[str]:
+    """“0:41,1:08”, “bars 5, 13”: a comma parts two points unless it is a decimal one (“0:41,5”), and a number after a bar is a bar."""
+    out: list[str] = []
+    for x in (x.strip() for x in re.split(r",(?=\s|\d+:\d|[^\W\d])|;|\n", at)):
+        if x:
+            unit = re.match(r"(bars?|battut[ae]|batt\.?|b)\s*\d", out[-1], re.I) if out else None  # it
+            out.append(f"bar {x}" if unit and re.fullmatch(r"\d+(\.\d+)?", x) else re.sub(r"^bars\b", "bar", x, flags=re.I))
+    return out
+
+
+def told(project: dict[str, Any], joints: list[dict[str, Any]], left: list[float] | None = None) -> str:
     """Many joints in few lines: what is wrong and where; of the good ones, only the times."""
     grid, lines, small, good = studio.grid(project), [], [], []
     when = lambda f: f"{stamp(f['start'])} (b{grid.label(f['start'])})"  # noqa: E731
@@ -50,12 +60,14 @@ def told(project: dict[str, Any], joints: list[dict[str, Any]]) -> str:
             if (key := (f["kind"], round(f["start"]))) not in seen:
                 seen.add(key)
                 lines.append(f"- [{fmt.SEVERITY.get(f['severity'], f['severity'])}] {when(f)}: {fmt.clean(f['text'], 200, quotes=True)}. Fix: {f['remedy']}.")
-        small += [when(f) for f in r["faults"] if f["severity"] == "lieve"]  # it
+        small += [when(f) + (f" {fmt.clean(f['text'], 60)}" if f["kind"] == "buco" else "") for f in r["faults"] if f["severity"] == "lieve"]  # it
         if not bad:
             good.append(stamp(r["at"]))
         elif (words := r.get("reading")) and words["like"] < 0.7:
             lines.append(f"  words expected {fmt.clean(words['expected'], 160, quotes=True)}, heard {fmt.clean(words['heard'] or 'nothing', 160, quotes=True)}")
     head = f"Joints listened to, words included: {len(joints)}." + (f" They hold up at {', '.join(good)}." if good else "")
+    if left:
+        head += f" NOT listened to yet, too many for one call: {', '.join(map(stamp, left))}; give those as `at`."
     return "\n".join([head, *lines, *(["Fix the severe and medium ones; any that stays, on purpose or not, is told to the user."] if lines else []),
                       *([f"Minor, fine to leave: {', '.join(dict.fromkeys(small[:8]))}."] if small else [])])
 
@@ -63,7 +75,7 @@ def told(project: dict[str, Any], joints: list[dict[str, Any]]) -> str:
 def show(job: dict[str, Any]) -> str:
     result, project = job["result"], studio.project(job["projectId"])
     if "joints" in result:
-        return f"{fmt.quote(project['name'], 60)}. {told(project, result['joints']) if result['joints'] else 'It has no joints: nothing is cut or handed over.'}"
+        return f"{fmt.quote(project['name'], 60)}. {told(project, result['joints'], result.get('left')) if result['joints'] else 'It has no joints: nothing is cut or handed over.'}"
     grid = studio.grid(project)
 
     def when(start: float, end: float = 0) -> str:

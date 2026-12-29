@@ -162,7 +162,7 @@ def words_job(ctx: JobContext, track_id: str | None = None, language: str = "", 
 def seam_job(ctx: JobContext, at: float | None = None, around: float = 8.0, read: bool = True, cursor: float | None = None,
              points: list[float] | None = None, every: bool = False) -> dict[str, Any]:
     """Verifica di un passaggio (`remix.seam`). Senza `at` si guarda dove si incontrano i due brani del remix, se no `cursor`.
-    `points`, or `every` joint of the song: {joints: [the same for each]}."""
+    `points`, or `every` joint of the song: {joints: [the same for each], left: [joints there was no time for]}."""
     from types import SimpleNamespace
 
     from plak.core import mixdown
@@ -176,8 +176,12 @@ def seam_job(ctx: JobContext, at: float | None = None, around: float = 8.0, read
     _between("around", around, 1, 30)
     settle(ctx.store, ctx.project_id, ctx.cancelled)
     project = ctx.store.get(ctx.project_id)
+    left: list[float] = []
     if every:
-        points = joints.find(project, around)[:joints.MOST]
+        found = joints.find(project, around)
+        points, left = found[:joints.MOST], found[joints.MOST:]
+        if not points:
+            return {"joints": [], "left": []}
     several = bool(points)
     if not several:
         at = next((float(x) for x in (at, seam.meeting(project), cursor) if x is not None), None)
@@ -205,4 +209,4 @@ def seam_job(ctx: JobContext, at: float | None = None, around: float = 8.0, read
         return lyrics.recognise(audio, language, cancelled=ctx.cancelled)
 
     made = joints.check(project, points, around, render, recognise if read else None)
-    return {"joints": made} if several else made[0]
+    return {"joints": made, "left": left} if several else made[0]

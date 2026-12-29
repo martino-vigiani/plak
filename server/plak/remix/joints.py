@@ -12,11 +12,13 @@ from typing import Any
 
 import numpy as np
 
+from plak.core import lang
 from plak.core.models import SAMPLE_RATE, Project
+from plak.music import lyrics
 
 from . import seam
 
-MOST = 16
+MOST = 16               # in one go: whoever asked is told which ones are left
 AROUND = 6.0            # seconds before and after
 NEAR = 0.4              # of the stretch looked at: a point written a little differently is the same joint
 REACH = 10.0            # seconds past the stretch that a check looks at, for the bass and the pauses
@@ -41,7 +43,7 @@ def find(p: Project, around: float) -> list[float]:
 
 
 def _mark(p: Project, lo: float, hi: float) -> str:
-    """The same as long as that stretch sounds the same: what is played there, by whom and how."""
+    """The same as long as a check of that stretch would say the same: what is played there, by whom and how, the words, the sections and the beats it is held against."""
     a, b = lo - REACH, hi + REACH
 
     def curve(points: list[Any]) -> list[Any]:
@@ -50,7 +52,9 @@ def _mark(p: Project, lo: float, hi: float) -> str:
         return [(k.time, k.value) for k in points[max(0, i - 1):j + 1]]
     rows = [(t.id, t.name, t.role, t.gain_db, t.pan, t.instrument, [e.json_dict() for e in t.effects], {k: curve(v) for k, v in t.automation.items()},
              [c.model_dump(exclude={"id", "name", "render_asset_id", "render_status"}) for c in t.clips if c.start < b and c.start + c.duration > a]) for t in seam.audible(p)]
-    return hashlib.sha1(json.dumps([p.bpm, p.master.json_dict(), rows], sort_keys=True, default=str).encode()).hexdigest()
+    words = {c.asset_id: (lyrics.known(c.asset_id) or {}).get("words") for t in seam.audible(p) if t.role == "vocals" for c in t.clips if c.asset_id and c.start < b and c.start + c.duration > a}
+    grid = [p.bpm, p.time_signature, min(p.duration, b), [x for x in p.beats if a <= x <= b], [(s.start, s.end) for s in p.sections if s.end >= a and s.start <= b]]
+    return hashlib.sha1(json.dumps([lang.language(), grid, words, p.master.json_dict(), rows], sort_keys=True, default=str).encode()).hexdigest()
 
 
 class _Table:
