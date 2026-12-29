@@ -643,6 +643,32 @@ def test_ascolta_porta_le_immagini(fake, song):
         "start": 8.0, "end": 16.0, "trackIds": [song.track("Basso").id], "compareTo": "original"}
 
 
+def test_the_voice_line_and_the_notes_are_short(fake, song):
+    fake.listen_report = {"metrics": {"lufs": -10.0, "masking": ["x covers y"], "vocals": [
+        {"section": "Chorus", "start": 27.6, "db": -4.6, "worstDb": -8.2, "worstAt": 41.0, "originalDb": -0.3},
+        {"section": "Verse", "start": 60.0, "db": 0.2, "worstDb": -0.4, "worstAt": 61.0, "originalDb": None}]},
+        "findings": [{"message": "The backing covers", "note": "vocals -5 dB", "remedy": ""}], "images": {}}
+    text = one("listen_back")[0]
+    assert "Vocals vs backing while they sing, dB: Chorus 0:27: -5, worst -8 at 0:41, original 0 · Verse 1:00: 0\n" in text
+    assert "- The backing covers (vocals -5 dB)\n" in text and "Fix" not in text and "masking" not in text
+
+
+def test_waiting_for_nothing_tells_the_last_result(fake, song, monkeypatch):
+    from plak.mcp import t_uscita
+
+    monkeypatch.setattr(t_uscita, "_told", set())
+    assert "Nothing is running" in ok("wait_for_job")
+    ended = {"status": "done", "progress": 1.0, "message": "", "params": {}, "error": None, "_polls": 9}
+    fake.jobs = {"job_a": {"id": "job_a", "type": "transcribe", "result": {"notes": 41}, "created": time.time() - 60, **ended},
+                 "job_b": {"id": "job_b", "type": "import.file", "chat": "prj_other", "result": {"projectId": "prj_other"}, "created": time.time(), **ended}}
+    text = ok("wait_for_job")
+    assert text.startswith("Job finished (transcribe)") and "notes=41" in text      # another chat's job is not ours
+    assert "already" not in text and "Nothing is running. The last job (transcribe) finished well" in ok("wait_for_job")
+    fake.jobs["job_a"]["created"] -= 86400
+    monkeypatch.setattr(t_uscita, "_told", set())
+    assert "Nothing is running" in ok("wait_for_job")       # yesterday's import must not change project today
+
+
 def test_ascolta_dice_cosa_non_suona(fake, song):
     song.track("Basso").clips[0].render_status = "error"
     text, error, _ = one("listen_back")

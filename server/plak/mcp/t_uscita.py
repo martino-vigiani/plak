@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import os
 import re
+import time
 from typing import Any, Literal
 
 import anyio.to_thread
@@ -18,6 +19,8 @@ def _measures(metrics: dict[str, Any]) -> str:
     """Una riga per gruppo; difetti a zero ed elenchi vuoti non si scrivono, e chi tace in quel tratto sta in fondo, tutto insieme."""
     rows, lone, silent = [], [], []
     for key, value in metrics.items():
+        if key in ("vocals", "masking", "durationS", "dc"):     # said on their own, or in the findings
+            continue
         if isinstance(value, dict):
             inside = []
             for name, x in value.items():
@@ -31,6 +34,17 @@ def _measures(metrics: dict[str, Any]) -> str:
         elif value and _flat(value)[0] not in ("=0", "=-0"):
             lone += _flat(value, key)
     return "Measures: " + " · ".join(lone) + "".join(f"\n{r}" for r in rows) + (f"\nMuted in this stretch: {', '.join(silent)}" if silent else "")
+
+
+def _vocals(rows: list[dict[str, Any]]) -> str:
+    """One entry per section where somebody sings, next to the recording it was imported from."""
+    db = lambda x: f"{round(x):+d}" if round(x) else "0"
+    told = []
+    for r in rows[:14]:
+        worst = f", worst {db(r['worstDb'])} at {fmt.clock(r['worstAt'])}" if r["worstDb"] <= r["db"] - 1.5 else ""
+        was = f", original {db(r['originalDb'])}" if r.get("originalDb") is not None else ""
+        told.append(f"{fmt.clean(r['section'], 24)} {fmt.clock(int(r['start']))}: {db(r['db'])}{worst}{was}".strip())
+    return "Vocals vs backing while they sing, dB: " + " · ".join(told)
 
 
 def _flat(value: Any, prefix: str = "") -> list[str]:
@@ -134,8 +148,10 @@ async def ascolta(start: str = "", end: str = "", track: list[str] | None = None
     if note:
         lines.append(note)
     findings = report.get("findings") or []
+    if vocals := (report.get("metrics") or {}).get("vocals"):
+        lines.append(_vocals(vocals))
     lines.append("Things to know:" if findings else "No problems reported.")
-    for item in findings[:20]:
+    for item in findings:
         lines.append(f"- {fmt.finding(item)}")
     lines.append(_measures(report.get("metrics") or {}))
     return ["\n".join(lines), *_images(report.get("images"), images)]
@@ -247,22 +263,34 @@ def _result(job: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_told: set[str] = set()      # jobs whose end this process has already reported: a second time, an import would switch project again
+OLD = 1800                   # and so would one of half an hour ago
+
+
 @tool("wait_for_job")
 async def aspetta(ctx: Context, job: str = "", seconds: int = PATIENCE) -> str:
     """Waits for a long job (import, separation, generation, check…), at most `seconds`. Without `job` it follows the one running. If it has not finished, call it again."""
-    def which() -> str:
+    def which() -> dict[str, Any] | None:
         if job:
-            return job.strip()
+            return {"id": job.strip()}
         jobs = studio.demone.get("/api/jobs")
         jobs = jobs.get("jobs", []) if isinstance(jobs, dict) else jobs
         active = [j for j in jobs if j["status"] in ("running", "queued")]
-        if not active:
-            raise ToolError("No job is running. `read_project` to see the result.")
-        return sorted(active, key=lambda j: (j.get("chat") != os.environ.get("PLAK_CHAT_PROGETTO"), j["status"] != "running", -j.get("created", 0)))[0]["id"]
+        mine = lambda j: j.get("chat") == os.environ.get("PLAK_CHAT_PROGETTO")
+        if active:
+            return sorted(active, key=lambda j: (not mine(j), j["status"] != "running", -j.get("created", 0)))[0]
+        return max((j for j in jobs if mine(j) and j["status"] in FINISHED), key=lambda j: j.get("created", 0), default=None)
 
     await anyio.to_thread.run_sync(studio.demone.ensure)
-    job_id = await anyio.to_thread.run_sync(which)
-    state = await studio.follow(ctx, job_id, max(1, min(seconds, PATIENCE)))
+    if (found := await anyio.to_thread.run_sync(which)) is None:
+        return "Nothing is running, and this chat has no finished job."
+    if not job and found["status"] in FINISHED and (found["id"] in _told or time.time() - found.get("created", 0) > OLD):
+        made = (found.get("result") or {}).get("projectId")
+        how = {"done": "finished well", "error": f"failed: {fmt.clean(found.get('error'), 200, quotes=True)}"}.get(found["status"], "was cancelled")
+        return f"Nothing is running. The last job ({found['type']}) {how}{f', project {made}' if made else ''}."
+    state = await studio.follow(ctx, found["id"], max(1, min(seconds, PATIENCE)))
+    if state["status"] in FINISHED:
+        _told.add(state["id"])
     if state["type"].startswith("attrezzo") and state["status"] in FINISHED:
         from .t_attrezzi import esito
 
