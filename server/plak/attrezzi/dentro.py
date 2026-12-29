@@ -37,6 +37,13 @@ def _semplice(v):
     raise TypeError(t("{type} can’t be sent to Plak: use numbers, text, lists and dictionaries", type=type(v).__name__))
 
 
+def _said(v):
+    """What a program answers, as text: any key will do, a table by (bar, track) included."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, str) else " ".join(map(str, k)) if isinstance(k, tuple) else str(k): _said(x) for k, x in v.items()}
+    return [_said(x) for x in v] if isinstance(v, (list, tuple)) else v
+
+
 def _limiti(secondi: int) -> None:
     for quale, quanto in (("CPU", secondi + 5), ("FSIZE", 500 << 20), ("NOFILE", 64), ("NPROC", 1), ("CORE", 0)):
         resource.setrlimit(getattr(resource, f"RLIMIT_{quale}"), (quanto, quanto))
@@ -49,17 +56,40 @@ def _chiuso() -> bool:
     return ctypes.CDLL(None).sandbox_check(os.getpid(), None, 0) == 1
 
 
-def _guasto(exc: BaseException) -> dict:
+def _guasto(exc: BaseException, code: str) -> dict:
     """Cosa è andato storto e dove, contando solo le righe dell'attrezzo."""
-    righe, tb = [], exc.__traceback__
+    righe, tb, frame = [], exc.__traceback__, None
     while tb:
         if tb.tb_frame.f_code.co_filename == FILE:
             righe.append(tb.tb_lineno)
+            frame = tb.tb_frame
         tb = tb.tb_next
     if isinstance(exc, SyntaxError) and exc.filename == FILE and exc.lineno:
         righe.append(exc.lineno)
     tipo = "" if isinstance(exc, ErrorePlak) else type(exc).__name__
-    return {"tipo": tipo, "messaggio": str(exc)[:1500], "righe": righe[-4:]}
+    return {"tipo": tipo, "messaggio": str(exc)[:1500], "righe": righe[-4:], "values": _values(code, frame, righe[-1]) if frame else ""}
+
+
+def _values(code: str, frame, line: int) -> str:
+    """What the names on the line that stopped were worth: finding out otherwise costs another run."""
+    import re
+
+    def short(v) -> str:
+        if hasattr(v, "shape") and getattr(v, "size", 1) > 6:
+            return f"array {list(v.shape)}"
+        if isinstance(v, (list, tuple, dict, set)) and len(repr(v)) > 80:
+            return f"{type(v).__name__} of {len(v)}" + (f", keys {list(v)[:8]}"[:90] if isinstance(v, dict) else f", first {next(iter(v))!r}"[:70])
+        return repr(v)[:80]
+
+    known, out = {**frame.f_globals, **frame.f_locals}, []
+    source = code.splitlines()[line - 1:line]
+    for name in dict.fromkeys(re.findall(r"(?<![.\w\"'])[A-Za-z_]\w*", source[0] if source else "")):
+        if name in known and name not in ("o", "np", "SR", "sounds", "suoni") and not callable(known[name]) and not isinstance(known[name], types.ModuleType):  # it
+            try:
+                out.append(f"{name} = {short(known[name])}")
+            except Exception:
+                continue
+    return "; ".join(out[:8])[:500]
 
 
 def _lingua(file: str) -> None:
@@ -187,10 +217,10 @@ def main() -> None:
             funzione = next((f for n in nomi if callable(f := attrezzo.__dict__.get(n))), None) or getattr(attrezzo, nomi[-1])
             detto = funzione(o, **ordine["parametri"])
         if detto is not None and not isinstance(detto, str):
-            detto = json.dumps(detto, ensure_ascii=False, default=lambda v: v.tolist() if hasattr(v, "tolist") and getattr(v, "size", 0) <= 2000 else str(v))
+            detto = json.dumps(_said(detto), ensure_ascii=False, default=lambda v: v.tolist() if hasattr(v, "tolist") and getattr(v, "size", 0) <= 2000 else str(v))
         esito = {"fine": (detto or "")[:20_000]}
     except BaseException as exc:
-        esito = {"guasto": _guasto(exc)}
+        esito = {"guasto": _guasto(exc, ordine["codice"])}
     try:
         sys.stdout.flush()
         scrivi(esito)

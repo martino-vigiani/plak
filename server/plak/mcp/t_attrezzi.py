@@ -165,5 +165,5 @@ def esito(job: dict[str, Any], before: bool = False) -> str:
         back = "\nThe previous version worked: “create” without code brings it back." if before else ""
         return f"“{done['attrezzo']}” is saved but its test does NOT pass. Correct the lines that are wrong with “edit”.\n{_text(done.get('messaggio'), 5000)}{back}"
     steps = done.get("passi") or 0
-    changes = (f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, “run” with the same `params`." if done.get("copy") else "The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them). Now `listen_back`.") + _made(done)
+    changes = (f"This was a trial on a copy ({steps} changes): the real project has NOT changed. If it is right, “run” with the same `params`." if done.get("copy") else "The project has not changed." if not steps else f"Changes in the history: {steps} (`undo_changes` removes them).") + _made(done)
     return "\n".join(x for x in (_text(done.get("testo"), 8000), done.get("stampe") and f"Printed: {_text(done['stampe'], 2000)}", changes) if x)

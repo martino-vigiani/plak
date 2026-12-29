@@ -4,8 +4,7 @@ I nomi sono inglesi; quelli italiani di prima (metodi e argomenti) valgono ancor
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -92,6 +91,29 @@ class Banco:
     def _on(self, project: str) -> Banco:
         return Banco(self._chiama, project, self._use, self._person)
 
+    # The commonest slips of a program: a whole track where its id goes, “bar 9” where seconds go. Both are clear, so both are fine.
+
+    def _ref(self, track: Any) -> str | None:
+        """The track as Plak takes it: a name, an id, or the dict that `track` and `tracks` give. The whole song: None."""
+        if isinstance(track, dict) and "id" in track:
+            return track["id"]
+        if track is not None and not isinstance(track, str):
+            raise ValueError(t("A track goes here (its name, its id or what `o.track` gives), not {type}", type=type(track).__name__))
+        return None if track in ("master", "everything", "all") else track
+
+    def _stretch(self, start: Any, end: Any) -> tuple[float, float | None]:
+        if isinstance(start, str) and end is None:      # “bars 9-16”, “chorus”: a stretch by itself
+            return self.span(start)
+        return self._at(start), None if end is None else self._at(end)
+
+    def _at(self, when: Any) -> float:
+        return self.seconds(when) if isinstance(when, str) else float(when)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise AttributeError(t("the bench has no “{name}”. It has: {names}", name=name, names=", ".join(sorted(HELPERS))))
+
     # --- leggere ---
 
     @property
@@ -111,7 +133,7 @@ class Banco:
     @_anche(quale="which")
     def track(self, which: str) -> dict[str, Any]:
         """Una traccia per nome, id o parola comune («vocals», «drums», «bass»…). Errore chiaro se non c'è."""
-        voluta = self._chiama("trova", progetto=self._id, quale=which)
+        voluta = self._chiama("trova", progetto=self._id, quale=self._ref(which) or str(which))
         return next(x for x in self.project["tracks"] if x["id"] == voluta)
 
     @_anche(quando="when")
@@ -130,22 +152,24 @@ class Banco:
     @_anche(traccia="track", da="start", a="end", asciutta="dry")
     def audio(self, track: str | None = None, start: float = 0.0, end: float | None = None, dry: bool = False) -> np.ndarray:
         """Ciò che si sente: il mix, o una traccia sola (id). `dry`: senza effetti, volume e automazioni."""
-        return self._chiama("audio", progetto=self._id, traccia=track, da=float(start), a=None if end is None else float(end), asciutta=dry)
+        a, b = self._stretch(start, end)
+        return self._chiama("audio", progetto=self._id, traccia=self._ref(track), da=a, a=b, asciutta=dry)
 
     @_anche(traccia="track")
     def lyrics(self, track: str | None = None) -> list[dict[str, Any]]:
         """I versi cantati, se il brano è già stato ascoltato: [{start, end, text, sure, trackId, words: [{start, end, text}]}]. Se no, vuoto."""
-        return self._chiama("parole", progetto=self._id, traccia=track)
+        return self._chiama("parole", progetto=self._id, traccia=self._ref(track))
 
     @_anche(parole="words", traccia="track")
     def phrase(self, words: str, track: str | None = None) -> dict[str, Any]:
         """Dove si dicono queste parole, coi bordi presi dal suono (al centesimo): {start, end, text, like, trackId}. Va bene anche per sapere dove attacca una parola."""
-        return self._chiama("frase", progetto=self._id, parole=words, traccia=track)
+        return self._chiama("frase", progetto=self._id, parole=words, traccia=self._ref(track))
 
     @_anche(da="start", a="end", traccia="track")
-    def hear(self, start: float, end: float, track: str | None = None) -> list[dict[str, Any]]:
+    def hear(self, start: float, end: float | None = None, track: str | None = None) -> list[dict[str, Any]]:
         """Riascolta le voci com'è adesso il montaggio (al massimo 40 s) e dice cosa si capisce: [{text, start, end, sure}]."""
-        return self._chiama("ascolta", progetto=self._id, traccia=track, da=float(start), a=float(end))
+        a, b = self._stretch(start, end)
+        return self._chiama("ascolta", progetto=self._id, traccia=self._ref(track), da=a, a=self.project["duration"] if b is None else b)
 
     @_anche(semitoni="semitones", durata="duration", voce="voice")
     def retune(self, audio: np.ndarray, semitones: float = 0.0, duration: float = 1.0, voice: bool = False) -> np.ndarray:
@@ -177,7 +201,8 @@ class Banco:
 
     def notes(self, track: str, start: float = 0.0, end: float | None = None) -> list[dict[str, Any]]:
         """What a track of notes plays: [{pitch, start, end, duration, velocity}], in seconds of the song."""
-        return self._chiama("notes", project=self._id, track=track, start=max(0.0, float(start)), end=None if end is None else float(end))
+        a, b = self._stretch(start, end)
+        return self._chiama("notes", project=self._id, track=self._ref(track), start=max(0.0, a), end=b)
 
     def instruments(self, text: str = "") -> list[dict[str, Any]]:
         """Plak's instruments, the fittest first: [{id, name, low, high, role}]."""
@@ -205,7 +230,8 @@ class Banco:
     def check(self, start: float = 0.0, end: float | None = None, at: float | None = None) -> dict[str, Any]:
         """What Plak measures on a stretch: {metrics: {lufs, truePeakDb…}, findings: [{severity, code, message, start, end}], faults: [{severity, kind, text, start, end}]}.
         `faults` (cut words, voices on top of each other, holes, hits out of time around `at`, the middle if not given) only up to 2 minutes, else None."""
-        return self._chiama("check", project=self._id, start=float(start), end=float(self.project["duration"] if end is None else end), at=None if at is None else float(at))
+        a, b = self._stretch(start, end)
+        return self._chiama("check", project=self._id, start=a, end=float(self.project["duration"]) if b is None else b, at=None if at is None else self._at(at))
 
     def analyze(self, audio: np.ndarray) -> dict[str, Any]:
         """Listens to a sound: {bpm, timeSignature, key, beats, downbeats, chords, sections}, times from its beginning."""
@@ -213,7 +239,8 @@ class Banco:
 
     def transcribe(self, track: str, start: float = 0.0, end: float | None = None) -> list[dict[str, Any]]:
         """The notes heard in an audio track, as `notes` gives them."""
-        return self._chiama("transcribe", project=self._id, track=track, start=max(0.0, float(start)), end=None if end is None else float(end))
+        a, b = self._stretch(start, end)
+        return self._chiama("transcribe", project=self._id, track=self._ref(track), start=max(0.0, a), end=b)
 
     def separate(self, audio: np.ndarray) -> dict[str, np.ndarray]:
         """Splits a sound (at most 3 minutes): {vocals, drums, bass, guitar, piano, other}. Together they give it back."""
@@ -223,7 +250,8 @@ class Banco:
         """The song instant by instant, every measure on the same steps, ready to compare and combine. `every`: “beat”, “1/2 beat”, “1/4 beat”, “bar”, “2 bars”, “section” or seconds (0.01 and up).
         {start, end, bar, beat, section, chord, words} one array each, one item per step; `mix` and `tracks[name]`: {level, peak, sub, low, mid, high, air} in dB, `width` 0-1 (0 mono),
         `onset` strength of the hit and `onset_at` its second, `pitch` the strongest note (MIDI, nan if none) and `sure` 0-1, `chroma` [steps, 12] from C. `tracks`: only these; else the audible ones."""
-        found = self._chiama("timeline", project=self._id, every=every, start=float(start), end=None if end is None else float(end), tracks=tracks)
+        a, b = self._stretch(start, end)
+        found = self._chiama("timeline", project=self._id, every=every, start=a, end=b, tracks=None if tracks is None else [self._ref(x) for x in ([tracks] if isinstance(tracks, (str, dict)) else tracks)])
         data, steps = self._chiama("frames"), found["steps"]
 
         def columns(m: np.ndarray) -> dict[str, Any]:
@@ -237,14 +265,9 @@ class Banco:
 
     # --- trials, variants, other tools ---
 
-    @contextmanager
-    def trial(self) -> Iterator[Banco]:
+    def trial(self) -> Prova:
         """`with o.trial() as t:` a copy to change, hear and measure, which disappears at the end. The project does not change."""
-        made = self._chiama("trial", project=self._id)
-        try:
-            yield self._on(made)
-        finally:
-            self._chiama("discard", project=made)
+        return Prova(self._chiama, self._chiama("trial", project=self._id), self._use, self._person)
 
     def variant(self, name: str) -> Banco:
         """A new variant of the project, which stays: a bench on it, that can change it. If the tool stops, it is removed."""
@@ -286,7 +309,7 @@ class Banco:
     @_anche(nome="name", inizio="start", ruolo="role", etichetta="label")
     def new_track(self, name: str, audio: np.ndarray, start: float = 0.0, role: str = "fx", label: str = "") -> str:
         """Una traccia nuova con questo suono dentro. Restituisce il suo id."""
-        clip = {"start": float(start), "duration": len(audio) / SR, "assetId": self.new_audio(audio), "name": name}
+        clip = {"start": self._at(start), "duration": len(audio) / SR, "assetId": self.new_audio(audio), "name": name}
         return self._add({"name": name, "kind": "audio", "role": role, "clips": [clip]}, label or t("Added “{name}”", name=name))
 
     def _add(self, track: dict[str, Any], label: str) -> str:
@@ -304,7 +327,7 @@ class Banco:
         new = np.stack([new, new], 1) if new.ndim == 1 else new
         if len(new) < SR // 100:
             raise ValueError(t("The sound is too short"))
-        a = max(0, round(float(start) * SR)) / SR
+        a = max(0, round(self._at(start) * SR)) / SR
         b = a + len(new) / SR
         name = next((c["name"] for c in chi["clips"] if c["start"] <= a < c["start"] + c["duration"]), "") or chi["name"]
         ops, joins = _without(chi, a, b)
@@ -315,7 +338,7 @@ class Banco:
 
     def mark(self, time: float, text: str, end: float | None = None) -> None:
         """A marker with a note on the timeline, or on a stretch if there is `end`."""
-        marker = {"start": float(time), "end": None if end is None else float(end), "text": str(text)[:200], "by": "claude"}
+        marker = {"start": self._at(time), "end": None if end is None else self._at(end), "text": str(text)[:200], "by": "claude"}
         self.apply([{"op": "marker.add", "marker": marker}], t("Marker “{text}”", text=str(text)[:40]))
 
     @_anche(quanto="amount", testo="text")
@@ -341,3 +364,17 @@ class Banco:
     nuovo_audio = new_audio
     nuova_traccia = new_track
     avanza = progress
+
+
+_OLD = {"progetto", "tracce", "traccia", "secondi", "battuta", "movimenti", "parole", "frase", "ascolta", "intona", "livello", "altro", "applica", "curva", "nuovo_audio", "nuova_traccia", "avanza"}  # it
+HELPERS = {k for k in vars(Banco) if not k.startswith("_")} - _OLD
+
+
+class Prova(Banco):
+    """A trial copy. Without `with` it works too: Plak throws it away when the program ends (`Ospite.tidy`)."""
+
+    def __enter__(self) -> Prova:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self._chiama("discard", project=self._id)

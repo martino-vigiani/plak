@@ -94,6 +94,15 @@ class Studio:
         if not os.environ.get("PLAK_CHAT_PROGETTO") and not helper.MODE:
             self.open(project_id, show)
 
+    def arrived(self, project_id: str) -> str:
+        """An imported song. In the chat of a song that has something in it the work stays there (the import is often half of a remix, and the
+        next calls would change the wrong song); otherwise it moves. Gives the sentence that says which."""
+        here = self.current if os.environ.get("PLAK_CHAT_PROGETTO") else None
+        if here and here != project_id and (mine := self.demone.get(f"/api/projects/{here}"))["tracks"]:
+            return f"You still work on {fmt.quote(mine['name'], 40)} ({here}): for the new song give project=\"{project_id}\" on every call, or `manage_projects` “open” it."
+        self.open(project_id)
+        return "You now work on it."
+
     def project_id(self, ref: str = "") -> str:
         """Id del progetto: quello indicato, se no quello aperto nella dashboard o l'ultimo usato."""
         if ref:
@@ -148,6 +157,20 @@ class Studio:
         self.worked(project_id)
         return self.demone.post(f"/api/projects/{project_id}/ops",
                                 {"ops": ops, "label": labels.tidy(label), "author": "claude"})
+
+    def heard(self, project: dict[str, Any], ids: list[str], start: float = 0.0, end: float | None = None) -> str:
+        """What the change just made does to the ear, on the tracks `ids` (or “master”): `project` is how it was. Empty if it can't be measured: a change
+        that went through is not an error because of this."""
+        try:
+            job = self.start_job("change.heard", {"ids": ids[:4], "since": project["revision"], "start": start, "end": end}, project["id"])
+            deadline = time.monotonic() + 25
+            while job["status"] not in FINISHED and time.monotonic() < deadline:
+                time.sleep(0.15)
+                job = self.job(job["id"])
+            rows = (job.get("result") or {}).get("rows") or []
+            return "\n" + "\n".join(_ear(self.project(project["id"]), r) for r in rows) if rows else ""
+        except (ToolError, KeyError, TypeError):
+            return ""
 
     def selected(self) -> str | None:
         return self.ui().get("trackId")
@@ -206,6 +229,24 @@ class Studio:
                 return job
             await anyio.sleep(pause)
             pause = min(pause * 1.3, 2.0)  # i lavori lunghi non si interrogano di continuo
+
+
+def _ear(project: dict[str, Any], r: dict[str, Any]) -> str:
+    """«Voce»: +3.0 dB, now 2.6 dB above everything else (it was 0.4 below), at bars 9, 25 and 41."""
+    name = "The song" if r["id"] == "master" else next((fmt.quote(x["name"], 40) for x in project["tracks"] if x["id"] == r["id"]), "It")
+    side = lambda x: f"{fmt.num(abs(x))} dB {'above' if x >= 0 else 'below'}"  # noqa: E731
+    (was, now), grid = r["level"], Grid(project)
+    where = f" Measured at bars {', '.join(dict.fromkeys(grid.label(x).split('.')[0] for x in r['at']))}."
+    if now <= -65:
+        return f"{name} {'is silent there now' if was > -65 else 'was silent there and still is: nothing changes to the ear'}.{where}"
+    if was <= -65:
+        return f"{name} is heard there now" + (f", {side(r['rest'][1])} everything else" if r["rest"] else "") + f".{where}"
+    said = [f"{now - was:+.1f} dB"] if abs(now - was) >= 0.5 else []
+    said += [f"{band} {v:+.0f} dB" for band, v in r["tone"].items()]
+    if abs(r["gaps"]) >= 2:
+        said.append(f"the gaps between sounds {abs(r['gaps']):.0f} dB {'fuller' if r['gaps'] > 0 else 'emptier'}")
+    rest = f"; now {side(r['rest'][1])} everything else (was {side(r['rest'][0])})" if r["rest"] and abs(now - was) >= 0.5 else ""
+    return f"{name} to the ear: {', '.join(said) or 'hardly any change'}{rest}.{where}"
 
 
 def pending(job: dict[str, Any]) -> str:

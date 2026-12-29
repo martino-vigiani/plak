@@ -80,17 +80,16 @@ def plan(maps: list[Map]) -> list[Scene]:
     """La scaletta di partenza, adattata a chi ha una voce."""
     sung = [m.has("vocals") for m in maps]
     v = lambda want: want if (all(sung) if isinstance(want, str) else sung[want]) else (0 if sung[0] else 1 if sung[1] else None)  # noqa: E731
+    # whole verses, each voice also over the other's backing, few changes; where the backing changes, one dissolves into the other (`melt`)
     return [
         Scene("Intro", 8, base=1, drums=None, effect="apre"),
-        Scene(lang.t("Verse##section"), 16, base=0, drums=0, voice=v(0), hook=True),
-        Scene(lang.t("Call and response"), 16, base=1, drums=0, voice=v("alterna")),
+        Scene(lang.t("Verse##section"), 16, base=0, drums=0, voice=v(0)),
+        Scene(lang.t("Second verse##section"), 16, base=0, drums=0, voice=v(1), hook=True),
+        Scene(lang.t("Chorus##section"), 16, base=1, drums=1, voice=v(1)),
+        Scene(lang.t("Breather"), 8, base=1, drums=None, voice=v(0), effect="respiro"),
         Scene(lang.t("Build##section"), 4, base=1, drums=0, effect="salita"),
-        Scene(lang.t("Chorus##section"), 16, base=0, drums=0, voice=v(1), hook=True),
-        Scene(lang.t("Breather"), 8, base=0, drums=None, voice=v(0), effect="respiro"),
-        Scene(lang.t("Build##section"), 4, base=0, drums=1, effect="salita"),
-        Scene(lang.t("Finale##section"), 16, base=1, drums=1, voice=v("alterna"), hook=True, turn=2),
-        Scene(lang.t("All together"), 8, base=0, drums=1, voice=v("insieme"), hook=True),
-        Scene(lang.t("Outro##scene"), 8, base=1, drums=None, hook=True, effect="chiude"),
+        Scene(lang.t("Finale##section"), 16, base=1, drums=0, voice=v(0), hook=True),
+        Scene(lang.t("Outro##scene"), 8, base=0, drums=None, effect="chiude"),
     ]
 
 
@@ -262,6 +261,8 @@ class Weaver:
         stop = n - BEAT if build and then else n        # un respiro di silenzio prima del colpo
         if base is not None and k is not None:
             self.lay(base, k, at, stop, s)
+            if at and not self.rises_to(at) and not (s.hook and n <= 8) and s.effect != "salita":
+                self.melt(base, at, min(8, n // 2 if s.hook else n), drums=s.drums == base)
         if s.drums is not None:
             d = s.drums if maps[s.drums].has("drums") else 1 - s.drums
             if maps[d].has("drums"):
@@ -286,6 +287,21 @@ class Weaver:
             if p.group == "music" and p.gain == 0 and p.at <= at - PHRASE and p.at + p.b - p.a >= at - 1:
                 return self.maps[p.who].chroma(int(round(p.a + at - PHRASE - p.at)), PHRASE, "music")
         return None
+
+    def rises_to(self, at: int) -> bool:
+        """After a rise the new backing hits: nothing to dissolve."""
+        return any(abs(b - at) <= BEAT for _, b in self.rises)
+
+    def melt(self, base: int, at: int, n: int, *, drums: bool) -> None:
+        """The backing that was playing goes on under the new one and fades away, instead of stopping dead: all of it but the bass, since two together turn to mud."""
+        old = self.maps[1 - base]
+        for g in ("music", "drums") if drums else ("music",):
+            last = next((p for p in reversed(self.parts) if p.who == 1 - base and p.group == g and abs(p.at + p.b - p.a - at) < 0.02 and p.gain == 0), None)
+            size = min(n, old.song.last - last.b) if last else 0
+            if size >= 2:
+                self.put(1 - base, g, last.b, size, at, fade_out=float(size))
+                if g == "music":
+                    self.shade(1 - base, g, at, at + size, (OPEN_HP, 500))
 
     def lay(self, who: int, k: int, at: int, n: float, s: Scene) -> None:
         m = self.maps[who]

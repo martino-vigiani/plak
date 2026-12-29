@@ -394,6 +394,19 @@ def test_battuta_con_la_fine(song):
     points = next(iter(song.track("Basso").automation.values()))
     assert min(p.time for p in points if p.value < -40) == pytest.approx(8, abs=.1) and max(p.time for p in points if p.value < -40) == pytest.approx(12, abs=.1)
 
+
+def test_a_louder_stretch_leaves_the_next_hit_alone(song):
+    cuts = lambda: [(round(c.start, 3), c.gain_db) for c in song.track("Batteria").clips]  # noqa: E731
+    whole = cuts()
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": 3, "start": "bars 2-2"}])
+    once = cuts()
+    assert len(once) == len(whole) + 2 and once[1] == (2.0, 3) and once[2] == (3.992, 0)      # louder until just before bar 3
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": -1, "start": "bars 2-2"}])
+    assert [a for a, _ in cuts()] == [a for a, _ in once] and cuts()[1][1] == 2               # the same cuts, no crumbs
+    ok("mix_tracks", changes=[{"track": "batteria", "change_db": -2, "start": "bars 3-3"}])
+    assert cuts()[2] == (3.992, -2) and len(cuts()) == len(once) + 1
+
+
 def test_strumenti_dichiarati_e_leggeri():
     async def go():
         async with Client(linked(mcp)) as client:
@@ -564,6 +577,17 @@ def test_modifica_con_nomi(fake, song):
         {"op": "track.update", "track": "basso", "patch": {"pan": 0}},
         {"op": "clip.update", "trackId": "basso", "clipId": bass.clips[0].id, "patch": {"duration": -1}}])
     assert song.now().revision == before and song.track("Basso").pan == 0.5  # atomica
+
+
+def test_a_new_track_is_named_by_the_operations_after_it(fake, song):
+    ok("edit_project", label="Prova", operations=[
+        {"op": "track.add", "track": {"name": "Organo a scatti", "kind": "audio", "role": "fx"}},
+        {"op": "effect.add", "target": "Organo a scatti", "effect": {"type": "filter", "params": {"mode": "hp", "freq": 150}}},
+        {"op": "track.update", "trackId": "Organo a scatti", "patch": {"name": "Singhiozzo"}},
+        {"op": "effect.add", "target": "basso", "effect": {"type": "duck", "params": {"source": "Singhiozzo"}}}])
+    made = song.track("Singhiozzo")
+    assert made.effects[0].type == "filter" and song.track("Basso").effects[-1].params["source"] == made.id
+    assert "Singhiozzo" in bad("edit_project", label="x", operations=[{"op": "track.remove", "trackId": "Nessuno"}])
 
 
 def test_mixa(song):
@@ -1027,3 +1051,74 @@ def test_remix_prove_idee_e_scene(fake, pair):
     ok("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "bars": 8, "base": 2, "voice": "alternate", "hook": True, "voice1_start": "taglia un dito"}])
     assert last()["scenes"] == [{"name": "A", "bars": 8, "base": 2, "voice": "alterna", "hook": True, "voiceAt": {"1": 42.0}}]
     assert "unknown colore" in bad("remix_songs", first=pair[0], second=pair[1], type="weave", scenes=[{"name": "A", "colore": 1}])
+
+
+def test_an_import_does_not_take_the_chat_away_from_its_song(fake, song, monkeypatch):
+    monkeypatch.setenv("PLAK_CHAT_PROGETTO", song.now().id)
+    monkeypatch.setattr(studio, "current", song.now().id)
+    text = ok("import_song", source="https://youtu.be/dQw4w9WgXcQ").splitlines()[0]
+    assert text.startswith("Imported “") and "You still work on “" in text and song.now().id in text
+    ok("mix_tracks", changes=[{"track": "basso", "volume_db": -4}])
+    assert song.track("Basso").gain_db == -4
+    # an empty song has nothing to go back to: the work moves
+    empty = fake.add("Vuoto", tracks=[])
+    monkeypatch.setattr(studio, "current", empty.id)
+    assert "You now work on it" in ok("import_song", source="https://youtu.be/dQw4w9WgXcQ").splitlines()[0]
+
+
+def test_which_song_goes_with_this_one(fake, song):
+    here = song.now()
+    fake.projects[here.id] = here.model_copy(update={"bpm": 140.0, "key": "A minor"})
+    for name, bpm, key in (("Mezza", 70.5, "C major"), ("Lontana", 105, "A minor"), ("Vicina", 133, "D minor"), ("Stonata", 140, "Eb major"), ("Brano × Mezza", 140, "A minor")):
+        p = fake.add(name, bpm=bpm, key=key)
+        fake.apply(p.id, [_audio_track("Mix", "mix")])
+    text = ok("remix_songs", type="ideas")
+    rows = [r for r in text.splitlines() if r.startswith("- ")]
+    assert "“Mezza”" in rows[0] and "1% slower, key fits, still to separate" in rows[0] and "“Vicina”" in rows[1] and "5% faster" in rows[1], text
+    assert "Lontana" not in text and "×" not in text and "Too far in tempo or key: 1" in text, text
+    for p in list(fake.projects.values()):
+        if p.name in ("Mezza", "Vicina", "Stonata"):
+            del fake.projects[p.id]
+    text = ok("remix_songs", type="ideas")
+    assert text.startswith("None of the user's songs fits") and "“Lontana”" in text and "33% faster" in text
+    assert "without `second`" in bad("remix_songs", type="weave")
+
+
+def test_a_queue_is_called_a_queue():
+    from plak.mcp.t_remix import mixed
+
+    how = {"songs": ["A", "B"], "together": 0.02, "over": [0.0, 0.05], "sung": [True, True], "changes": 1, "turns": 2, "whole": 2, "bars": 25.0, "kind": "queue"}
+    assert "ONE SONG AFTER THE OTHER" in mixed(how) and "1 sings over 2's backing for 0%" in mixed(how)
+    assert "every 2 bars" in mixed({**how, "kind": "ping-pong", "bars": 2.0}) and "ONE SONG" not in mixed({**how, "kind": "remix"}) and mixed(None) == ""
+
+
+def test_edits_at_sung_words(fake, pair):
+    fake.lyrics[pair[0]] = [_verse("con uno che ti taglia un dito", 4), _verse("aspettano tutti che esco", 10)]
+    for v in fake.lyrics[pair[0]]:
+        v["trackId"] = fake.projects[pair[0]].tracks[0].id
+    ok("read_lyrics", project=pair[0])
+    ok("edit_clips", track="voce", action="split", start="taglia un dito", end="after taglia un dito", project=pair[0])
+    clips = fake.projects[pair[0]].tracks[0].clips
+    assert sorted(round(c.start, 2) for c in clips) == [0, 5.97, 7.43]     # «ti» ends at 5.9 and «taglia» begins at 6; the line ends at 7.4
+    assert "It cuts a sung word in half: “taglia”" in ok("edit_clips", track="voce", action="mute", start="6.2", end="0:08", project=pair[0])
+    assert "cuts a sung" not in ok("edit_clips", track="voce", action="mute", start="taglia un dito", end="0:08", project=pair[0])
+    assert "2 times" in bad("edit_clips", track="voce", action="split", start="che", project=pair[0])
+    assert "isn't sung either" in bad("edit_clips", track="voce", action="split", start="zebra quadrata", project=pair[0])
+    assert "first `read_lyrics`" in bad("edit_clips", track="voce", action="split", start="mi sento", project=pair[1])
+
+
+def test_replies_say_what_is_heard(fake, song, monkeypatch):
+    bass = song.track("Basso").id
+    row = {"id": bass, "level": [-20.0, -17.0], "rest": [-5.0, -2.0], "tone": {}, "gaps": 0.0, "at": [2.0, 8.0]}
+    monkeypatch.setattr(Fake, "finish", lambda self, job: {"rows": [row]} if job["type"] == "change.heard" else {})
+    text = ok("mix_tracks", changes=[{"track": "basso", "change_db": 3, "start": "bars 2-3"}])
+    assert "“Basso” to the ear: +3.0 dB; now 2 dB below everything else (was 5 dB below)" in text and "listen_back" not in text, text
+    sent = [j for j in fake.jobs.values() if j["type"] == "change.heard"][-1]["params"]
+    assert sent["ids"] == [bass] and sent["start"] == 2 and sent["end"] == 6
+    row.update(level=[-20.0, -70.0])
+    assert "is silent there now" in ok("mix_tracks", changes=[{"track": "basso", "mute": True}])
+    row.update(level=[-20.0, -19.8], tone={"air": 3.0}, gaps=6.0)
+    assert "air +3 dB, the gaps between sounds 6 dB fuller" in ok("set_effect", track="basso", type="reverb", params={"mix": 0.3})
+    before = len(fake.jobs)
+    ok("mix_tracks", changes=[{"track": "basso", "pan": 0.2}])
+    assert len(fake.jobs) == before

@@ -1,4 +1,7 @@
 {
+  "A track goes here (its name, its id or what `o.track` gives), not {type}": "Qui va una traccia (il nome, l'id o ciò che dà `o.track`), non {type}",
+  "the bench has no “{name}”. It has: {names}": "il banco non ha «{name}». Ha: {names}",
+  "There: {values}": "Lì: {values}",
   "Added “{name}”": "Aggiunta «{name}»",
   "{type} can’t be sent to Plak: use numbers, text, lists and dictionaries": "{type} non si può mandare a Plak: servono numeri, testi, liste e dizionari",
   "Keys##test": "Tastiera",

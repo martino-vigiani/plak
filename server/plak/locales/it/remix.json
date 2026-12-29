@@ -4,6 +4,7 @@
   "Chords": "Accordi",
   "Intro": "Intro",
   "Verse##section": "Strofa",
+  "Second verse##section": "Seconda strofa",
   "Pre-chorus": "Pre-ritornello",
   "Chorus##section": "Ritornello",
   "Bridge##section": "Ponte",
@@ -340,10 +341,8 @@
   "Scene {n}: 1 to 64 bars, effect one of {effects}": "Scena {n}: da 1 a 64 battute, effetto fra {effects}",
   "Scene {n}: nobody is playing": "Scena {n}: non suona nessuno",
   "The remix would be too long": "Il remix verrebbe troppo lungo",
-  "Call and response": "Botta e risposta",
   "Build##section": "Salita",
   "Breather": "Respiro",
   "Finale##section": "Finale",
-  "All together": "Tutti insieme",
   "Outro##scene": "Coda"
 }
