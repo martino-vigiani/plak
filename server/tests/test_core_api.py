@@ -250,6 +250,20 @@ def test_user_never_reads_technical_words(client, monkeypatch, code, said):
     assert r.status_code == 500 and r.json()["error"] == said and "Error: " in r.json()["detail"]
 
 
+def test_loudness_of_groups(client, monkeypatch):
+    """Tracks heard together, nothing else measured; a group that is empty, unknown or outside the song is refused before the work."""
+    p = song(the_store)
+    asked = []
+    monkeypatch.setattr(app_module.workers, "call", lambda target, args, **kw: asked.append((target, args)) or [-20.0])
+    ids = [t.id for t in the_store.get(p.id).tracks]
+    url = f"/api/projects/{p.id}/loudness"
+    assert client.post(url, json={"start": 0, "end": 1e6, "groups": [ids]}).json() == {"lufs": [-20.0]}
+    assert asked[0][0] == "plak.core.mixdown:loudness" and asked[0][1]["end"] == the_store.get(p.id).duration
+    assert client.post(url, json={"start": 0, "end": 1, "groups": [["trk_no"]]}).status_code == 404
+    assert client.post(url, json={"start": 9e5, "end": 1e6, "groups": [ids]}).status_code == 400
+    assert client.post(url, json={"start": 0, "end": 1, "groups": [[]]}).status_code in (400, 422) and len(asked) == 1
+
+
 def run_code(code):
     exec(code, {})
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import random
 import re
 import zlib
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,7 +18,7 @@ from plak.core.names import SECTION_WORDS, fold, section_kind
 
 from . import accompany_parts as parts
 from .accompany_parts import Ev, Scene, Span
-from .theory import loose_chord
+from .theory import QUALITIES, Harmony, loose_chord
 from .timegrid import Grid
 
 
@@ -173,6 +174,48 @@ def timeline(project: Project, grid: Grid, start: float, end: float) -> list[Spa
     return out
 
 
+_HEARD = tuple(Harmony(root, QUALITIES[q], root) for q in ("", "m", "7", "m7", "maj7", "sus4") for root in range(12))
+
+
+def as_played(spans: list[Span], project: Project, grid: Grid) -> list[Span]:
+    """The chords of the parts already written, half bar by half bar, where the song's list says something else. That list often comes from listening to
+    a recording and is coarse: a new organ that trusts it sits a semitone from the piano somebody wrote."""
+    from . import critic
+    from .work import written_notes
+
+    notes = []
+    for x in project.tracks:
+        own = written_notes(x, 0, project.duration) if x.kind == "midi" and not x.mute and x.role != "fx" else []
+        if own and critic.kind({"instrument": x.instrument, "role": x.role}, [n.json_dict() for n in own]) in ("chords", "pad", "bass"):
+            notes += [(grid.beat(n.start), grid.beat(n.start + n.duration), n.pitch) for n in own]
+    if not notes:
+        return spans
+    out: list[Span] = []
+    for span in spans:
+        bars = grid.bar_beats(span.beat + 0.05, span.end - 0.05)
+        halves = [cell for x, y in bars for cell in (((x, (x + y) / 2), ((x + y) / 2, y)) if (y - x) % 2 == 0 else ((x, y),))]
+        for x, y in halves:
+            a, b = max(x, span.beat), min(y, span.end)
+            if b - a < 0.05:
+                continue
+            heard: Counter[int] = Counter()
+            for start, end, pitch in notes:
+                if start < b and end > a:
+                    heard[pitch % 12] += min(end, b) - max(start, a)
+            total, chord = sum(heard.values()), span.chord
+            if b - a >= 1 and sum(v >= 0.08 * total for v in heard.values()) >= 3:
+                share = {h: sum(heard[pc] for pc in h.pcs) / total for h in _HEARD}      # how much of what plays the chord explains, minus its notes nobody plays
+                fit = {h: v - 0.25 * sum(heard[pc] < 0.04 * total for pc in h.pcs[:3]) - 0.03 * (len(h.pcs) > 3) + 0.02 * (h.root == chord.root) for h, v in share.items()}
+                best = max(fit, key=fit.__getitem__)
+                if fit[best] >= 0.8 and share[best] - sum(heard[pc] for pc in {*chord.pcs, chord.bass}) / total >= 0.15:
+                    chord = best
+            if out and out[-1].chord == chord and a > span.beat + 0.05:
+                out[-1].beats = b - out[-1].beat
+            else:
+                out.append(Span(a, b - a, chord, span.energy, span.fresh and a <= span.beat + 0.05))
+    return out
+
+
 def register(info: InstrumentInfo, style: str, voice: float | None, octave: int) -> tuple[int, int]:
     """Dove suonare: sotto la voce se c'è, dentro l'estensione comoda dello strumento."""
     low, high = {"sostenuto": (52, 74), "corale": (53, 76), "pad": (53, 77), "archi": (50, 72), "contrappunto": (60, 79),  # it
@@ -212,6 +255,7 @@ def write(project: Project, info: InstrumentInfo, style: str = "", start: float 
     spans = timeline(project, grid, start, end)
     if not spans:
         raise AccompanyError(t("There are no chords to follow in this stretch: analyze the song, or write the project’s chords"))
+    spans = as_played(spans, project, grid)
     tune = sorted((grid.beat(n.start), grid.beat(n.start + n.duration), n.pitch) for n in melody or [])
     pitches = sorted(n.pitch for n in melody or [])
     voice = float(pitches[len(pitches) // 2]) if len(pitches) >= 8 else None

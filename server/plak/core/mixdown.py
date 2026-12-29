@@ -257,6 +257,12 @@ def write_piece(project: dict[str, Any], start: float, end: float, path: str) ->
     write_file(Path(path), audio, "wav24", {})
 
 
+def loudness(project: dict[str, Any], start: float, end: float, groups: list[list[str]]) -> list[float | None]:
+    """In the worker: LUFS of each group of tracks heard together, before the master. None = silent there."""
+    p = Project.model_validate(project)
+    return [assets.loudness(render(p, start, end, track_ids=ids, apply_master=False)) for ids in groups]
+
+
 def listen(
     project: dict[str, Any], start: float | None = None, end: float | None = None,
     track_ids: list[str] | None = None, reference: dict[str, Any] | None = None,

@@ -172,6 +172,13 @@ class Fake:
             find(pid)
             return fake.hear(find(pid)) if fake.hear else fake.listen_report
 
+        @app.post("/api/projects/{pid}/loudness")
+        def loudness(pid: str, body: dict):
+            rows = fake.hear(find(pid))["metrics"]["tracks"] if fake.hear else {}
+            level = {x.id: float(rows[x.name].split()[0]) for x in find(pid).tracks if x.name in rows}
+            heard = [[level[i] for i in g if i in level] for g in body["groups"]]
+            return {"lufs": [10 * math.log10(sum(10 ** (v / 10) for v in g)) if g else None for g in heard]}
+
         @app.get("/api/projects/{pid}/words")
         def words(pid: str, find: str = ""):
             from plak.music import lyrics
@@ -663,7 +670,7 @@ def test_esporta_e_guida(fake, song):
     assert "/x/exports/Brano.wav" in ok("export_song", format="mp3", lufs=-14, start="strofa")
     assert fake.calls("POST", "/api/jobs")[0]["params"] == {
         "format": "mp3", "stems": False, "start": 0.0, "end": 8.0, "targetLufs": -14.0}
-    assert "-14 LUFS" in ok("read_guide", topic="mix")
+    assert "lufs=-14" in ok("read_guide", topic="mix")
     assert "organ.church.plenum" in ok("read_guide", topic="tools")
     whole, part = ok("read_guide", topic="usage"), ok("read_guide", topic="usage", part="remix")
     assert "base_start" in part and len(part) < len(whole) / 3
@@ -672,6 +679,9 @@ def test_esporta_e_guida(fake, song):
 def test_strumenti(fake):
     assert "organ.church.plenum" in ok("find_instruments", query="organo")
     assert "Basses (1)" in ok("find_instruments")
+    for wanted, there, not_there in (("Basses", "bass.", "drums."), ("bassi", "bass.", "drums."), ("bass", "bass.", "drums."), ("drums", "drums.", "bass.")):
+        text = ok("find_instruments", family=wanted)
+        assert there in text and not_there not in text, wanted
 
 
 # --- difese della chat ----------------------------------------------------------
@@ -820,11 +830,103 @@ def test_un_altro_strumento_sulle_stesse_note(fake):
     fake.hear = _loudness({"piano.grand": -20.0, "bass.electric.finger": -28.0})
     text = ok("convert_track", track="Melodia", instrument="bass.electric.finger", project=project.id)
     track = fake.projects[project.id].tracks[0]
+    assert "volume untouched" not in text
     assert track.instrument == "bass.electric.finger" and track.gain_db == 8 and not fake.jobs
     assert 28 <= track.clips[0].notes[0].pitch + track.clips[0].transpose <= 67 and "octave" in text
     ok("undo_changes", project=project.id)
     track = fake.projects[project.id].tracks[0]
     assert track.instrument == "piano.grand" and track.gain_db == 0
+
+
+def test_a_new_part_is_set_where_it_belongs(fake):
+    """Not a fixed fader: measured against what plays there, by its kind or by `below`, and undone with the notes."""
+    project = fake.add("Parti", bpm=120, key="A minor")
+    fake.apply(project.id, [_notes_track("Voce", "vocals", "piano.grand"), _notes_track("Basso", "bass", "bass.electric.finger", 33)])
+    fake.hear = _loudness({"piano.grand": -15.0, "bass.electric.finger": -22.0, "organ.church.plenum": -9.0})
+    text = ok("write_part", instrument="organo", name="Organo", music="| Am | F | C | G |", project="Parti")
+    organ = fake.projects[project.id].tracks[-1]
+    assert organ.gain_db == -12 and "under everything else together" in text and "6 LU under the vocals" in text, text
+    text = ok("write_part", instrument="organo", name="Organo due", music="| Am | F | C | G |", below=2, project="Parti")
+    assert re.search(r": (1\.[89]|2|2\.[12]) LU under everything", text), text
+    # a track that was there keeps the volume someone chose, unless told otherwise
+    text = ok("write_part", track="Organo", music="| Am | F | C | G |", project="Parti")
+    assert "volume untouched" in text and fake.projects[project.id].tracks[2].gain_db == organ.gain_db
+    before = len(fake.projects[project.id].tracks)
+    ok("write_drums", grid="kick: x...x...x...x...", name="Cassa nuova", project="Parti")
+    assert len(fake.projects[project.id].tracks) == before + 1
+    ok("undo_changes", project=project.id)
+    assert len(fake.projects[project.id].tracks) == before
+
+
+def test_a_level_set_after_a_job_goes_with_it(fake):
+    """The job writes the track as Plak, the level is Claude's: one command, one undo. A change of the user in between stays on its own."""
+    from plak.mcp import levels
+    from plak.mcp.t_modifica import _groups
+
+    project = fake.add("Coda", bpm=120)
+    fake.apply(project.id, [_notes_track("Voce", "vocals", "piano.grand")], "prima", "utente")
+    fake.apply(project.id, [_notes_track("Archi", "strings", "organ.church.plenum")], "Accompagnamento: Archi", "sistema")
+    fake.hear = _loudness({"piano.grand": -15.0, "organ.church.plenum": -9.0})
+    track = fake.projects[project.id].tracks[1]
+    assert "volume set to" in levels.place(project.id, track.id, 0, 8, 12)
+    ok("undo_changes", project=project.id)
+    assert [x.name for x in fake.projects[project.id].tracks] == ["Voce"]
+    ok("undo_changes", redo=True, project=project.id)
+    assert len(fake.past[project.id]) == 3
+    steps = [("Accompagnamento", "sistema"), ("Volume", "utente"), ("Volume pareggiato", "claude")]
+    assert len(_groups([{"label": a, "author": b} for a, b in steps])) == 3
+
+
+def test_an_accompaniment_stays_behind_what_it_accompanies():
+    from plak.mcp import levels
+
+    organ, chords = {"kind": "midi", "instrument": "organ.church.flutes", "role": "keys"}, [{"start": 0, "duration": 4, "pitch": p} for p in (60, 64, 67)]
+    assert levels._usual(organ, chords, {"chords"}, behind=False) == 0
+    assert levels._usual(organ, chords, {"chords"}, behind=True) == 6
+    assert levels._usual(organ, chords, {"front"}, behind=True) == levels._usual(organ, chords, {"line"}, behind=False) == 6
+    assert levels._usual(organ, chords, {"drums"}, behind=True) == 1
+
+
+def test_muted_clips_are_not_there(fake):
+    """Muting a clip is how one makes room: no clash with it, no level against it."""
+    project = fake.add("Vuoto", bpm=120, key="C major")
+    fake.hear = _loudness({})
+    old = _notes_track("Vecchia", "strings", "organ.church.plenum", 60)
+    old["track"]["clips"][0]["notes"] = [{"pitch": 60, "start": 2 * i, "duration": 2, "velocity": .7} for i in range(4)]
+    fake.apply(project.id, [old])
+    music = "C#5:4 | C#5:4 | C#5:4 | C#5:4"
+    assert "“Vecchia” for 8.0 s" in ok("write_part", instrument="piano", name="Una", music=music, project="Vuoto")
+    ok("undo_changes", project=project.id)
+    clip = fake.projects[project.id].tracks[0].clips[0].id
+    fake.apply(project.id, [{"op": "clip.update", "trackId": fake.projects[project.id].tracks[0].id, "clipId": clip, "patch": {"muted": True}}])
+    text = ok("write_part", instrument="piano", name="Due", music=music, project="Vuoto")
+    assert "Vecchia" not in text and "Level" not in text
+
+
+def test_accents_follow_the_bar_of_the_song(fake):
+    fake.add("Levare", bpm=120)
+    ok("write_part", instrument="piano", music=" ".join(["C4:1"] * 16), start="bar 1.3", project="Levare")
+    notes = next(iter(fake.projects.values())).tracks[0].clips[0].notes
+    force = [sum(n.velocity for n in notes[i::4]) for i in range(4)]
+    assert max(force) == force[2]        # the third note is the first downbeat
+
+
+def test_a_part_alone_or_unmeasured_keeps_its_volume(fake):
+    project = fake.add("Solo", bpm=120)
+    fake.hear = _loudness({})
+    text = ok("write_part", instrument="piano", music="C4:1 E4 G4 C5", project="Solo")
+    assert "Level" not in text and fake.projects[project.id].tracks[0].gain_db == 0
+    fake.apply(project.id, [_notes_track("Altro", "other", "organ.church.plenum")])
+    fake.hear = None         # nothing measured
+    assert "Written" in ok("write_part", instrument="piano", name="Due", music="C4:1 E4 G4 C5", project="Solo")
+
+
+def test_the_critic_speaks_in_the_reply(fake):
+    fake.add("Stonato", bpm=120, key="C major")
+    good = ok("write_part", instrument="piano", music="C5:1 D5 E5:2 | F5:1 E5 D5:2 | E5:1 D5 C5:2 | D5:1 E5 C5:2", project="Stonato")
+    assert "Weak spots" not in good
+    text = ok("write_part", instrument="piano", name="Due", music="C5:1 D5 E5:2 | F5:1 E5 D#5:2 | E5:1 D5 C5:2 | D5:1 E5 C5:2", project="Stonato")
+    assert "Weak spots" in text and "bar 2.3" in text
 
 
 def test_le_etichette_sono_per_l_utente(fake, song):

@@ -109,7 +109,8 @@ def outside(track: dict[str, Any], key: str, chords: list[dict[str, Any]]) -> Wr
 class Clash:
     first: dict[str, Any]
     second: dict[str, Any]
-    seconds: float
+    seconds: float      # how much it weighs: between two notes of the scale it counts half
+    lasting: float      # how long it is heard, each moment once: an octave doubling does not make it longer
     examples: list[tuple[float, str, str]]     # (secondo, nota di first, nota di second)
     moves: list[tuple[dict[str, Any], dict[str, Any], int, str]] = field(default_factory=list)   # (traccia, nota, nuova altezza, «A#4→A4»)
 
@@ -131,6 +132,14 @@ def _resolve(n: dict[str, Any], m: dict[str, Any], chord: set[int], others: list
     return None
 
 
+def _union(spans: list[tuple[float, float]]) -> float:
+    total, reached = 0.0, float("-inf")
+    for a, b in sorted(spans):
+        total += max(0.0, b - max(a, reached))
+        reached = max(reached, b)
+    return total
+
+
 def clashes(tracks: list[dict[str, Any]], key: str, chords: list[dict[str, Any]]) -> list[Clash]:
     """Coppie di tracce che tengono a lungo note a un semitono (o nona minore) fuori dall'accordo.
 
@@ -148,7 +157,7 @@ def clashes(tracks: list[dict[str, Any]], key: str, chords: list[dict[str, Any]]
                 continue
             starts = np.array([n["start"] for n in b])
             longest = max(n["end"] - n["start"] for n in b)
-            seconds, examples, moves, stuck = 0.0, [], {}, False
+            hard, soft, examples, moves, stuck = [], [], [], {}, False
             for n in a:
                 lo, hi = np.searchsorted(starts, (n["start"] - longest, n["end"]))
                 for m in b[lo:hi]:
@@ -159,7 +168,7 @@ def clashes(tracks: list[dict[str, Any]], key: str, chords: list[dict[str, Any]]
                     chord = _chord_at(chords, t + both / 2)
                     if n["pitch"] % 12 in chord and m["pitch"] % 12 in chord:
                         continue
-                    seconds += both if not {n["pitch"] % 12, m["pitch"] % 12} <= scale else both / 2
+                    (soft if {n["pitch"] % 12, m["pitch"] % 12} <= scale else hard).append((t, t + both))
                     examples.append((t, theory.note_name(n["pitch"], flats), theory.note_name(m["pitch"], flats)))
                     way = _resolve(n, m, chord, everything)
                     if way is None:
@@ -168,6 +177,8 @@ def clashes(tracks: list[dict[str, Any]], key: str, chords: list[dict[str, Any]]
                     note, to = n if way[0] else m, way[1]
                     moves[id(note)] = (one if way[0] else two, note, to,
                                        f"{theory.note_name(note['pitch'], flats)}→{theory.note_name(to, flats)}")
+            lasting = _union(hard + soft)
+            seconds = (lasting + _union(hard)) / 2
             if seconds >= 1.0:
-                found.append(Clash(one, two, seconds, sorted(examples), [] if stuck else list(moves.values())))
+                found.append(Clash(one, two, seconds, lasting, sorted(examples), [] if stuck else list(moves.values())))
     return sorted(found, key=lambda c: -c.seconds)

@@ -97,6 +97,12 @@ class ListenBody(Body):
     compare_to: str | dict[str, Any] | None = None
 
 
+class LoudnessBody(Body):
+    start: float
+    end: float
+    groups: list[Annotated[list[str], Field(min_length=1)]] = Field(min_length=1, max_length=16)     # each one heard together, without the master
+
+
 class SaveBody(Body):
     """Una traccia (`trackId`), o un insieme: `pieces` (traccia → cosa fa lì), nome, testo e tratto."""
     project_id: str
@@ -322,6 +328,20 @@ def listen(project_id: str, body: ListenBody):
         "project": project.json_dict(), "start": body.start, "end": end, "track_ids": body.track_ids,
         "reference": _reference(project, body.compare_to),
     })
+
+
+@api.post("/projects/{project_id}/loudness")
+def loudness(project_id: str, body: LoudnessBody):
+    """How loud some groups of tracks are together, and nothing else: a whole `listen` of a song with many tracks takes ten times as long."""
+    core_handlers.settle(store, project_id, timeout=300)
+    project = store.get(project_id)
+    known, end = {t.id for t in project.tracks}, min(body.end, project.duration)
+    if missing := {i for g in body.groups for i in g} - known:
+        raise NotFound(lang.t("Tracks not found: {missing}. Available: {tracks}", missing=", ".join(sorted(missing)),
+                              tracks=", ".join(t.id + " (" + t.name + ")" for t in project.tracks)))
+    if not 0 <= body.start < end:
+        raise PlakError(lang.t("Invalid range: the project runs from 0 to {end} s", end=f"{project.duration:.1f}"))
+    return {"lufs": workers.call("plak.core.mixdown:loudness", {"project": project.json_dict(), "start": body.start, "end": end, "groups": body.groups})}
 
 
 @api.post("/projects/{project_id}/timeline")

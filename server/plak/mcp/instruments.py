@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from plak.music.critic import TUNED
+
 from . import fmt
 from .stdio import ToolError
 from .studio import studio
@@ -96,6 +98,8 @@ def role(item: dict[str, Any]) -> str:
     ident = item["id"]
     if ident.startswith("piano."):
         return "piano"
+    if ident.startswith(TUNED):     # una melodia di marimba non è la batteria
+        return "keys"
     if ident.startswith("pad."):
         return "pad"
     if ident.startswith(("synth.lead", "lead.")):

@@ -56,6 +56,12 @@ class Grid:
             marks.append(marks[-1] + n)
         return [(float(a), float(b)) for a, b in zip(marks, marks[1:]) if b > start_beat + 1e-6 and a < end_beat - 1e-6]
 
+    def in_bar(self, beat: float) -> float:
+        """Beats from the downbeat before it."""
+        i = int(np.searchsorted(self.bars, beat + 1e-6, "right")) - 1
+        since = float(beat - self.bars[max(0, i)])
+        return since if 0 <= i < len(self.bars) - 1 else since % self.beats_per_bar
+
     def bar_index(self, beat: float) -> int:
         """Numero di battuta da 0, come le conta la dashboard (la prima analizzata è la 0)."""
         i = int(np.searchsorted(self.bars, beat + 1e-6, "right")) - 1
