@@ -14,3 +14,6 @@ __pycache__/
 *.ckpt
 *.safetensors
 !web/public/**/*.wasm
+
+# screenshots taken while testing
+/server/*.png
