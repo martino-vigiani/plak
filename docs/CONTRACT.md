@@ -66,7 +66,7 @@ Ops (`{"op": ..., ...}`), all in camelCase:
 `project.update{patch}` · `project.setTempo{bpm}` (rescales notes, stretches audio, moves clips and grid) · `project.transpose{semitones}` (does not touch drums) ·
 `marker.add{marker}` · `marker.update{markerId,patch:{start,end,text}}` · `marker.remove{markerId}` (markers: `{id:"mrk_…", start, end|null, text ≤200, by}`, in time order, at most 300; they follow tempo changes) ·
 `track.add{track,index?}` · `track.update{trackId,patch}` · `track.remove{trackId}` · `track.move{trackId,index}` · `track.duplicate{trackId}` ·
-`clip.add{trackId,clip}` · `clip.update{trackId,clipId,patch}` · `clip.remove{trackId,clipId}` · `clip.split{trackId,clipId,time}` · `clip.duplicate{trackId,clipId,times,gap?}` ·
+`clip.add{trackId,clip}` · `clip.update{trackId,clipId,patch}` · `clip.remove{trackId,clipId}` · `clip.split{trackId,clipId,time,newId?}` · `clip.duplicate{trackId,clipId,times,gap?}` ·
 `notes.set{trackId,clipId,notes}` · `notes.edit{trackId,clipId,add?,update?,remove?}` ·
 `effect.add{target,effect,index?}` · `effect.update{target,effectId,patch}` · `effect.remove{target,effectId}` · `effect.move{target,effectId,index}` (`target` = trackId or `"master"`) ·
 `automation.set{trackId,param,points}` · `master.update{patch}`.

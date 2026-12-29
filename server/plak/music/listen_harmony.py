@@ -27,7 +27,8 @@ def pitches(mono24: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     hz = np.arange(SIZE // 2 + 1) * RATE / SIZE
     band = np.flatnonzero((hz >= 55) & (hz <= 2000))
     lo, hi = band[0], band[-1] + 1
-    out, bent, sure = np.zeros((12, count), np.float32), np.zeros((12, count), np.complex64), np.zeros((12, count), np.float32)
+    size = 12 * count
+    out, east, north, sure = np.zeros((4, size))
     for at in range(0, count, 256):
         idx = np.arange(at, min(at + 256, count))[:, None] * HOP + np.arange(SIZE)
         mag = np.abs(rfft(x[idx] * window, axis=1))[:, lo - 1:hi + 1].astype(np.float32)
@@ -45,12 +46,12 @@ def pitches(mono24: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         pitch = 69 + 12 * np.log2(freq / 440)
         weight = value ** 2 / np.sqrt(np.maximum(1, freq / 220))    # gli armonici alti pesano meno
         nearest = np.rint(pitch)
-        where = nearest.astype(int) % 12, at + rows
-        np.add.at(out, where, weight)
+        where, turn = (nearest.astype(int) % 12) * count + at + rows, 2 * np.pi * (pitch - nearest)
         trust = weight * np.minimum(1, (freq / 250) ** 2)
-        np.add.at(bent, where, trust * np.exp(2j * np.pi * (pitch - nearest)))
-        np.add.at(sure, where, trust)
-    return out, bent * (out / np.maximum(sure, 1e-20))
+        for total, what in ((out, weight), (east, trust * np.cos(turn)), (north, trust * np.sin(turn)), (sure, trust)):
+            total += np.bincount(where, what, size)
+    bent = (east + 1j * north) * (out / np.maximum(sure, 1e-20))
+    return out.reshape(12, count).astype(np.float32), bent.reshape(12, count).astype(np.complex64)
 
 
 def profile(c: np.ndarray) -> np.ndarray | None:

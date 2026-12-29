@@ -90,7 +90,7 @@ def gather(parts: list[Any], downbeats: list[float], length: float) -> _Song | N
                 continue
             notes[i, k], bend[i, k] = amp[:, a:b].sum(axis=1) / total, turn[:, a:b].sum(axis=1) / total
             level[i, k] = np.sqrt(loud[a:b].mean())
-            plays[i, k] = usual > 0 and (loud[a:b] >= 0.02 * usual).mean() >= 0.3
+            plays[i, k] = usual > 0 and (loud[a:b] >= 0.05 * usual).mean() >= 0.3      # 13 dB down it is a tail, or what a separation leaves behind
     return _Song(tracks, spans, notes, level, plays, bend)
 
 

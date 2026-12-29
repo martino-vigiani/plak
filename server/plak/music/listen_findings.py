@@ -441,7 +441,7 @@ class Findings:
                 if prof is None or track.settled:
                     continue
                 still, share = harmony.held(track.chroma)
-                if still < 3.3 or (track.role == "vocals" and share < 0.35):      # it hardly plays, or it is rapped: no key to speak of
+                if still < 3.3 or (track.role == "vocals" and (share < 0.35 or still < 6)):      # it hardly plays, or it is rapped or spoken: no key to speak of
                     continue
                 shift, after, now = harmony.best_shift(prof, key)
                 if now < 0.62 and after > 0.85 and after - now > 0.25:
