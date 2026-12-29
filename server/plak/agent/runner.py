@@ -18,7 +18,7 @@ from ..core.lang import t
 from ..core.store import store as projects
 from . import claude, images, quota, store
 from .context import kit, quoted
-from .review import Review
+from .review import WOVEN, Review
 from .trace import Trace
 from .translate import MESSAGES, Translator, Unsafe
 
@@ -289,7 +289,7 @@ class Chat:
 
         def returned(tool: dict[str, Any], text: str) -> None:
             if made := translator.created_project:
-                review.move(made, tool["name"] in ("create_beat", "remix_songs"))
+                review.move(made, tool["name"] in ("create_beat", "remix_songs") or WOVEN.match(text) is not None)
             review.result(tool, text)
 
         translator.returned = returned

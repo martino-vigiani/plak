@@ -19,6 +19,7 @@ FADER = {"gain_db", "pan", "mute", "solo"}      # of a track or the master: does
 PLAYS = {"generate_audio", "add_accompaniment", "convert_track"}      # their jobs write in the history as Plak, not as Claude
 _MEASURES = re.compile(r"\bo\.(?:level|audio|timeline|levels|words)\b")
 _LEFT = re.compile(r"^- \[(severe|medium)\] (.+)$", re.M)
+WOVEN = re.compile(r"Job finished \(remix\)")      # `wait_for_job`
 _JOB = re.compile(r'`wait_for_job` with job="(\w+)"')
 
 
@@ -64,6 +65,8 @@ class Review:
     def result(self, tool: dict[str, Any], text: str) -> None:
         """A tool has answered: what was listened to, and what it found."""
         name, args = tool["name"], tool.get("args") or {}
+        if name == "wait_for_job" and WOVEN.match(text):
+            name, args = "remix_songs", {}      # it took longer than the tool waits: the same answer, from here
         if name == "wait_for_job":
             job = args.get("job") or next(iter(self.checks), "")
             if (then := self.checks.get(job)) is not None and not _JOB.search(text):
