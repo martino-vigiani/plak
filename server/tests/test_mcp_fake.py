@@ -392,6 +392,15 @@ def test_chi_li_non_ha_niente_si_salta(song):
     assert "has nothing" in bad("mix_tracks", changes=[{"track": "drums", "mute": True, "start": "bars 1-2"}])
 
 
+def test_a_late_stretch_goes_back_by_the_seconds_listening_gives(song):
+    """`listen_back` proposes the move with thousandths: the rest of the part stays where it is, before and after."""
+    notes = lambda: sorted(c.start + n.start - c.offset for c in song.track("Basso").clips for n in c.notes)
+    late = [{"pitch": 33, "start": t + (0.12 if 4 <= t < 8 else 0), "duration": 0.5} for t in range(16)]
+    ok("edit_project", operations=[{"op": "notes.set", "trackId": "Basso", "clipId": song.track("Basso").clips[0].id, "notes": late}], label="Prova")
+    ok("edit_clips", track=song.track("Basso").id, action="move", start="4.090", end="7.970", to="3.970")
+    assert notes() == pytest.approx(list(range(16)), abs=0.002)
+
+
 def test_battuta_con_la_fine(song):
     ok("mix_tracks", changes=[{"track": "the bass track", "mute": True, "start": "battuta 5-6"}])
     points = next(iter(song.track("Basso").automation.values()))
