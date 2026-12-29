@@ -15,13 +15,19 @@ RATE, SIZE, HOP = 24_000, 8192, 4096
 
 def chroma(mono24: np.ndarray) -> np.ndarray:
     """(12, finestre da 0,17 s): energia per classe d'altezza, solo dai picchi stretti (le note, non i colpi)."""
+    return pitches(mono24)[0]
+
+
+def pitches(mono24: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The chroma, and the same energies as vectors that say where each pitch falls between two semitones: a whole turn is 100 cents.
+    Down low a peak is wider than a semitone, so the harmonics higher up say it better."""
     x = mono24 if len(mono24) >= SIZE else np.pad(mono24, (0, SIZE - len(mono24)))
     count = 1 + (len(x) - SIZE) // HOP
     window = np.hanning(SIZE).astype(np.float32)
     hz = np.arange(SIZE // 2 + 1) * RATE / SIZE
     band = np.flatnonzero((hz >= 55) & (hz <= 2000))
     lo, hi = band[0], band[-1] + 1
-    out = np.zeros((12, count), np.float32)
+    out, bent, sure = np.zeros((12, count), np.float32), np.zeros((12, count), np.complex64), np.zeros((12, count), np.float32)
     for at in range(0, count, 256):
         idx = np.arange(at, min(at + 256, count))[:, None] * HOP + np.arange(SIZE)
         mag = np.abs(rfft(x[idx] * window, axis=1))[:, lo - 1:hi + 1].astype(np.float32)
@@ -38,8 +44,13 @@ def chroma(mono24: np.ndarray) -> np.ndarray:
         freq = (cols + lo + np.clip(shift, -0.5, 0.5)) * RATE / SIZE
         pitch = 69 + 12 * np.log2(freq / 440)
         weight = value ** 2 / np.sqrt(np.maximum(1, freq / 220))    # gli armonici alti pesano meno
-        np.add.at(out, (np.rint(pitch).astype(int) % 12, at + rows), weight)
-    return out
+        nearest = np.rint(pitch)
+        where = nearest.astype(int) % 12, at + rows
+        np.add.at(out, where, weight)
+        trust = weight * np.minimum(1, (freq / 250) ** 2)
+        np.add.at(bent, where, trust * np.exp(2j * np.pi * (pitch - nearest)))
+        np.add.at(sure, where, trust)
+    return out, bent * (out / np.maximum(sure, 1e-20))
 
 
 def profile(c: np.ndarray) -> np.ndarray | None:

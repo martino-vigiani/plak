@@ -690,16 +690,19 @@ def _clip_remove(d: _Draft, op: dict[str, Any]) -> None:
     del track.clips[index]
 
 
-@_op("clip.split", "trackId", "clipId", "time")
+@_op("clip.split", "trackId", "clipId", "time", "newId")
 def _clip_split(d: _Draft, op: dict[str, Any]) -> None:
+    """`newId`: the name of the piece on the right, for the operations that follow in the same list."""
     track, index, clip = d.clip(_get(op, "trackId"), _get(op, "clipId"))
     time = _number(op, "time", 0, 1e6)
     at = time - clip.start
     if not 0.005 <= at <= clip.duration - 0.005:
         raise OpError(lang.t("The cut at {time} s is outside the clip, which goes from {start} to {end} s (timeline times)",
                              time=f"{time:g}", start=f"{clip.start:.3f}", end=f"{clip.start + clip.duration:.3f}"))
+    name = str(op.get("newId") or new_id("clip"))
+    _claim(name, d.ids(), mark("clip##id"))
     right = clip.model_copy(update={
-        "id": new_id("clip"), "start": time, "offset": clip.offset + at, "duration": clip.duration - at, "fade_in": 0.0,
+        "id": name, "start": time, "offset": clip.offset + at, "duration": clip.duration - at, "fade_in": 0.0,
     })
     if clip.notes is not None:
         cut = clip.offset + at

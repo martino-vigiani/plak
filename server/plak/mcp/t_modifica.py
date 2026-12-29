@@ -61,7 +61,7 @@ def modifica(operations: list[dict[str, Any]], label: str, project: str = "") ->
     project.update{patch:{name,key,sections,chords}}
     track.add{track:{name,kind:"audio"|"midi",role,instrument,clips:[{start,duration,notes:[{pitch,start,duration,velocity}]}]},index?}
     track.update{trackId,patch:{name,gainDb,pan,mute,solo,role,color,instrument,instrumentParams}} · track.remove|duplicate{trackId} · track.move{trackId,index}
-    clip.add{trackId,clip} · clip.update{trackId,clipId,patch:{start,offset,duration,gainDb,fadeIn,fadeOut,muted,transpose,stretch,name,notes}} · clip.remove{trackId,clipId} · clip.split{trackId,clipId,time} · clip.duplicate{trackId,clipId,times,gap?}
+    clip.add{trackId,clip} · clip.update{trackId,clipId,patch:{start,offset,duration,gainDb,fadeIn,fadeOut,muted,transpose,stretch,name,notes}} · clip.remove{trackId,clipId} · clip.split{trackId,clipId,time,newId?} · clip.duplicate{trackId,clipId,times,gap?}
     notes.set{trackId,clipId,notes} · notes.edit{trackId,clipId,add?,update?,remove?} (start relative to the clip)
     effect.add{target,effect:{type,params},index?} · effect.update{target,effectId,patch:{enabled,params}} · effect.remove{target,effectId} · effect.move{target,effectId,index}
     automation.set{trackId,param:"gainDb"|"pan"|"<effectId>.<param>",points:[{time,value}]} (empty = remove)

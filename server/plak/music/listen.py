@@ -26,6 +26,7 @@ from . import listen_images as images
 from . import listen_meter as meter
 from . import listen_timing as timing
 from . import listen_tracks as per_track
+from . import listen_tuning as tuning
 from . import listen_voice as voice
 from . import theory
 from .listen_findings import Clock, Findings
@@ -162,6 +163,8 @@ def report(
     found.dc(dc)
     by_id = {t.id: t for t in parts}
     found.clicks(click_times, beats, {t: by_id[i] for t, i in owners.items() if i in by_id})
+    for track, times, size in _hidden(parts, click_times):
+        found.ticks(track, times, size)
     if not solo:
         found.silences(gaps)
     found.stereo(wide.correlation, wide.bass_mono_loss_db, wide.bass_share_db, wide.bass_worst, parts)
@@ -210,15 +213,45 @@ def report(
             _voices(found, metrics, parts, before, sections or [], section, untouched, original or {}, lead)
         if lines is not None:
             found.timing(_late(parts, lines))
+        away = _disagree(found, parts, length, key, chords or [], 60 / bpm if bpm else 0.0)
         if key:
-            found.wrong_key(parts, key, chords or [], chosen)
-            found.clashes(harmony.clashes([t.info() for t in parts], key, chords or []))
+            alone = [replace(t, notes=[n for n in t.notes if not any(o.start - 0.05 <= n["start"] < o.end for o in away if o.track is t)]) if t.notes else t for t in parts]
+            found.wrong_key([t for t in alone if t.id not in {o.track.id for o in away if t.notes is None}], key, chords or [], chosen)
+            found.clashes(harmony.clashes([t.info() for t in alone], key, chords or []))
 
     lanes = [("Mix", "" if level.integrated is None else f"{level.integrated:.1f} LUFS", per_track.wave(a))]
     lanes += [(t.name, "silent" if t.lufs is None else f"{t.lufs:.1f} LUFS", t.wave) for t in parts]
     marks = [*click_times[:20], *([clip_first] if clip_count else [])]
     pictures = images.render(mono, lanes, chroma, clock, sections or [], chords or [], key, marks)
-    return {"metrics": metrics, "findings": found.done(), "images": pictures}
+    findings = found.done()
+    if found.left:
+        metrics["notListed"] = found.left
+    return {"metrics": metrics, "findings": findings, "images": pictures}
+
+
+def _hidden(parts: list[per_track.Track], heard: list[float]) -> list[tuple[per_track.Track, list[float], float]]:
+    """Clicks of the single tracks that the mix does not give away. A stem has those of its recording; a singer has consonants, so there only the edges of the clips count."""
+    out = []
+    for track in parts:
+        times = [float(x) for x in track.ticks[:, 0] if not any(abs(x - y) < 0.01 for y in heard)]
+        if track.role == "vocals":
+            times = [x for x in times if any(abs(x - c[edge]) < 0.02 for c in track.clips for edge in ("start", "end"))]
+        # so many are the sound itself: vinyl, a glitch
+        if times and not track.settled and len(times) <= max(3, len(track.steps) / 100):
+            out.append((track, times, float(track.ticks[:, 1].max())))
+    return out
+
+
+def _disagree(found: Findings, parts: list[per_track.Track], length: float, key: str | None, chords: list[dict[str, Any]], beat: float) -> list[tuning.Off]:
+    """Who is out of tune, then who plays wrong notes for a while. Returns the latter."""
+    song = tuning.gather(parts, found.clock.downbeats, length)
+    if song is None:
+        return []
+    found.untuned(tuning.untuned(song))
+    # two parts written as notes: `clashes` says which note against which
+    wrong = [] if key and len(song.tracks) == 2 and all(t.notes for t in song.tracks) else tuning.wrong_notes(song, key, chords, beat)
+    found.wrong_notes(wrong)
+    return wrong
 
 
 @dataclass

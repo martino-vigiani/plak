@@ -313,3 +313,11 @@ def test_volume_giu_e_su_non_rovina_la_sfumatura(store):
     do(store, p, {"op": "track.update", "trackId": "voce", "patch": {"gainDb": -100}})
     p = do(store, p, {"op": "track.update", "trackId": "voce", "patch": {"gainDb": home}})
     assert [pt.value for pt in track(p, "voce").automation["gainDb"]] == pytest.approx([0, -60])
+
+
+def test_a_piece_named_by_the_cut_can_be_changed_in_the_same_list(store):
+    p = do(store, song(store), {"op": "clip.split", "trackId": "voce", "clipId": "cv", "time": 1.5, "newId": "clip_right"},
+           {"op": "clip.update", "trackId": "voce", "clipId": "clip_right", "patch": {"transpose": -1}})
+    assert [(c.id, c.transpose) for c in track(p, "voce").clips] == [("cv", 0), ("clip_right", -1)]
+    with pytest.raises(OpError):
+        do(store, p, {"op": "clip.split", "trackId": "voce", "clipId": "cv", "time": 0.5, "newId": "clip_right"})

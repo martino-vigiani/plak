@@ -62,7 +62,7 @@ def _genre(project: Project) -> str | None:
 
 
 STEMS = ("separazione", "remix")     # it  (what `origin` says of a piece of a recording)
-KEPT_VERSION = 2                     # to raise when the measures of a track change (`listen_tracks.analyse`)
+KEPT_VERSION = 4                     # to raise when the measures of a track change (`listen_tracks.analyse`)
 RING = 8.0                           # seconds an instrument or an effect may go on after its clip
 LEAD = 8.0                           # seconds heard before the stretch, to know what stops where it begins
 RATE, PIECE = 2000, 8                # to recognise a piece of the vocals: Hz, seconds at a time

@@ -23,6 +23,7 @@ const WORDS: Record<string, [string, string]> = {
   balance: [t("The tone is unbalanced"), t("Fix the tone")], reference: [t("Tone differs from the reference"), t("Match the tone")], referenceLoud: [t("Volume differs from the reference"), t("Match the volume")],
   sibilance: [t("The “s” sounds sting"), t("Soften them")], masking: [t("One track covers another"), t("Make room")], timing: [t("A track is out of time"), t("Fix the timing")],
   trackKey: [t("A track is out of key"), t("Put it back in key")], outOfKey: [t("Out-of-key notes"), t("Correct them")], clash: [t("Two notes clash"), ""],
+  wrongNotes: [t("Wrong notes for a while"), t("Put them right")], outOfTune: [t("A track is out of tune"), t("Tune it")],
 };
 /** Dove il messaggio è troppo tecnico, una frase da persona: tempi e traccia restano nel pulsante e nel titolo. */
 const SAYS: Record<string, string> = {
