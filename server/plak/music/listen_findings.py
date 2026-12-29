@@ -18,7 +18,9 @@ from . import listen_harmony as harmony
 from .listen_tracks import FRONT, Track, band_name
 
 ORDER = {"alto": 0, "medio": 1, "basso": 2}  # it
-MOST = 8
+MOST = 6
+# with the same severity, first what a listener notices first
+NOTICED = ("empty", "clipping", "covered", "clash", "trackKey", "hole", "timing", "outOfKey", "click", "masking", "silence", "limiter", "loud")
 
 
 @dataclass
@@ -67,16 +69,19 @@ class Findings:
         self.items: list[dict[str, Any]] = []
 
     def add(self, severity: str, code: str, message: str, remedy: str = "", start: float | None = None, end: float | None = None,
-            ops: list[dict[str, Any]] | None = None) -> None:
+            ops: list[dict[str, Any]] | None = None, note: str = "") -> None:
+        """`note`: figures for Claude about something that may well be wanted, so without a remedy."""
         shift = self.clock.start
         self.items.append({
             "severity": severity, "code": code, "message": message[:200], "remedy": remedy[:300],
             "start": None if start is None else round(float(start + shift), 2),
             "end": None if end is None else round(float(end + shift), 2), "ops": ops or [],
+            **({"note": note} if note else {}),
         })
 
     def done(self) -> list[dict[str, Any]]:
-        return sorted(self.items, key=lambda f: ORDER[f["severity"]])[:MOST]
+        place = {code: i for i, code in enumerate(NOTICED)}
+        return sorted(self.items, key=lambda f: (ORDER[f["severity"]], place.get(f["code"], len(place))))[:MOST]
 
     def gain(self, change: float) -> tuple[str, list[dict[str, Any]]]:
         """Il rimedio «volume generale ±N dB», assoluto se si sa quanto vale adesso."""
@@ -106,10 +111,19 @@ class Findings:
                  t("True peak {peak:.1f} dBTP, above -1: master.update limiter=true, ceilingDb={ceiling}", peak=peak, ceiling=target), when, None,
                  [{"op": "master.update", "patch": {"limiter": True, "ceilingDb": target}}])
 
-    def loudness(self, lufs: float | None, plr: float | None, section: bool) -> None:
+    def loudness(self, lufs: float | None, plr: float | None, section: bool, eaten: tuple[float, float] | None = None, original: float | None = None,
+                 released: bool = False) -> None:
+        """Releases of today sit around -8: loud is a fault only when the dynamics go, and not if the recording was already like that."""
         if lufs is None or self.clock.length < 10:
             return
-        if lufs > -9:
+        # the stems of a loud record add up to more than the record: up to 2.5 dB it is the import, not somebody's choice
+        if eaten and eaten[0] >= (2.5 if released else 1.5):
+            text, ops = self.gain(-round(eaten[0], 1))
+            self.add("medio" if eaten[0] >= 3 else "basso", "limiter", t("The song is pushed hard against the limiter: the hits flatten out."),  # it
+                     t("The limiter takes {all:.1f} dB of loudness away, up to {worst:.1f}: {gain}", all=eaten[0], worst=eaten[1], gain=text), ops=ops)
+        elif original is not None and lufs < original + 1.5 and lufs > -11:
+            return
+        elif lufs > (-6.5 if released else -9) and (plr is None or plr < 7):
             text, ops = self.gain(max(-12.0, -14 - lufs))
             self.add("medio", "loud", t("The song is very loud: the dynamics flatten out."),
                      t("{lufs:.1f} LUFS, streaming sits around -14: {gain}", lufs=lufs, gain=text), ops=ops)
@@ -211,21 +225,29 @@ class Findings:
         text = ", ".join(f"{k}={v:g}" for k, v in params.items())
         return t("effect.add on {target}: eq {params}", target=target, params=text), [_effect(target, "eq", **params)]
 
-    def balance(self, off: dict[str, float], genre: str, bright: bool = True) -> None:
-        """`bright`: c'è una fonte di acuti (batteria, voce, un mix intero). Un organo o dei tappeti soli non ne hanno."""
+    def balance(self, off: dict[str, float], genre: str, bright: bool = True, original: dict[str, float] | None = None, released: bool = False) -> None:
+        """`bright`: c'è una fonte di acuti (batteria, voce, un mix intero). Un organo o dei tappeti soli non ne hanno.
+        `original`: how far the imported recording was from the same curve. Only what was added to it counts."""
         worst = []
         for band in bands.BANDS:
-            over, under = bands.limits(band, genre)
+            over, under = bands.limits(band, genre, released and original is None)
             value = off[band.name]
+            if original is not None:
+                added = value - original[band.name]
+                if added * np.sign(value) < 4:
+                    continue
+                if abs(added) >= 6:       # a change this big is heard before the curve says so
+                    over, under = 0.7 * over, under and 0.7 * under
             limit = over if value > 0 else under if bright or band.low < 5000 else None
             if limit is not None and abs(value) > limit:
                 worst.append((abs(value) / limit, band.name, value, limit))
         for ratio, name, value, _ in sorted(worst, reverse=True)[:2]:
-            fix, ops = self._eq(name, value)
+            fix, ops = self._eq(name, value if original is None else value - original[name])
             curve = bands.genre_of(genre)
-            self.add("medio" if ratio > 1.4 else "basso", "balance", t(self._BAND_WORDS[name][0 if value > 0 else 1]),  # it
-                     t("{band} {change:+.0f} dB against the “{curve}” curve: {fix}", band=t(bands.LABELS[name]), change=value,
-                       curve=t(bands.CURVES.get(curve, curve)), fix=fix), ops=ops)
+            fact = (t("{band} {change:+.0f} dB against the “{curve}” curve: {fix}", band=t(bands.LABELS[name]), change=value,
+                      curve=t(bands.CURVES.get(curve, curve)), fix=fix) if original is None else
+                    t("{band} {change:+.0f} dB against the original recording: {fix}", band=t(bands.LABELS[name]), change=value - original[name], fix=fix))
+            self.add("medio" if ratio > 1.4 else "basso", "balance", t(self._BAND_WORDS[name][0 if value > 0 else 1]), fact, ops=ops)  # it
 
     def against(self, delta_lufs: float | None, delta: dict[str, float]) -> None:
         if delta_lufs is not None and abs(delta_lufs) > 2:
@@ -248,6 +270,21 @@ class Findings:
                          t("As loud as the vowels ({level:+.0f} dB): {fix}", level=track.sibilance_db, fix=fix.replace(track.id, _name(track))), ops=ops)
 
     # --- tracce tra loro ----------------------------------------------------
+
+    def covered(self, found: list) -> None:
+        for c in found[:2]:
+            usual = f", {c.usual:+.0f} in the original" if c.original else f", {c.usual:+.0f} usually in this song" if c.usual is not None and c.usual > c.db + 2 else ""
+            self.add("medio", "covered", t("The backing as a whole covers the vocals, {span}.", span=self.clock.span(c.start, c.end)),  # it
+                     start=c.start, end=c.end, note=f"vocals {c.db:+.0f} dB against it{usual}; loudest there: {', '.join(f'“{x.name[:28]}”' for x in c.by)}; fine if meant")
+
+    def holes(self, found: list, bar: float) -> None:
+        for h in found[:2]:
+            span = self.clock.span(h.start, h.end)
+            heard = (t("The backing almost disappears just as {name} comes in, {span}.", name=_name(h.enters), span=span) if h.enters
+                     else t("The backing almost disappears, {span}.", span=span))
+            gone = f"; stops: {', '.join(f'“{x.name[:28]}”' for x in h.gone[:4])}" if h.gone else ""
+            self.add("medio" if h.enters else "basso", "hole", heard, start=h.start, end=h.end,  # it
+                     note=f"-{h.db:.0f} dB for {(n := max(1, round((h.end - h.start) / bar)))} bar{"s" if n > 1 else ""}{gone}; tell the user if they did not ask for it")
 
     def masking(self, masks: list) -> None:
         for m in masks[:2]:
@@ -301,7 +338,10 @@ class Findings:
                 self._wrong_notes(track, key, chords, 0.3 if genre == "jazz" and track.role == "bass" else 0.08)
             elif track.chroma is not None:
                 prof = harmony.profile(track.chroma)
-                if prof is None:
+                if prof is None or track.settled:
+                    continue
+                still, share = harmony.held(track.chroma)
+                if still < 3.3 or (track.role == "vocals" and share < 0.35):      # it hardly plays, or it is rapped: no key to speak of
                     continue
                 shift, after, now = harmony.best_shift(prof, key)
                 if now < 0.62 and after > 0.85 and after - now > 0.25:
@@ -329,11 +369,14 @@ class Findings:
 
     def clashes(self, found: list) -> None:
         for c in found[:2]:
-            when, one, two = c.examples[0]
+            when, one, two = max(c.examples, key=lambda x: x[3])[:3]
+            places = list(dict.fromkeys(self.clock.at(x[0]) for x in c.examples))
             ops, fix = self._untangle(c)
-            self.add("medio", "clash", t("{first} and {second} clash at {time}: {one} against {two}.", first=_name(c.first),
-                                         second=_name(c.second), time=self.clock.at(when), one=one, two=two),
-                     t("A semitone, {seconds:.1f} s in all: {fix}", seconds=c.seconds, fix=fix), when, c.examples[-1][0], ops)
+            self.add("alto" if c.seconds >= 2 else "medio", "clash",  # it
+                     t("{first} and {second} clash at {time}: {one} against {two}.", first=_name(c.first),
+                       second=_name(c.second), time=self.clock.at(when), one=one, two=two),
+                     t("A semitone, {seconds:.1f} s in all, at {places}: {fix}", seconds=c.seconds, places=", ".join(places[:4]) + (" …" if len(places) > 4 else ""), fix=fix),
+                     when, c.examples[-1][0], ops)
 
     @staticmethod
     def _untangle(c: Any) -> tuple[list[dict[str, Any]], str]:

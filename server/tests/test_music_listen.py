@@ -486,3 +486,141 @@ def test_clash_fix_moves_the_foreign_note_onto_the_chord(tmp_path, monkeypatch):
     bare = store.apply(bare.id, [midi("Accordi", "keys", 55), midi("Melodia", "lead", 68)], label="x", author="sistema")
     f = one(hear(bare), "clash")
     assert f["ops"] == [{"op": "track.update", "trackId": "trk_Accordi", "patch": {"gainDb": -4.0}}]
+
+
+# --- vocals against the rest, holes, and what was already in the recording ------------------
+
+def sung(seconds: float = 24, level: float = 0.2) -> np.ndarray:
+    return melody([57, 60, 62, 64], seconds=seconds, level=level, length=1.0, harmonics=12, start=0.0)[0]
+
+
+def heard_all(*tracks: dict, **kw) -> dict:
+    return heard(mix(*tracks), list(tracks), **kw)
+
+
+def test_the_sum_covers_the_voice_when_no_single_track_does():
+    pads = []
+    for i, p in enumerate((45, 49, 52, 55, 59, 61)):
+        audio = melody([p], seconds=24, level=0.13, length=2.0, harmonics=12, start=0.0)[0]
+        audio[:SR * 12] *= 0.2                                     # they all come in at 12 s
+        pads.append(track(f"Pad {i}", "pad", audio))
+    out = heard_all(track("Voce", "vocals", sung(level=0.1)), *pads)
+    f = one_noted(out, "covered")
+    assert 9 <= f["start"] <= 13 and f["end"] > 22 and "Pad" in f["note"] and "masking" not in codes(out)
+    assert out["metrics"]["vocals"][0]["worstDb"] < -4
+    assert "covered" not in codes(heard_all(track("Voce", "vocals", sung(level=0.4)), *pads))
+
+
+def one_noted(out: dict, code: str) -> dict:
+    f = next((f for f in out["findings"] if f["code"] == code), None)
+    assert f, out["findings"]
+    assert f["note"] and not f["remedy"] and not f["ops"] and not re.search(r"\bdB\b", f["message"])     # it informs, it does not prescribe
+    return f
+
+
+def test_a_low_voice_is_judged_against_the_original():
+    voice, base = track("Voce", "vocals", sung(level=0.05)), track("Base", "other", shaped(24))
+    was = {"hear": lambda: (mix(voice, base), voice["audio"])}
+    out = heard_all(voice, base, original=was)
+    assert "covered" not in codes(out) and out["metrics"]["vocals"][0]["db"] == pytest.approx(out["metrics"]["vocals"][0]["originalDb"], abs=1)
+    lower = track("Voce", "vocals", voice["audio"] * 0.5)
+    assert "in the original" in one_noted(heard_all(lower, base, original=was), "covered")["note"]
+
+
+def test_the_backing_goes_away_as_a_voice_comes_in():
+    gate = np.ones(24 * SR, np.float32)
+    gate[12 * SR:16 * SR] = 0.02
+    drums, bass = track("Batteria", "drums", kick(24) * gate[:, None]), track("Basso", "bass", melody([33, 36], 24, 0.3)[0] * gate[:, None])
+    guest = sung()
+    guest[:12 * SR] = 0
+    f = one_noted(heard_all(drums, bass, track("Ospite", "vocals", guest)), "hole")
+    assert abs(f["start"] - 12) < 0.8 and abs(f["end"] - 16) < 0.8 and "«Ospite»" in f["message"] and "Batteria" in f["note"]
+    with_hole = {"hear": lambda: (mix(drums, bass, track("x", "vocals", guest)), guest)}      # the recording does the same there
+    assert "hole" not in codes(heard_all(drums, bass, track("Ospite", "vocals", guest), original=with_hole))
+
+
+def test_what_the_recording_already_had_is_no_fault():
+    dark = shaped(16, extra=lambda hz: np.where(hz < 60, 20.0, 0))
+    base = track("Base", "other", dark)
+    beat = track("Batteria", "drums", kick(level=0.02))
+    assert "balance" in codes(heard_all(base, beat))
+    assert "balance" not in codes(heard_all(base, beat, original={"hear": lambda: (dark, None)}))
+    f = next(f for f in heard_all(base, beat, original={"hear": lambda: (shaped(16), None)})["findings"] if f["code"] == "balance")
+    assert "originale" in f["remedy"] and f["ops"][0]["effect"]["params"]["lowGain"] < 0
+
+
+def test_a_few_notes_do_not_make_a_key():
+    audio, _ = melody([58, 61, 63, 65, 66], length=0.4)
+    few = audio.copy()
+    few[int(SR * 2.5):] = 0
+    assert "trackKey" in codes(heard(audio, [track("Chitarra", "guitar", audio)], key="A minor"))
+    assert "trackKey" not in codes(heard(few, [track("Chitarra", "guitar", few)], key="A minor"))
+    stem = {**track("Chitarra", "guitar", audio), "settled": True}
+    assert "trackKey" not in codes(heard(audio, [stem], key="A minor"))
+
+
+def test_a_stem_is_late_only_if_somebody_moved_it():
+    k = {**track("Batteria", "drums", kick()), "place": 0.0}
+    slow = melody([33, 36], level=0.3, harmonics=4, shift=0.065)[0]      # an 808 that attacks slowly: it was like that in the record
+    assert "timing" not in codes(heard_all(k, {**track("Basso", "bass", slow), "place": 0.0}))
+    f = one(heard_all(k, {**track("Basso", "bass", slow), "place": 60.0}), "timing")
+    assert "60 ms" in f["remedy"]
+
+
+def test_loud_is_a_fault_only_when_the_limiter_works_hard():
+    loud = np.clip(shaped(16, lufs=-7), -0.89, 0.89)
+    t = [track("Base", "other", loud), track("Batteria", "drums", kick(level=0.02))]
+    ceiling = {"gainDb": 0.0, "ceilingDb": -1.0, "limiter": True}
+    out = heard(loud, t, dry=lambda: loud * 10 ** (4 / 20), master=ceiling)
+    f = one(out, "limiter")
+    assert "4.0 dB" in f["remedy"] and "loud" not in codes(out)
+    assert not {"limiter", "loud"} & set(codes(heard(loud, t, dry=lambda: loud * 10 ** (0.5 / 20), master=ceiling, original={"hear": lambda: (loud, None)})))
+
+
+def test_the_clash_says_every_place_and_comes_first():
+    a_audio, a_notes = melody([75], length=2.0)
+    b_audio, b_notes = melody([62], length=2.0)      # a minor ninth
+    out = heard_all(track("Piano", "piano", a_audio, a_notes), track("Organo", "keys", b_audio, b_notes), key="G minor")
+    f = out["findings"][0]
+    assert f["code"] == "clash" and f["severity"] == "alto" and "0:02" in f["remedy"] and "0:04" in f["remedy"]
+
+
+def test_a_song_is_its_own_original_and_unchanged_tracks_are_not_rendered_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLAK_HOME", str(tmp_path))
+    from plak.core import mixdown
+    from plak.core.store import Store
+    from plak.music import listen_project
+
+    store = Store()
+    monkeypatch.setattr(mixdown, "store", store)
+    p = store.create("Prova", bpm=BPM, key="A minor")
+    sounds = {"vocals": sung(32), "drums": kick(32), "bass": melody([33, 36], 32, 0.3)[0]}
+    ops = []
+    for role, origin, audio in [*((r, "separazione", x) for r, x in sounds.items()), ("mix", "importazione", sum(sounds.values()))]:
+        asset = store.add_asset(p.id, audio)
+        ops.append({"op": "track.add", "track": {"id": f"trk_{role}", "name": role, "kind": "audio", "role": role, "origin": origin, "mute": role == "mix",
+                                                  "clips": [{"assetId": asset.id, "start": 0, "duration": asset.duration}]}})
+    p = store.apply(p.id, ops, label="x", author="sistema")
+    asked = []
+
+    def render(project, start=0, end=None, track_ids=None, apply_master=True, **kw):
+        asked.append(track_ids)
+        return mixdown.render(project, start, end, track_ids=track_ids, apply_master=apply_master, **kw)
+
+    def listening(project):
+        asked.clear()
+        out = listen.report(mixdown.render(project), bpm=BPM, key=project.key, **listen_project.context(project, 0, project.duration, None, render))
+        return out, [x[0] for x in asked if x]
+
+    first, rendered = listening(p)
+    assert sorted(rendered) == ["trk_bass", "trk_drums", "trk_vocals"]          # the original is the song itself: not rendered
+    assert first["metrics"]["vocals"] and first["metrics"]["vocals"][0]["originalDb"] is None
+    again, rendered = listening(p)
+    assert not rendered and again["metrics"] == first["metrics"] and again["findings"] == first["findings"]
+    p = store.apply(p.id, [{"op": "track.update", "trackId": "trk_vocals", "patch": {"gainDb": -9, "name": "Sotto"}},
+                           {"op": "clip.update", "trackId": "trk_bass", "clipId": p.tracks[2].clips[0].id, "patch": {"offset": 0.06, "duration": 31.5}}], label="x", author="claude")
+    out, rendered = listening(p)
+    assert sorted(rendered) == ["original-vocals", "trk_bass", "trk_mix", "trk_vocals"]         # the drums are as before
+    assert one_noted(out, "covered") and "bass" in one(out, "timing")["message"]
+    row = out["metrics"]["vocals"][0]
+    assert row["originalDb"] - row["db"] == pytest.approx(9, abs=1.5) and "Sotto" in out["metrics"]["tracks"]

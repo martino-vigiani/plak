@@ -28,7 +28,8 @@ def finding(item: object) -> str:
     if not isinstance(item, dict):
         return clean(item, 300)
     remedy = f" Fix: {item['remedy']}." if item.get("remedy") else ""
-    return clean(f"{item.get('message') or item.get('text') or item.get('code') or ''}{remedy}", 480)
+    note = f" ({item['note']})" if item.get("note") else ""
+    return clean(f"{item.get('message') or item.get('text') or item.get('code') or ''}{note}{remedy}", 480)
 
 
 def clock(seconds: float) -> str:

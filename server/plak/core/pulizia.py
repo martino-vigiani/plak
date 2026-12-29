@@ -71,6 +71,7 @@ REGOLE = (
     Regola("anteprime", "cache/previews", ("*.wav",), ORA, tieni=100 * MB),     # it
     Regola("anteprime", "cache/instruments/anteprime", ("*.npy",), ORA),       # fino a dicembre 2026 ogni anteprima si scriveva due volte     # it
     Regola("trascrizioni", "cache/transcribe", ("*.npz",), ORA, tieni=60 * MB),     # it
+    Regola("trascrizioni", "cache/listen", ("*.npz",), ORA, tieni=60 * MB),     # it
     Regola("cestino", "projects/.trash", ("prj_*",), 7 * GIORNO),     # it
     Regola("cestino", "salvati/.cestino", ("sav_*",), 30 * GIORNO),     # it
     Regola("cestino", "attrezzi/.cestino", ("*",), 30 * GIORNO),     # it

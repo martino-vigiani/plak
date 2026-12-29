@@ -6,7 +6,10 @@ tempo, tonalità) vogliono gli argomenti di `listen_project.context`.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -23,6 +26,7 @@ from . import listen_images as images
 from . import listen_meter as meter
 from . import listen_timing as timing
 from . import listen_tracks as per_track
+from . import listen_voice as voice
 from . import theory
 from .listen_findings import Clock, Findings
 
@@ -41,12 +45,17 @@ def report(
     tracks: list[dict[str, Any]] | None = None, start: float | None = None, downbeats: list[float] | None = None,
     sections: list[dict[str, Any]] | None = None, chords: list[dict[str, Any]] | None = None,
     genre: str | None = None, master: dict[str, Any] | None = None, partial: bool = False, section: bool = False,
+    original: dict[str, Any] | None = None, dry: Callable[[], np.ndarray] | None = None, loose: float | None = None,
+    released: bool = False,
 ) -> dict[str, Any]:
     """Ascolta `audio` (float32, 48 kHz, stereo). `beats` e ogni altro tempo partono dall'inizio di `audio`.
 
     `start`: dove comincia `audio` nel brano (per dire il momento giusto). `tracks`: elenco di
     `{id,name,role,audio,notes?,clips?}`, con `audio` array o funzione. `partial`: si ascoltano solo
     alcune tracce, quindi niente giudizi sul mix. `genre`: curva del timbro (vedi `listen_bands`).
+    `original`: `hear` renders the imported recording over the same stretch and its vocals alone; what was already so there is no fault.
+    `dry`: renders the mix without the limiter; `loose`: the master volume, if it is enough to add up the tracks instead.
+    `released`: made of pieces of records.
     """
     a = as_stereo(audio)
     length = len(a) / SAMPLE_RATE
@@ -61,7 +70,7 @@ def report(
                   lang.t("Check mute, solo and volumes (track.update), and that there are clips there"))
         return {"metrics": {"lufs": None, "truePeakDb": None, "durationS": _r(length)}, "findings": found.done(), "images": {}}
 
-    workers = paths.threads()
+    workers = max(3, paths.threads())      # in Plak's worker `threads` is 1, and rendering twenty tracks one by one took minutes
     mono = meter.mono(a)
     with ThreadPoolExecutor(workers, thread_name_prefix="listen") as pool:
         level = pool.submit(meter.loudness, a)
@@ -77,28 +86,48 @@ def report(
             b = as_stereo(reference)
             ref = (pool.submit(meter.loudness, b), pool.submit(meter.true_peak, b), pool.submit(bands.spectrum, meter.mono(b)))
 
+        before = pool.submit(_before, original) if original and not partial else None
+
         level, (tp, tp_at), wide, spec = level.result(), peak.result(), wide.result(), spec.result()
         (clip_count, clip_first), click_times, gaps = clipped.result(), ticks.result(), gaps.result()
         mono24 = small.result()
 
+        # the limiter leaves no trace in the mix but a peak that stops at the ceiling: how much it takes away is heard without it
+        ceiling = (master or {}).get("ceilingDb", -1.0)
+        limited = dry is not None and not partial and tp is not None and tp > ceiling - 0.4
+
         # per ogni scatto, la traccia che salta di più proprio lì
         jumps: dict[float, float] = {}
         owners: dict[float, str] = {}
+
+        lock = Lock()
 
         def probe(source: dict[str, Any], x: np.ndarray) -> None:
             for t in click_times[:20]:
                 at = int(t * SAMPLE_RATE)
                 near = x[max(0, at - 4):at + 4]
                 value = float(np.abs(np.diff(near, 2, axis=0)).max()) if len(near) > 2 else 0.0
-                if value > max(0.04, jumps.get(t, 0.0)):
-                    jumps[t], owners[t] = value, str(source.get("id") or source.get("name"))
+                with lock:
+                    if value > max(0.04, jumps.get(t, 0.0)):
+                        jumps[t], owners[t] = value, str(source.get("id") or source.get("name"))
 
-        parts = per_track.analyse_all(tracks or [], pool, workers, probe if click_times else None)
+        parts = per_track.analyse_all(tracks or [], pool, probe if click_times else None)
         lines = timing.grid(beats, bpm, start, length)
         mix_attacks = pool.submit(timing.attack_times, mono24)
         pitched = [t.chroma for t in parts if t.chroma is not None]
         chroma = sum(c[:, :min(x.shape[1] for x in pitched)] for c in pitched) if pitched else harmony.chroma(mono24)
         mix_time = timing.measure(mix_attacks.result(), lines) if lines is not None else None
+        untouched = before is not None and before.result() is SAME
+        before = None if before is None or untouched else before.result()
+        eaten = None
+        if limited:      # rendering it all again costs as much as the mix: only if the tracks add up to more than what comes out
+            rough = _eaten(meter.from_steps(voice.total(parts, max(len(t.steps) for t in parts))), level, loose) if loose is not None and parts else None
+            eaten = rough if rough and rough[0] < 1 else _eaten(meter.loudness(as_stereo(dry())), level)
+
+    levels, full = bands.shape(spec)
+    if untouched and level.integrated is not None:
+        n = max((len(t.steps) for t in parts), default=0)
+        before = Before(level.integrated, levels, full, voice.total([t for t in parts if t.role == "vocals"], n), voice.total([t for t in parts if t.role != "vocals"], n))
 
     # il crepitio del vinile e la pioggia sono fatti di scatti: non sono difetti
     noise = {str(t.get("id") or t.get("name")) for t in tracks or [] if t.get("role") == "fx"}
@@ -107,7 +136,6 @@ def report(
         click_times = [t for t in click_times if t not in wanted] if len(wanted) < 0.8 * min(20, len(click_times)) else []
 
     solo = partial or len(parts) == 1
-    levels, full = bands.shape(spec)
     chosen = bands.genre_of(genre)
     off = bands.deviations(levels, bands.curve(chosen))
     rms = float(np.sqrt(np.mean(np.square(a, dtype=np.float64))))
@@ -129,7 +157,7 @@ def report(
     found.clipping(clip_count, clip_first)
     found.true_peak(tp, tp_at)
     if not solo:
-        found.loudness(level.integrated, plr, section)
+        found.loudness(level.integrated, plr, section, eaten, before.lufs if before else None, released)
     found.dc(dc)
     by_id = {t.id: t for t in parts}
     found.clicks(click_times, beats, {t: by_id[i] for t, i in owners.items() if i in by_id})
@@ -152,7 +180,8 @@ def report(
         if comparable and not partial:
             found.against(d_lufs, delta)
     if not comparable and full and not solo and length >= 8:
-        found.balance(off, chosen, not parts or any(t.role in ("mix", "vocals", *per_track.DRUMS) for t in parts))
+        found.balance(off, chosen, not parts or any(t.role in ("mix", "vocals", *per_track.DRUMS) for t in parts),
+                      bands.deviations(before.levels, bands.curve(chosen)) if before and before.full else None, released)
 
     if mix_time:
         metrics["grid"] = {"onsetsOnGridPct": round(mix_time.on_grid * 100), "offsetMs": _r(mix_time.offset_ms)}
@@ -175,6 +204,8 @@ def report(
                               for m in masks[:4]]
         found.sibilance(parts)
         found.masking(masks)
+        if not solo:
+            _voices(found, metrics, parts, before, sections or [], section, untouched)
         if lines is not None:
             found.timing(_late(parts, lines))
         if key:
@@ -188,11 +219,85 @@ def report(
     return {"metrics": metrics, "findings": found.done(), "images": pictures}
 
 
+@dataclass
+class Before:
+    """The recording the song was imported from, over the same stretch."""
+    lufs: float | None
+    levels: np.ndarray
+    full: bool
+    voice: np.ndarray | None      # K-weighted energy every 100 ms: the vocals, and all the rest
+    rest: np.ndarray | None
+
+
+SAME = "same"
+
+
+def _before(original: dict[str, Any]) -> Before | str | None:
+    if known := per_track.recall(original.get("kept")):
+        return Before(**{f: known.get(f) for f in ("lufs", "levels", "full", "voice", "rest")})
+    if (heard := original["hear"]()) is None:
+        return SAME
+    whole, voice = heard
+    whole = as_stereo(whole)
+    level = meter.loudness(whole)
+    if level.integrated is None:
+        return None
+    levels, full = bands.shape(bands.spectrum(meter.mono(whole)))
+    if voice is None:
+        return Before(level.integrated, levels, full, None, None)
+    voice = as_stereo(voice)
+    found = Before(level.integrated, levels, full, meter.loudness(voice).steps, meter.loudness(whole - voice).steps)
+    per_track.keep(original.get("kept"), vars(found))
+    return found
+
+
+def _eaten(free: meter.Loudness, now: meter.Loudness, gain: float = 0.0) -> tuple[float, float]:
+    """(dB the limiter takes from the song, dB in the 3 s where it takes the most). `gain`: what `free` still lacks."""
+    if free.integrated is None or now.integrated is None:
+        return 0.0, 0.0
+    n = min(len(free.short_term), len(now.short_term))
+    worst = float((free.short_term[:n] + gain - now.short_term[:n])[now.short_term[:n] > now.integrated - 10].max(initial=0.0)) if n else 0.0
+    all_in_all = free.integrated + gain - now.integrated
+    return all_in_all, max(worst, all_in_all)
+
+
+def _voices(found: Findings, metrics: dict[str, Any], parts: list[per_track.Track], before: Before | None,
+            sections: list[dict[str, Any]], section: bool, untouched: bool) -> None:
+    sung = [t for t in parts if t.role == "vocals" and t.lufs is not None]
+    rest = [t for t in parts if t.role != "vocals" and t.lufs is not None]
+    n = max(len(t.steps) for t in parts)
+    if sung and rest:
+        now = voice.balance(voice.total(sung, n), voice.total(rest, n))
+        then = voice.balance(before.voice, before.rest) if before and before.voice is not None else None
+        rows = voice.by_section(now, then, sections, n / 10)
+        metrics["vocals"] = [{"section": r["label"], "start": _r(r["start"] + found.clock.start), "db": _r(r["db"]), "worstDb": _r(r["worst"]),
+                              "worstAt": _r(r["at"] + found.clock.start), "originalDb": None if untouched else _r(r["original"])} for r in rows]
+        found.covered(voice.covered(now, then, rest))
+    if rest:
+        beats = np.diff(found.clock.downbeats)
+        bar = float(np.median(beats)) if len(beats) else 2.0
+        found.holes(voice.holes(rest, sung, n, bar, before.rest if before else None, not section), bar)
+
+
+def _off(place: float, step: float) -> float:
+    """How far from its recording a stem is by mistake, ms: a shift by whole sixteenths is a choice."""
+    beside = (place + step / 2) % step - step / 2
+    if abs(beside) < 25:
+        return 0.0
+    return place if abs(place) <= 90 else beside if abs(beside) < 0.38 * step else 0.0
+
+
 def _late(parts: list[per_track.Track], lines: np.ndarray) -> list[tuple[per_track.Track, float]]:
     """Tracce spostate in modo costante, dalla griglia e anche dalle altre (sennò è la griglia a essere spostata)."""
+    step = float(np.median(np.diff(lines))) * 1000
+    # a stem and its recording: the clips say how far apart they are, and a bass that attacks slowly was already like that
     measured = [(t, m) for t in parts if len(t.attacks) and (m := timing.measure(t.attacks, lines))]
-    out = []
+    # unless it was moved to bring its attacks onto the grid
+    fine = {t.id for t, m in measured if m.consistent >= 0.5 and abs(m.offset_ms) < 25}
+    out = [(t, ms) for t in parts if t.place is not None and t.lufs is not None and t.id not in fine and (ms := _off(t.place, step))]
     for track, m in measured:
+        if track.place is not None:
+            continue
         peers = [(t, o) for t, o in measured if t is not track and o.consistent >= 0.6]
         # il basso non fa da metro se c'è di meglio: il suo attacco si legge in ritardo di una decina di ms
         others = [o.offset_ms for t, o in peers if t.role != "bass"] or [o.offset_ms for _, o in peers]
