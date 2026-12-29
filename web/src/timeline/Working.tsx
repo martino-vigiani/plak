@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { useRef } from "react";
 import { STEMS, Line } from "../home/Line.tsx";
 import { t } from "../i18n.ts";
-import { active, home, LOOKS, type Look } from "../model/work.ts";
+import { active, home, LOOKS, QUIET, type Look } from "../model/work.ts";
 import { useStore } from "../state/store.ts";
 import { Icon } from "../ui/ui.tsx";
 
@@ -16,7 +16,7 @@ export function Working() {
   });
   const began = useRef(Date.now() / 1000 - (busy ? RECENT : 0));
   // Solo ciò che nasce da questa conversazione: i lavori degli altri progetti hanno il loro segno in alto. Il finito è una riga, chi suona è ciò che sta andando.
-  const list = Object.values(jobs).filter((j) => j.type !== "export" && (home(j) === here || (!!j.chat && j.chat === here)) && (active(j) || (j.status === "done" && j.created > began.current))).sort((a, b) => a.created - b.created).slice(-5);
+  const list = Object.values(jobs).filter((j) => j.type !== "export" && !QUIET.has(j.type) && (home(j) === here || (!!j.chat && j.chat === here)) && (active(j) || (j.status === "done" && j.created > began.current))).sort((a, b) => a.created - b.created).slice(-5);
   const head = status || (list.some(active) ? t("Working") : t("Thinking"));
   return (
     <div className="doing" aria-live="polite">

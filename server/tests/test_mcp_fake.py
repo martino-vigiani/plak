@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 import uvicorn
@@ -980,13 +981,17 @@ def test_which_song_goes_with_this_one(fake, song):
     text = ok("remix_songs", type="ideas")
     assert text.startswith("None of the user's songs fits") and "“Lontana”" in text and "33% faster" in text
     assert "without `second`" in bad("remix_songs", type="weave")
+    again = fake.add("Lontana x Mezza (remix 2)", bpm=140, key="A minor")       # a remix, whatever it is called
+    fake.apply(again.id, [_audio_track("Voce · Lontana", "vocals"), _audio_track("Basso · Mezza", "bass")])
+    assert "remix 2" not in ok("remix_songs", type="ideas")
 
 
 def test_a_queue_is_called_a_queue():
     from plak.mcp.t_remix import mixed
 
     how = {"songs": ["A", "B"], "together": 0.02, "over": [0.0, 0.05], "sung": [True, True], "changes": 1, "turns": 2, "whole": 2, "bars": 25.0, "kind": "queue"}
-    assert "ONE SONG AFTER THE OTHER" in mixed(how) and "1 sings over 2's backing for 0%" in mixed(how)
+    assert "ONE SONG AFTER THE OTHER" in mixed(how) and "“A” sings over the backing of “B” for 0%" in mixed(how)
+    assert "the second song sings over the backing of the first song for 5%" in mixed({**how, "songs": ["", ""]})
     assert "every 2 bars" in mixed({**how, "kind": "ping-pong", "bars": 2.0}) and "ONE SONG" not in mixed({**how, "kind": "remix"}) and mixed(None) == ""
 
 
@@ -995,7 +1000,12 @@ def test_edits_at_sung_words(fake, pair):
     for v in fake.lyrics[pair[0]]:
         v["trackId"] = fake.projects[pair[0]].tracks[0].id
     ok("read_lyrics", project=pair[0])
-    ok("edit_clips", track="voce", action="split", start="taglia un dito", end="after taglia un dito", project=pair[0])
+    for wrong in ("drop", "after the drop", "ritornelo", "verso 2", "talia dito"):       # looks like a sung word: not enough to cut there
+        assert "isn't sung either" in bad("edit_clips", track="voce", action="split", start=wrong, project=pair[0])
+    text = ok("edit_clips", track="voce", action="split", start="taglia un dito", end="after taglia un dito", project=pair[0])
+    assert "Sung words found: “taglia un dito” = 0:05.97, after “taglia un dito” = 0:07.43." in text
+    assert "“taglia un dito” = 0:05.97" in ok("mix_tracks", changes=[{"track": "voce", "change_db": -1, "start": "taglia un dito", "end": "0:08"}], project=pair[0])
+    ok("undo_changes", project=pair[0])
     clips = fake.projects[pair[0]].tracks[0].clips
     assert sorted(round(c.start, 2) for c in clips) == [0, 5.97, 7.43]     # «ti» ends at 5.9 and «taglia» begins at 6; the line ends at 7.4
     assert "It cuts a sung word in half: “taglia”" in ok("edit_clips", track="voce", action="mute", start="6.2", end="0:08", project=pair[0])
@@ -1012,7 +1022,11 @@ def test_replies_say_what_is_heard(fake, song, monkeypatch):
     text = ok("mix_tracks", changes=[{"track": "basso", "change_db": 3, "start": "bars 2-3"}])
     assert "“Basso” to the ear: +3.0 dB; now 2 dB below everything else (was 5 dB below)" in text and "listen_back" not in text, text
     sent = [j for j in fake.jobs.values() if j["type"] == "change.heard"][-1]["params"]
-    assert sent["ids"] == [bass] and sent["start"] == 2 and sent["end"] == 6
+    assert sent["parts"] == [[bass, 2, 6]]
+    drums = song.track("Batteria").id
+    ok("mix_tracks", changes=[{"track": "batteria", "mute": True, "start": "bars 5-5"}, {"track": "basso", "change_db": 1, "start": "bars 2-2"}, {"track": "basso", "change_db": -1}])
+    sent = [j for j in fake.jobs.values() if j["type"] == "change.heard"][-1]["params"]
+    assert sent["parts"] == [[drums, 8, 10], [bass, 2, 4], [bass, 0, None]]      # each where it changed
     row.update(level=[-20.0, -70.0])
     assert "is silent there now" in ok("mix_tracks", changes=[{"track": "basso", "mute": True}])
     row.update(level=[-20.0, -19.8], tone={"air": 3.0}, gaps=6.0)
@@ -1020,3 +1034,57 @@ def test_replies_say_what_is_heard(fake, song, monkeypatch):
     before = len(fake.jobs)
     ok("mix_tracks", changes=[{"track": "basso", "pan": 0.2}])
     assert len(fake.jobs) == before
+
+
+def test_a_section_that_is_not_there_is_not_a_sung_word(fake, pair):
+    fake.lyrics[pair[0]] = [_verse("canto da solo", 4)]
+    ok("read_lyrics", project=pair[0])
+    text = bad("edit_clips", track="voce", action="split", start="solo", project=pair[0])
+    assert "a section name" in text and "The word is also sung, at 0:" in text
+    assert "Sung words found: “solo”" in ok("edit_clips", track="voce", action="split", start="“solo”", project=pair[0])
+
+
+def test_words_cut_in_half_are_read_before_the_edit(fake, pair, monkeypatch):
+    """As in the real daemon, the words follow the edit: they move with their clip and one that is mostly gone is gone."""
+    from plak.music import lyrics
+
+    pid = pair[0]
+    sung = _verse("con uno che ti taglia un dito", 4)["words"]
+    read = {"words": [{**w, "sure": 1} for w in sung], "lines": [[0, len(sung) - 1]]}
+    monkeypatch.setattr(lyrics, "known", lambda _: read)
+    fake.words = SimpleNamespace(get=lambda p, d=None: lyrics.sheet(fake.projects[p]) if p == pid else d)
+    half = next(w for w in sung if w["text"] == "taglia")
+    assert "“taglia”" in ok("edit_clips", track="voce", action="delete", start=str(half["start"] + 0.35 * (half["end"] - half["start"])), end="0:08", project=pid)
+    ok("undo_changes", project=pid)
+    assert "cuts a sung" not in ok("edit_clips", track="all", action="shorten", start=str(sung[1]["start"]), end=str(sung[3]["start"]), project=pid)
+    ok("undo_changes", project=pid)
+    text = ok("edit_clips", track="voce", action="split", start=str((half["start"] + half["end"]) / 2), project=pid)
+    assert text.count("“taglia”") == 1
+
+
+def test_a_muted_stretch_leaves_nothing_behind(song):
+    ok("mix_tracks", changes=[{"track": "batteria", "mute": True, "start": "bars 2-2"}])
+    assert [(c.start, c.duration) for c in song.track("Batteria").clips if c.muted] == [(2.0, 2.0)]
+
+
+def test_an_import_that_leaves_the_work_here_leaves_the_chat_here(fake, song, monkeypatch):
+    """The tools and the chat read the same reply: they must end up on the same song."""
+    from plak.agent.translate import Translator
+
+    def lands(name, text):
+        t = Translator(lambda _: None)
+        t.feed({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "u", "name": f"mcp__plak__{name}", "input": {}}]}})
+        t.feed({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u", "content": text}]}})
+        return t.created_project
+    here = song.now().id
+    monkeypatch.setenv("PLAK_CHAT_PROGETTO", here)
+    monkeypatch.setattr(studio, "current", here)
+    assert lands("import_song", ok("import_song", source="https://youtu.be/dQw4w9WgXcQ")) is None and studio.current == here
+    job = {**fake.jobs["job_0"], "chat": here}
+    fake.jobs["job_0"] = job
+    text = ok("wait_for_job", job="job_0")
+    assert "You still work on “Estate”" in text and lands("wait_for_job", text) is None and studio.current == here
+    empty = fake.add("Vuoto", tracks=[])
+    monkeypatch.setattr(studio, "current", empty.id)
+    text = ok("import_song", source="https://youtu.be/dQw4w9WgXcQ")
+    assert lands("import_song", text) == studio.current != empty.id

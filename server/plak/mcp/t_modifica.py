@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from plak.core.lang import number, t
+from plak.core.names import SECTION_WORDS, section_kind
 
 from . import balance, fmt, labels, slicing, tracks
 from .app import tool
@@ -99,8 +100,8 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
     clips = {x["id"]: x.get("clips") or [] for x in song["tracks"]}
     zones: list[str] = []
     zone_labels: list[str] = []
-    touched: list[str] = []
-    stretches: list[tuple[float | None, float | None]] = []
+    touched: list[tuple[str, float, float | None]] = []        # each track is measured where it changed
+    sung = ""
     empty: list[str] = []       # chi lì non ha niente si salta: le altre regolazioni valgono lo stesso
     lanes: dict[str, list[dict[str, float]]] = {}
     for item in changes or []:
@@ -110,7 +111,9 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
         if item.start or item.end:
             if track is None:
                 raise ToolError("A stretch is set on tracks, not on the master.")
-            stretch = grid.span(*_sung(song, grid, head, item.start, item.end), head)
+            points, note = _sung(song, grid, head, item.start, item.end)
+            sung += note if note not in sung else ""
+            stretch = grid.span(*points, head)
             zone, label, after, points = _zone(track, clips[track["id"]], lanes.get(track["id"]), item, now, *stretch, grid)
             if after is None:
                 empty.append(zone)
@@ -118,8 +121,7 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
             clips[track["id"]] = after
             if points:
                 lanes[track["id"]] = points
-            touched.append(track["id"])
-            stretches.append(stretch)
+            touched.append((track["id"], *stretch))
             zones.append(zone)
             zone_labels.append(label)
             continue
@@ -147,7 +149,7 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
                             (" (on the master only the volume)." if master else "."))
         named.append((None if master else track["name"], patch, now))
         if "gainDb" in patch or "mute" in patch:
-            touched.append("master" if master else track["id"])
+            touched.append(("master" if master else track["id"], 0.0, None))
         if master:
             ops.append({"op": "master.update", "patch": patch})
             done.append("master: " + ", ".join(said))
@@ -167,9 +169,9 @@ def mixa(changes: list[Regolazione] | None = None, lufs: float | None = None, pr
     if ops:
         studio.apply(song["id"], ops, labels.join(([labels.mix(named)] if named else []) + zone_labels[:2]))
         if touched:     # a name, a pan or a solo is not a level
-            ear = studio.heard(song, list(dict.fromkeys(touched)), *(stretch if len(set(stretches)) == 1 and not named else (0.0, None)))
+            ear = studio.heard(song, list(dict.fromkeys(touched)))
     said = "Done. " + "; ".join(done) + "." if done else "Done."
-    said += f" Skipped: {'; '.join(empty)}." if empty else ""
+    said += (f" Skipped: {'; '.join(empty)}." if empty else "") + sung
     if lufs is None:
         return said + ear
     if not -40 <= lufs <= -6:
@@ -202,7 +204,7 @@ def _zone(track: dict[str, Any], clips: list[dict[str, Any]], points: list[dict[
     notes = track["kind"] == "midi"
     touched = any(c["start"] < end - slicing.EPS and c["start"] + c["duration"] > start + slicing.EPS for c in clips)
     out: list[dict[str, Any]] = []
-    first, last = (start, end) if notes else _edges(clips, start, end)
+    first, last = (start, end) if notes or item.mute or change is None and level is None else _edges(clips, start, end)      # a mute leaves nothing behind
     for clip in clips if notes else slicing.split(clips, [first, last]):
         if slicing.within(clip, first, last):
             clip = dict(clip)
@@ -293,12 +295,13 @@ def effetto(track: str, type: str, params: dict[str, float | str] | None = None,
     holder = next((x for x in after["tracks"] if x["id"] == target), after["master"])
     names = {x["id"]: x["name"] for x in after["tracks"]}
     chain_text = " | ".join(effect_text(f, names) for f in holder.get("effects") or []) or "none"
-    return f"Done. Effects on {where}: {chain_text}{studio.heard(song, [target])}"
+    return f"Done. Effects on {where}: {chain_text}{studio.heard(song, [(target, 0.0, None)])}"
 
 
-def _sung(song: dict[str, Any], grid: Any, head: float | None, *points: str) -> list[str]:
-    """Points written as sung words («cut a finger», «after cut a finger») become seconds, in the breath beside the word. The others stay as they are."""
-    out = []
+def _sung(song: dict[str, Any], grid: Any, head: float | None, *points: str) -> tuple[list[str], str]:
+    """Points written as sung words («cut a finger», «after cut a finger») become seconds, in the breath beside the word; the others stay as they are.
+    Then which words were taken, for the reply. Only words really sung: a section that isn't there must not cut at a word that looks like it."""
+    out, said = [], []
     for text in points:
         plain = text.strip()
         try:
@@ -306,32 +309,39 @@ def _sung(song: dict[str, Any], grid: Any, head: float | None, *points: str) -> 
                 grid.span(plain, "", head)
         except ToolError as exc:
             after = re.match(r"(?:after|dopo)\s+", plain, re.I)  # it
-            words = plain[after.end() if after else 0:].strip("«»“”\"' ")
-            got = heard(song["id"], find=words)
+            words = plain[after.end() if after else 0:]
+            got = heard(song["id"], find=words.strip("«»“”\"' "))
             if not got["known"]:
                 raise ToolError(f"{exc} If these are sung words, first `read_lyrics`.") from None
-            if not (hits := got.get("found") or []) or hits[0]["like"] < 0.6:
-                near = "; ".join(f"{stamp(h['start'])}-{stamp(h['end'])} {fmt.clean(h['text'], 80, quotes=True)}" for h in hits[:3])
-                raise ToolError(f"{exc} It isn't sung either" + (f"; closest: {near}." if near else ".")) from None
-            if len(same := [h for h in hits if h["like"] >= max(0.9, hits[0]["like"] - 0.02)]) > 1:
-                raise ToolError(f"{fmt.quote(words, 60)} is sung {len(same)} times: give the time of the right one: " + ", ".join(f"{stamp(h['start'])}-{stamp(h['end'])}" for h in same[:8]) + ".") from None
-            at, every = hits[0]["end" if after else "start"], [w for v in got["lines"] for w in v["words"]]
+            same = [h for h in got.get("found") or [] if h["like"] >= 0.9]
+            if not same:
+                raise ToolError(f"{exc} It isn't sung either: for sung words use the ones `read_lyrics` gives.") from None
+            times = ", ".join(f"{stamp(h['start'])}-{stamp(h['end'])}" for h in same[:8])
+            if words[:1] not in "«“\"'" and section_kind(words) in SECTION_WORDS:     # in quotes it can only be the word
+                raise ToolError(f"{exc} The word is also sung, at {times}: if you mean that, give the time.") from None
+            if len(same) > 1:
+                raise ToolError(f"{fmt.quote(words, 60)} is sung {len(same)} times: give the time of the right one: {times}.") from None
+            at, every = same[0]["end" if after else "start"], [w for v in got["lines"] for w in v["words"]]
             gap = min((w["start"] - at if after else at - w["end"] for w in every if (w["start"] > at - 0.02 if after else w["end"] < at + 0.02)), default=1.0)
             plain = f"{max(0.0, at + (1 if after else -1) * min(0.03, max(0.0, gap / 2))):.3f}"
+            said.append(f"{'after ' if after else ''}{fmt.quote(same[0]['text'], 60)} = {stamp(float(plain))}")
         out.append(plain)
-    return out
+    return out, f" Sung words found: {', '.join(said)}." if said else ""
 
 
-def _halved(song: dict[str, Any], chosen: list[dict[str, Any]], edges: list[float]) -> str:
-    """The sung words an edit cuts in two, if somebody has read the lyrics."""
-    voices = [x for x in chosen if x.get("role") == "vocals" and not x.get("mute")]
-    if not voices:
-        return ""
+def _words(song: dict[str, Any], chosen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The words sung by these tracks, if somebody has read the lyrics. To be asked before an edit: after it the times have moved and a word cut short is gone."""
+    voices = {x["id"] for x in chosen if x.get("role") == "vocals" and not x.get("mute")}
     try:
-        words = [w for v in heard(song["id"])["lines"] if v.get("trackId") in {x["id"] for x in voices} | {None} for w in v["words"]]
+        return [w for v in heard(song["id"])["lines"] if v.get("trackId") in voices | {None} for w in v["words"]] if voices else []
     except (ToolError, KeyError):
-        return ""
-    cut = [f"“{fmt.clean(w['text'], 30)}” ({stamp(w['start'])}-{stamp(w['end'])}) at {stamp(e)}" for e in edges for w in words if w["start"] + 0.04 < e < w["end"] - 0.04]
+        return []
+
+
+def _halved(words: list[dict[str, Any]], edges: list[float]) -> str:
+    """The sung words an edit cuts in two."""
+    cut = list(dict.fromkeys(f"“{fmt.clean(w['text'], 30)}” ({stamp(w['start'])}-{stamp(w['end'])}) at {stamp(e)}"
+                             for e in edges for w in words if w["start"] + 0.04 < e < w["end"] - 0.04))
     return f"\nIt cuts a sung word in half: {'; '.join(cut[:4])}. Unless they want that, undo and use the edge of the word." if cut else ""
 
 
@@ -394,7 +404,7 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
     song = studio.project(project)
     head = studio.ui().get("playhead")
     grid = studio.grid(song)
-    start, end, to = _sung(song, grid, head, start, end, to)
+    (start, end, to), sung = _sung(song, grid, head, start, end, to)
     if action == "split":
         begin = grid.time(start, head)
         stop = grid.time(end, head) if end else None
@@ -408,11 +418,12 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
             raise ToolError("“shorten” applies to the whole song: track=“all”. On a single track the others would end up out of time.")
         if begin <= 0.01 and stop >= song["duration"] - 0.01:
             raise ToolError("That would leave nothing of the song.")
+        words = _words(song, song["tracks"])
         done = studio.apply(song["id"], slicing.ripple(song, begin, stop),
                             labels.cut(action, [], t("bars {start}→{end}", start=grid.label(begin), end=grid.label(stop))))
         return (f"Removed bars {grid.label(begin)}→{grid.label(stop)} ({fmt.clock(begin)}–{fmt.clock(stop)}) and closed the gap: the song lasts {fmt.clock(done['duration'])} "
                 f"and the joint is at {fmt.clock(begin)}. Grid, sections and chords moved along."
-                + _halved(song, song["tracks"], [begin, stop]))
+                + sung + _halved(words, [begin, stop]))
     if whole:
         chosen = song["tracks"]
     else:
@@ -448,10 +459,14 @@ def taglia(track: str, action: Literal["split", "duplicate", "move", "mute", "un
         span, shown = f"bars {grid.label(begin)}→{grid.label(stop)}", t("bars {start}→{end}", start=grid.label(begin), end=grid.label(stop))
     else:
         span, shown = f"bar {grid.label(begin)}", t("bar {bar}", bar=grid.label(begin))
+    edges = [begin] + ([stop] if stop is not None else [])
+    if action in ("duplicate", "move") and not overlap:     # what was at the destination is replaced
+        edges += [target, target + (stop - begin) * (times if action == "duplicate" else 1)]
+    words = _words(song, chosen)
     after_project = studio.apply(song["id"], ops, labels.cut(action, [x["name"] for x in chosen], shown))
     into = f" to bar {grid.label(target)}" + (f" ×{times}" if times > 1 else "") if action in ("duplicate", "move") else ""
     return (f"Done: {action} {fmt.quote(who, 40)} {span}{into}. The song lasts {fmt.clock(after_project['duration'])}."
-            + _halved(song, chosen, [x for x in (begin, stop, target if action in ("duplicate", "move") and to else None) if x is not None]))
+            + sung + _halved(words, edges))
 
 
 def _groups(entries: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
