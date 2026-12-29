@@ -70,10 +70,42 @@ class Map:
         piece = self.level["vocals"][max(0, i):max(0, int(round(i + n * FINE)))] if self.has("vocals") else np.zeros(0)
         return float(np.mean(piece > 0.12)) if len(piece) else 0.0
 
-    def chroma(self, a: int, n: int, *groups: str) -> np.ndarray:
+    def lufs_at(self, g: str, a: float, n: float) -> float:
+        """About how loud the group is there, in LUFS: its own loudness, moved by how far the stretch is from its usual level."""
+        if not self.has(g):
+            return -80.0
+        size = max(1, round(0.4 / (self.song.bar / FINE)))
+        blocks = np.convolve(self.level[g] ** 2, np.ones(size) / size, "same")      # as LUFS are taken: 400 ms at a time, without the quiet ones
+        usual = float(np.mean(blocks[blocks > 0.1 * max(1e-9, float(blocks.mean()))]))
+        return self.lufs[g] + 10 * float(np.log10(max(self.loud(g, a, n) ** 2, 1e-6) / max(1e-6, usual)))
+
+    def front(self) -> float | None:
+        """How many dB the voice is above everything else in this song, where they sing."""
+        if not self.has("vocals"):
+            return None
+        bars = [k for k in range(self.song.first, self.song.last) if self.sung(k, 1) > 0.5]
+        rest = [sum(10 ** (self.lufs_at(g, k, 1) / 10) for g in self.lufs if g != "vocals") for k in bars]
+        return float(np.median([self.lufs_at("vocals", k, 1) - 10 * np.log10(r + 1e-9) for k, r in zip(bars, rest)])) if bars else None
+
+    def straight(self) -> bool:
+        """The hits fall on the sixteenths: two such drum tracks can play together without flams."""
+        level = self.level.get("drums", np.zeros(0))
+        rise = np.maximum(0, np.diff(level, prepend=0))
+        hits = np.flatnonzero(rise > 0.4)
+        return len(hits) > 16 and float(np.mean(hits % 2 == 0)) > 0.8
+
+    def word(self, k: float) -> float:
+        """Just before the word nearest to `k`, without the tail of the one before."""
+        near = min((a for a, b in self.words if (b - a) * self.song.bar > 0.08), key=lambda a: abs(a - k), default=None)     # shorter: a slip of the recognition
+        if near is None or abs(near - k) > 0.12:
+            return k
+        last = max((b for a, b in self.words if a < near - 0.001), default=near - 1)
+        return max(near - 0.03, min(near, (last + near) / 2))
+
+    def chroma(self, a: float, n: int, *groups: str) -> np.ndarray:
         """(n * SLOTS, 12), già spostato della tonalità del remix; zero dove il brano non c'è."""
         out = np.zeros((n * SLOTS, 12), np.float32)
-        i = (a - self.song.first) * SLOTS
+        i = int(round((a - self.song.first) * SLOTS))
         for g in groups:
             if g in self.notes:
                 lo, hi = max(0, i), min(len(self.notes[g]), i + len(out))
@@ -99,24 +131,30 @@ class Map:
         best = int(np.argmin(around + 0.12 * far))
         return float(at[best] / FINE + self.song.first), bool(around[best] < 0.12)
 
+    def edge(self, k: float, before: float, after: float, *, end: bool) -> tuple[float, bool] | None:
+        """The best place near `k` for a voice to start (or `end`): where a line does, with air on the other side. At the end air counts more: the recognition
+        sometimes gives a line the first word of the next one, and then it stops on a word that means nothing."""
+        found, (line, pause) = [], (0.4, 1.0) if end else (0.8, 0.5)
+        borders = {round(b if end else a, 4) for a, b in self.lines}
+        for i in range(-1, len(self.words)):
+            last, then = self.words[i][1] if i >= 0 else self.words[0][0] - 1, self.words[i + 1][0] if i + 1 < len(self.words) else self.words[-1][1] + 1
+            at = last if end else then
+            if k - before <= at <= k + after:
+                air = min(1.0, max(0.0, then - last) * self.song.bar / 0.3)
+                found.append((0.6 * abs(at - k) + line * (round(at, 4) not in borders) + pause * (1 - air), last, then))
+        if not found or not self.words:
+            return None
+        cost, last, then = min(found)
+        middle = (last + then) / 2
+        return (min(last + 0.08, max(last, middle)) if end else max(then - 0.08, min(then, middle))), cost < 0.9
+
     def opens(self, k: float, before: float, after: float) -> tuple[float, bool]:
         """Da dove far partire la voce attorno a `k`: dall'inizio di un verso se si sanno le parole, se no da un respiro."""
-        near = [i for i, (a, _) in enumerate(self.lines) if k - before <= a <= k + after]
-        if not near:
-            return self.breath(k, before, after)
-        i = min(near, key=lambda i: abs(self.lines[i][0] - k))
-        start = self.lines[i][0]
-        last = max((b for a, b in self.words if a < start - 0.01), default=start - 1)
-        return max(start - 0.08, min(start, (last + start) / 2)), True
+        return (self.words and self.edge(k, before, after, end=False)) or self.breath(k, before, after)
 
     def closes(self, k: float, before: float, after: float) -> tuple[float, bool]:
         """Dove fermarla attorno a `k`: alla fine di un verso, se no in un respiro."""
-        near = [i for i, (_, b) in enumerate(self.lines) if k - before <= b <= k + after]
-        if not near:
-            return self.breath(k, before, after)
-        end = self.lines[min(near, key=lambda i: abs(self.lines[i][1] - k))][1]
-        then = min((a for a, b in self.words if a > end - 0.01), default=end + 1)
-        return min(end + 0.08, max(end, (end + then) / 2)), True
+        return (self.words and self.edge(k, before, after, end=True)) or self.breath(k, before, after)
 
     def holes(self, g: str, a: float, n: float) -> float:
         """Quante battute del tratto sono vuote (0-1), se di solito quel gruppo suona."""

@@ -294,7 +294,7 @@ def test_intreccio_e_idee(store):
               {"name": "Sale", "bars": 4, "base": 2, "drums": 1, "effect": "salita"}, {"name": "Insieme", "bars": 8, "base": 1, "drums": 2, "voice": "insieme"}]
     result, p = run(store, a, b, mode="intreccio", scenes=scenes)
     assert [s.label for s in p.sections] == ["Uno", "Due", "Sale", "Insieme"] and p.duration == pytest.approx(56, abs=1.5)
-    assert result["scenes"][1]["hook"]["like"] > 0.7 and any(t.name == "Salite e colpi" for t in p.tracks)
+    assert result["scenes"][1]["hook"]["fit"] > 0.6 and any(t.name == "Salite e colpi" for t in p.tracks)
     level = mixdown.render(p, apply_master=False)
     assert min(float(np.sqrt(np.mean(level[i * SR:(i + 1) * SR] ** 2))) for i in range(1, 54)) > 0.01
     for wrong in ([{"bars": 0}], [{"base": 3}], [{"name": "vuota"}]):
@@ -315,12 +315,13 @@ def test_the_plan_is_a_remix_and_a_transition_is_a_queue(store):
     b = full(store, "Due", "C major", [60, 64, 67, 72, 69, 65, 62, 59], bars=48)
     woven, p = run(store, a, b, mode="intreccio")
     how = woven["mixture"]
-    assert how["kind"] == "remix" and how["changes"] <= 3 and how["whole"] >= 3 and min(how["over"]) > 0.25, how
-    # where the backing changes hands with no rise before, the old one goes on under the new one and fades
-    keys = {t.name: t for t in p.tracks if t.role == "keys"}
-    chorus = p.sections[3].start
-    tail = next(c for c in keys["Tasti · Uno"].clips if c.start < chorus < c.start + c.duration - 1)
-    assert tail.fade_out > 8 and any(c.start <= chorus + 0.1 < c.start + c.duration for c in keys["Tasti · Due"].clips)
+    assert how["kind"] == "remix" and how["changes"] <= 4 and how["whole"] >= 4 and min(how["over"]) > 0.9 and how["together"] > 0.8, how
+    assert [round(f["start"]) for f in woven["fronts"]] == [round(s.start) for s in p.sections] and all(abs(f["tunes"]) < 4 for f in woven["fronts"]), woven["fronts"]
+    # with one melody at a time, where the backing changes hands the old one goes on under the new one and fades
+    _, q = run(store, a, b, mode="intreccio", scenes=[{"bars": 16, "base": 1, "drums": 1, "hook": False}, {"bars": 16, "base": 2, "drums": 2, "hook": False}])
+    keys, turn = {t.name: t for t in q.tracks if t.role == "keys"}, q.sections[1].start
+    tail = next(c for c in keys["Tasti · Uno"].clips if c.start < turn < c.start + c.duration - 1)
+    assert tail.fade_out > 8 and any(c.start <= turn + 0.1 < c.start + c.duration for c in keys["Tasti · Due"].clips)
     queue, q = run(store, a, b, mode="passaggio", outAt=60.0, bars=2)
     assert queue["mixture"]["kind"] == "queue" and queue["mixture"]["changes"] == 1, queue["mixture"]
     ctx = SimpleNamespace(store=store, project_id=q.id)
@@ -392,5 +393,54 @@ def test_a_backing_dissolves_even_at_the_end_of_its_song():
     for ends, start in ((48, 40), (45, 41), (42, 42), (30, 30)):        # no room: the last phrases again, on the same bars of the phrase
         w = Weaver([old, old], [])
         w.parts = [Part(0, "music", ends - 16, ends, 24)]
-        w.melt(1, 40, 8, drums=False)
+        w.melt(1, 40, 8, music=True, drums=False)
         assert [(p.a, p.b, p.at, p.fade_out) for p in w.parts[1:]] == [(start, start + 8, 40, 8.0)]
+
+
+def heard_map(tune, said=(), bar=2.0, songs=1):
+    """A song heard bar by bar: `tune` is the pitch class of each half bar, `said` the words (start, end) and the lines they make, in bars."""
+    from plak.remix.phrases import FINE, SLOTS, Map
+
+    notes = np.zeros((len(tune) * SLOTS // 2, 12), np.float32)
+    for i, pc in enumerate(tune):
+        notes[i * SLOTS // 2:(i + 1) * SLOTS // 2, pc] = 1
+    n = len(tune) // 2
+    song = SimpleNamespace(first=0, last=n, bar=bar, semitones=0, sections=[], chords=[])
+    level = {g: np.ones(n * FINE, np.float32) for g in ("vocals", "music")}
+    return Map(song, {"music": notes, "vocals": notes}, level, {"vocals": -14.0, "music": -20.0}, words=[w for line in said for w in line], lines=[(x[0][0], x[-1][1]) for x in said])
+
+
+def test_a_melody_follows_the_chords_of_another_song():
+    from plak.remix.follow import follow
+
+    bed = heard_map([0, 0, 5, 7] * 2).notes["music"]
+    runs, fit = follow(bed, heard_map([7, 7, 0, 0, 5, 7, 2, 2, 0, 0]))        # its own order is another: the pieces are put in the order of the backing
+    assert fit > 0.95 and not any(r.shift for r in runs) and runs[0].a == 1 and len(runs) == 2 and sum(r.n for r in runs) == 4
+    runs, fit = follow(bed, heard_map([1, 1, 6, 8]))         # a semitone above, everywhere: moved, and by no more than that
+    assert fit > 0.95 and {r.shift for r in runs} == {-1}
+    assert follow(bed, heard_map([3, 3, 3, 3, 3, 3]))[1] < 0.45       # nothing sits there, near enough
+
+
+def test_a_voice_starts_on_the_word_and_stops_where_it_breathes():
+    from plak.remix.weave import Scene, Weaver
+
+    lines = [[(1.0, 1.2), (1.2, 1.9)], [(2.3, 2.6), (2.6, 3.0)], [(3.0, 3.5), (3.5, 3.8)], [(4.05, 4.4)], [(5.0, 5.9)]]
+    m = heard_map([0] * 24, lines)
+    w = Weaver([m, m], [])
+    assert w.voices(Scene("A", 2, voice=0, voice_at={0: 2.6})) == [(0, 2, 0, 2)]
+    a, b = w.say(0, 2, 2, 8, exact=2.6)
+    assert a == pytest.approx(2.6, abs=0.031) and 3.8 <= b < 4.05 and w.parts[-1].at - w.parts[-1].a == pytest.approx(6)       # same beat of the bar as in its song
+    a, _ = w.say(0, 4, 2, 10)          # the same verse goes on: one take, no cut
+    assert a == b
+    # two together: the second one only where the first rests
+    w = Weaver([m, heard_map([0] * 24, [[(1.1, 1.6)], [(1.95, 2.25)], [(4.5, 4.9)]])], [])
+    assert w.answer(1, 1, 4, 0, (0, 1, 5.9)) == [(1.95, 2.25), (4.5, 4.9)]
+
+
+def test_both_songs_weigh_the_same_against_the_voice():
+    from plak.remix.weave import level
+
+    a, b = heard_map([0, 0]), heard_map([0, 0])
+    a.lufs, b.lufs = {"vocals": -12.0, "bass": -7.0, "music": -16.0}, {"vocals": -15.0, "bass": -14.0, "music": -21.0}
+    now = [{g: m.lufs[g] + level([a, b], g, i) for g in m.lufs} for i, m in enumerate((a, b))]
+    assert now[0] == pytest.approx(now[1]) and now[0]["bass"] == -12 and now[0]["vocals"] == -12        # the 808 no longer stands over the singer
