@@ -55,6 +55,21 @@ def _notes(track: Track, start: float, end: float) -> list[dict[str, Any]] | Non
     return sorted(out, key=lambda n: n["start"])
 
 
+def _played(track: Track, start: float, end: float) -> list[tuple[float, float]] | None:
+    """(second, strength 0-1) of what is played from notes, drums too: a chord is one attack."""
+    if track.kind != "midi":
+        return None
+    notes = sorted((at - start, n.velocity) for c in track.clips if not c.muted for n in c.notes or []
+                   if n.start >= c.offset - 1e-6 and start <= (at := c.start + n.start - c.offset) < min(end, c.start + c.duration))
+    out: list[tuple[float, float]] = []
+    for at, force in notes:
+        if out and at - out[-1][0] <= 0.03:
+            out[-1] = out[-1][0], max(out[-1][1], min(1.0, force / 0.7))
+        else:
+            out.append((at, min(1.0, force / 0.7)))
+    return out
+
+
 def _genre(project: Project) -> str | None:
     """Il genere, se il brano nasce da `create_beat` («beat Trap, seme 7», "beat Trap, seed 7")."""
     names = [m[1] for t in project.tracks if (m := re.match(r"beat (.+), (?:seme|seed) \d+", t.origin or ""))]  # it
@@ -62,7 +77,7 @@ def _genre(project: Project) -> str | None:
 
 
 STEMS = ("separazione", "remix")     # it  (what `origin` says of a piece of a recording)
-KEPT_VERSION = 4                     # to raise when the measures of a track change (`listen_tracks.analyse`)
+KEPT_VERSION = 5                     # to raise when the measures of a track change (`listen_tracks.analyse`)
 RING = 8.0                           # seconds an instrument or an effect may go on after its clip
 LEAD = 8.0                           # seconds heard before the stretch, to know what stops where it begins
 RATE, PIECE = 2000, 8                # to recognise a piece of the vocals: Hz, seconds at a time
@@ -73,17 +88,22 @@ def _family(track: Track) -> str | None:
     return None if track.kind != "audio" or track.origin not in STEMS else track.name.partition(" · ")[2]
 
 
-def _place(track: Track, others: list[Track]) -> float | None:
-    """Milliseconds this stem sits away from the others of its recording, from the clips alone: a slow attack fools the ear, not this."""
+def _apart(track: Track, others: list[Track]) -> list[tuple[Clip, float]]:
+    """Seconds each clip of a stem sits away from the others of its recording, from the clips alone: a slow attack fools the ear, not this."""
     found = []
     for c in (c for c in track.clips if not c.muted):
         near = [(o, d) for o in others for d in o.clips if not d.muted and d.stretch == c.stretch and
                 min(c.start + c.duration, d.start + d.duration) - max(c.start, d.start) > 0.5 * min(c.duration, d.duration)]
         if near and not (len({o.id for o, _ in near}) == 1 and track.role in DRUMS):     # of two that disagree, the drums are right
-            found.append((c.start - c.offset - float(np.median([d.start - d.offset for _, d in near])), c.duration))
+            found.append((c, c.start - c.offset - float(np.median([d.start - d.offset for _, d in near]))))
         elif near:
-            found.append((0.0, c.duration))
-    return 1000 * max(found, key=lambda x: (x[1], -abs(x[0])))[0] if found else None
+            found.append((c, 0.0))
+    return found
+
+
+def _place(apart: list[tuple[Clip, float]]) -> float | None:
+    """Milliseconds the stem sits away: those of its longest clip."""
+    return 1000 * max(apart, key=lambda x: (x[0].duration, -abs(x[1])))[1] if apart else None
 
 
 def _around(project: Project, track: Track, start: float, end: float, render: Callable[..., Any]) -> Any:
@@ -260,14 +280,15 @@ def context(
         audible = [t for t in audible if t.role != "mix"]     # l'originale coprirebbe tutto
     stems = {t.id: [o for o in audible if o is not t and _family(o) == _family(t)] for t in audible if _family(t) is not None}
     tone = {t.id: float(np.median([c.transpose for c in t.clips])) for t in audible}
+    apart = {t.id: _apart(t, stems.get(t.id) or []) for t in audible}
     tracks = [{
         "id": t.id, "name": t.name, "role": "drums" if _is_percussion(t) and t.role not in DRUMS else t.role,
-        "notes": _notes(t, start, end), "gainDb": t.gain_db, "struck": t.role not in DRUMS and _is_percussion(t),
+        "notes": _notes(t, start, end), "played": _played(t, start, end), "gainDb": t.gain_db, "struck": t.role not in DRUMS and _is_percussion(t),
         "clips": [{"id": c.id, "start": c.start - start, "end": c.start + c.duration - start, "offset": c.offset,
                    "transpose": c.transpose} for c in t.clips if not c.muted],
         "audio": lambda x=t: _around(project, x, start, end, render),
         "kept": _kept(project, t, start, end),
-        "place": _place(t, stems[t.id]) if stems.get(t.id) else None,
+        "place": _place(apart[t.id]), "apart": [(c.start - start, c.start + c.duration - start, by) for c, by in apart[t.id]] or None,
         "settled": bool(stems.get(t.id)) and t.origin == STEMS[0] and tone[t.id] == float(np.median([tone[o.id] for o in stems[t.id]])),
     } for t in audible]
     early = max(0.0, start - LEAD)

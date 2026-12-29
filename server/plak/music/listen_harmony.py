@@ -41,7 +41,7 @@ def pitches(mono24: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         value = mid[rows, cols]
         a, b, c = np.log(mag[rows, cols] + 1e-12), np.log(value + 1e-12), np.log(mag[rows, cols + 2] + 1e-12)
         bend = a - 2 * b + c
-        shift = np.where(np.abs(bend) > 1e-9, 0.5 * (a - c) / bend, 0)
+        shift = np.divide(0.5 * (a - c), bend, out=np.zeros_like(bend), where=np.abs(bend) > 1e-9)
         freq = (cols + lo + np.clip(shift, -0.5, 0.5)) * RATE / SIZE
         pitch = 69 + 12 * np.log2(freq / 440)
         weight = value ** 2 / np.sqrt(np.maximum(1, freq / 220))    # gli armonici alti pesano meno

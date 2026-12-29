@@ -26,6 +26,7 @@ EDGES = np.array([30, 45, 60, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 8
                   2000, 2500, 3150, 4000, 5000, 6300, 8000, 11000], float)
 DRUMS = {"drums", "kick", "snare", "toms", "hihat", "cymbals"}
 PITCHED = {"vocals", "bass", "guitar", "piano", "other", "keys", "strings", "brass", "winds", "synth", "pad", "lead"}
+UNTIMED = {"vocals", "fx", "mix"}      # who sings, rain and hits: not in time with anything
 RHYTHMIC = {"drums", "kick", "snare", "hihat", "toms", "bass", "guitar", "piano", "keys"}
 # chi merita di essere sentito: se è coperto si avvisa
 FRONT = ("vocals", "lead", "kick", "snare", "bass", "drums")
@@ -52,7 +53,10 @@ class Track:
     ticks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))     # clicks of the track alone: second, size
     steps: np.ndarray = field(default_factory=lambda: np.zeros(0))     # K-weighted energy, one value every 100 ms
     place: float | None = None       # ms away from the other stems of the same recording; None: not a stem, or unknown
+    apart: list[tuple[float, float, float]] | None = None     # the same clip by clip: start, end, seconds away
     settled: bool = False            # a stem at its own pitch, next to the recording it comes from
+    hits: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))     # (second, strength): every attack, or every note when it is played from notes
+    played: bool = False             # `hits` are the notes as written
     struck: bool = False             # a bell, a timpani: "drums", but each stroke dies away and nobody stops
 
     def info(self) -> dict[str, Any]:
@@ -97,7 +101,7 @@ def _who(source: dict[str, Any]) -> dict[str, Any]:
     role = source.get("role") or "other"
     return {"id": str(source.get("id") or source.get("name")), "name": str(source.get("name") or source.get("id")), "role": role,
             "notes": None if role in DRUMS else source.get("notes"), "clips": source.get("clips") or [], "gain_db": source.get("gainDb"),
-            "place": source.get("place"), "settled": bool(source.get("settled")), "struck": bool(source.get("struck"))}
+            "place": source.get("place"), "apart": source.get("apart"), "settled": bool(source.get("settled")), "struck": bool(source.get("struck")), "played": source.get("played") is not None}
 
 
 def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:
@@ -108,13 +112,18 @@ def analyse(source: dict[str, Any], audio: np.ndarray) -> Track:
     bass_loss, bass_share, _ = meter.bass(audio)
     level = meter.loudness(audio)
     chroma, bend = harmony.pitches(mono24) if role in PITCHED else (None, None)
+    env = timing.strengths(mono24) if role not in UNTIMED else np.zeros(0, np.float32)
     return Track(
         **_who(source), lufs=level.integrated, peak_db=meter.db(peak ** 2), energy=energy,
         chroma=chroma, bend=bend, ticks=np.zeros((0, 2)) if role in DRUMS or role == "fx" else tuning.ticks(audio),
-        attacks=timing.attack_times(mono24) if role in RHYTHMIC else np.zeros(0),
+        attacks=timing.attack_times(mono24, env) if role in RHYTHMIC else np.zeros(0), hits=_hits(source, env),
         sibilance_db=_sibilance(energy) if role == "vocals" else None,
         wave=wave(audio), bass_loss_db=bass_loss, bass_share_db=bass_share, steps=level.steps,
     )
+
+
+def _hits(source: dict[str, Any], env: np.ndarray) -> np.ndarray:
+    return timing.hits(env) if source.get("played") is None else np.array(source["played"], float).reshape(-1, 2)
 
 
 def recall(path: Path | None) -> dict[str, Any] | None:
@@ -138,7 +147,7 @@ def keep(path: Path | None, found: dict[str, Any]) -> None:
         write_atomic(path, out.getvalue())
 
 
-KEPT = ("lufs", "peak_db", "energy", "chroma", "bend", "ticks", "attacks", "sibilance_db", "wave", "bass_loss_db", "bass_share_db", "steps")
+KEPT = ("lufs", "peak_db", "energy", "chroma", "bend", "ticks", "attacks", "hits", "sibilance_db", "wave", "bass_loss_db", "bass_share_db", "steps")
 
 
 def analyse_all(sources: list[dict[str, Any]], pool: Executor, probe=None) -> list[Track]:

@@ -17,6 +17,7 @@ from plak.core.models import new_id
 from . import listen_bands as bands
 from . import listen_harmony as harmony
 from . import listen_tuning as tuning
+from .listen_late import Late
 from .listen_tracks import FRONT, Track, band_name
 
 ORDER = {"alto": 0, "medio": 1, "basso": 2}  # it
@@ -380,6 +381,26 @@ class Findings:
                 ops = [_effect(b.id, "eq", midFreq=centre, midQ=0.9, midGain=-4)]
             self.add("medio" if a.role in FRONT[:3] or m.share > 0.75 else "basso", "masking",  # it
                      fact, t("In {band}, {share:.0%} of the moments: {fix}", band=where, share=m.share, fix=fix), m.start, m.end, ops)
+
+    def late(self, found: list[Late], names: dict[str, Track], section: bool) -> None:
+        """Parts out of time for a stretch, or all along."""
+        for f in found[:3]:
+            name = _name(names[f.id])
+            if f.other is not None:      # half a beat apart both fit: moving it is a guess until it is heard
+                self.add("medio", "timing", t("{name} never lands together with the others.", name=name),
+                         t("{ms:+.0f} ms late or {other:+.0f} ms (minus = early), all along: its chords must change with those of the others. Try the one that fits on a copy: clip.update start of all its clips, or listen to more of the song",
+                           ms=f.ms, other=f.other))
+                continue
+            where = t(" and ").join(self.clock.span(a - f.ms / 1000, b - f.ms / 1000) for a, b in f.heard[:2])      # the bars it belongs to
+            said = (t("{name} plays late at {where}.", name=name, where=where) if f.ms > 0 else t("{name} plays early at {where}.", name=name, where=where))
+            s = self.clock.start
+            spans = [(max(a + s, min(f.ms / 1000, h + s)), b + s) for (a, b), (h, _) in zip(f.spans, f.heard)]      # nothing goes before the song begins
+            moves = ", then ".join(f"start={a:.3f} end={b:.3f} to={max(0.0, a - f.ms / 1000):.3f}" for a, b in spans[:3])
+            like = t(", while at {span} it is in time", span=self.clock.span(*f.like)) if f.like else ""
+            beyond = section and (f.heard[0][0] < 2 or f.heard[-1][1] > self.clock.length - 2)
+            self.add("alto" if abs(f.ms) >= 85 else "medio", "timing", said,
+                     t("{ms:.0f} ms off the others{like}. edit_clips track={id} action=move {moves}", ms=abs(f.ms), like=like, id=f.id, moves=moves) + (t(". It may go on outside this stretch: listen to all of it first") if beyond else ""),
+                     f.heard[0][0], f.heard[-1][1])
 
     def timing(self, late: list[tuple[Track, float]]) -> None:
         """`late`: tracce spostate rispetto alla griglia e alle altre, in millisecondi."""

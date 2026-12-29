@@ -12,11 +12,22 @@ RATE = onsets.RATE
 _MS = RATE // 1000
 
 
-def attack_times(mono24: np.ndarray) -> np.ndarray:
-    """Secondi degli attacchi netti di un mono a 24 kHz, precisi a circa 2 ms."""
-    if len(mono24) < RATE // 2 or np.abs(mono24).max() < 1e-4:
-        return np.zeros(0)
-    env = onsets.flux(mono24)
+def strengths(mono24: np.ndarray) -> np.ndarray:
+    """How hard something attacks, every 10 ms; empty when nothing is heard."""
+    return np.zeros(0, np.float32) if len(mono24) < RATE // 2 or np.abs(mono24).max() < 1e-4 else onsets.flux(mono24)
+
+
+def hits(env: np.ndarray) -> np.ndarray:
+    """(second, strength 0-1) of every attack, the soft ones of a flute or a bow too: precise to about 10 ms."""
+    peaks = onsets.pick(env, 0.03, 0.08)
+    peaks = peaks[(peaks > 0) & (peaks < len(env) - 1)]
+    a, b, c = (env[peaks + k].astype(float) for k in (-1, 0, 1))
+    return np.stack([(peaks + np.clip(0.5 * (a - c) / (a - 2 * b + c - 1e-9), -0.5, 0.5)) * 0.01, np.minimum(1, b / 0.1)], 1)
+
+
+def attack_times(mono24: np.ndarray, env: np.ndarray | None = None) -> np.ndarray:
+    """Secondi degli attacchi netti di un mono a 24 kHz, precisi a circa 2 ms. `env`: its `strengths`, if known."""
+    env = strengths(mono24) if env is None else env
     peaks = onsets.pick(env, 0.06, 0.06)
     if not len(peaks):
         return np.zeros(0)
