@@ -15,7 +15,8 @@ _FIXED = {
     "create_beat": mark("Making the beat"), "generate_audio": mark("Generating audio"), "listen_back": mark("Listening"),
     "export_song": mark("Exporting the song"), "wait_for_job": mark("Waiting for it to finish"), "ask_user": mark("Asking you to listen"),
     "read_guide": mark("Checking the guide"), "find_instruments": mark("Looking for an instrument"), "import_song": mark("Importing the song"),
-    "search_youtube": mark("Searching YouTube"), "remix_songs": mark("Preparing the remix"), "read_lyrics": mark("Listening to the lyrics"),
+    "search_youtube": mark("Searching YouTube"), "find_songs": mark("Looking for songs that fit"),
+    "remix_songs": mark("Preparing the remix"), "read_lyrics": mark("Listening to the lyrics"),
     "check_transition": mark("Listening to the transition again"), "custom_tools": mark("Picking up a tool"),
     "dissolve_beats": mark("Blending one beat into the other"), "join_phrases": mark("Joining one voice to the other"),
     "manage_projects": mark("Looking at the projects"), "manage_helpers": mark("Looking at the helpers"),
@@ -134,6 +135,10 @@ def label(name: str, args: dict[str, Any] | None = None, names: dict[str, str] |
     if name == "search_youtube":
         what = clean(arg(args, "query", "cerca"), 80, quotes=True)  # it
         return t("Searching YouTube for “{query}”", query=what) if what else t(_FIXED[name])
+    if name == "find_songs":
+        song, words, who = (clean(args.get(k), 60, quotes=True) for k in ("song", "words", "artists"))
+        return (t("Reading the lines of “{song}”", song=song) if song else t("Looking for songs that say “{words}”", words=words) if words
+                else t("Looking for songs by {artists} that fit", artists=who) if who else t(_FIXED[name]))
     if name == "read_web_page":
         site = _site(args.get("url"))
         return t("Reading {site}", site=site) if site else t("Reading a page")

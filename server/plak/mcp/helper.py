@@ -11,7 +11,7 @@ from typing import Any
 from .stdio import ToolError
 
 MODE = os.environ.get("PLAK_HELPER", "")
-LISTEN = {"read_project", "read_notes", "read_lyrics", "listen_back", "check_transition", "find_instruments", "manage_saved", "manage_forks", "manage_projects",
+LISTEN = {"read_project", "read_notes", "read_lyrics", "listen_back", "check_transition", "find_instruments", "find_songs", "manage_saved", "manage_forks", "manage_projects",
           "read_guide", "run_code", "wait_for_job"}
 TOOLS = {
     "listen": LISTEN,
@@ -37,7 +37,7 @@ def check(method: str, path: str, body: Any) -> None:
     if method == "POST":
         if (found := _SONG.fullmatch(path)) and (found[2] in ("listen", "timeline") or found[1] in _born or (MODE == "make" and found[2] == "fork" and not body.get("move"))):
             return
-        if path == "/api/jobs" and (kind in ("words", "seam") or (kind == "attrezzo.codice" and not params.get("applica")) or (kind == "attrezzo" and params.get("copy") is True) or (song in _born and kind not in NEVER)):
+        if path == "/api/jobs" and (kind in ("words", "seam", "songs.find") or (kind == "attrezzo.codice" and not params.get("applica")) or (kind == "attrezzo" and params.get("copy") is True) or (song in _born and kind not in NEVER)):
             return
         if path == "/api/saved/use" and song in _born:
             return

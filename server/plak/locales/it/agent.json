@@ -230,5 +230,9 @@
  "Showing you on the page": "Te lo mostro sulla pagina",
  "Pressing it on the page": "Lo premo sulla pagina",
  "Looking at the page": "Guardo la pagina",
- "“{name}” was written by the user: only they change it. Use another name": "«{name}» l'ha scritto l'utente: lo cambia solo lui. Serve un altro nome"
+ "“{name}” was written by the user: only they change it. Use another name": "«{name}» l'ha scritto l'utente: lo cambia solo lui. Serve un altro nome",
+ "Looking for songs that fit": "Cerco canzoni che ci stanno bene",
+ "Reading the lines of “{song}”": "Leggo i versi di «{song}»",
+ "Looking for songs that say “{words}”": "Cerco canzoni che dicono «{words}»",
+ "Looking for songs by {artists} that fit": "Cerco fra le canzoni di {artists}"
 }

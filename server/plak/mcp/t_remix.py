@@ -255,10 +255,10 @@ def _candidates(first: str) -> str:
         (rows if fits else off).append((abs(tempo) + 3 * abs(move or 0), text))
     head = f"To go with {fmt.quote(a['name'], 60)} ({fmt.num(a['bpm'])} bpm, {a.get('key') or 'key unknown'}), the second song changed to match it:"
     if not rows and not off:
-        return "There is no other song in Plak: ask which one, or find it with `search_youtube`."
+        return "There is no other song in Plak: ask which one, or look for one with `find_songs`."
     listed = lambda items: "\n".join(f"- {x}" for _, x in sorted(items)[:6])  # noqa: E731
     if not rows:
-        return f"None of the user's songs fits (tempo within {CLOSE}% and at most {FAR} semitones). The least far:\n{listed(off)}\nTell them, and ask before forcing one."
+        return f"None of the user's songs fits (tempo within {CLOSE}% and at most {FAR} semitones). The least far:\n{listed(off)}\nTell them, and ask before forcing one; `find_songs` looks outside Plak."
     return f"{head}\n{listed(rows)}" + (f"\nToo far in tempo or key: {len(off)}." if off else "")
 
 

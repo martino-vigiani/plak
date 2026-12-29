@@ -68,6 +68,8 @@ For the piano separated from a song, the same item first gets the notes (less th
 
 Just paste two YouTube links to Claude along with the idea: it imports them, separates the tracks and makes the remix (5-10 minutes). With songs already in “My Projects” the names are enough: “make me a remix of this one with …”.
 
+No second song in mind? “Which songs by … go with this one?”, “who talks about the night over a beat like this?”: Claude looks through the most played songs of the artists you name (and of those already in “My Projects”) for a line that picks up yours, the same words, a rhyme or the same flow, and says at which second. A new artist takes about half a minute, once.
+
 - **Overlay**: the beat of one with the vocals (or something else) of the other.
 - **Transition**: from the first you arrive at the second. Styles: smooth, filter, echo, drum bridge, hard cut.
 - **Transition on the word**: “after ‘cut a finger’ bring in ‘I'm out’”. The first voice ends on that word, the second starts again right after, the two beats melt into each other. “A bit earlier” or “a bit later” moves the entry.
@@ -80,7 +82,7 @@ Just paste two YouTube links to Claude along with the idea: it imports them, sep
 
 A new project is born, the originals stay as they were. Tempo, bars, key and volume line up by themselves. You can choose where they meet: “bring the voice in at the chorus”.
 
-For Claude, a remix in few steps:
+For Claude, a remix in few steps (the second song still to choose: `find_songs` first, two or three ideas with the line at the joint, then import one):
 
 1. `remix_songs` `weave`, with no `scenes` if they left it to you; to choose the verses, `read_lyrics` of both songs first. Its answer already says what is sung in each scene, how far the voice is above the backing, and what was found at every joint.
 2. Correct what it reports, two or three calls: `mix_tracks`, `join_phrases`, `edit_clips`. Another structure: again with `scenes`. What it does (melodies fitted to the chords, levels, cuts on the words) is not to be redone or measured again by hand.

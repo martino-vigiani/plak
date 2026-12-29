@@ -47,6 +47,7 @@ MODULES = {
     "separation": "plak.media.handlers",
     "music": "plak.music.handlers",
     "remix": "plak.remix.handlers",
+    "songs": "plak.songs.handlers",
     "neural": "plak.neural.handlers",
     "instruments": "plak.instruments.catalog",
     "attrezzi": "plak.attrezzi.handlers",

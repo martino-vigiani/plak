@@ -18,6 +18,7 @@ Non serve saper usare uno studio. Si dice che cosa si vuole sentire e Claude lo 
 - **Modifica**: tagliare, spostare, ripetere, sfumare, cambiare il volume in un punto solo, aggiungere riverbero, eco e altri effetti, cambiare tempo o tonalità.
 - **Cambia gli strumenti**: una traccia diventa note, e un altro strumento le suona.
 - **Fa remix di due canzoni**: la voce di una sul beat dell'altra, un passaggio dalla prima alla seconda, o un intreccio delle due. Tempo, tonalità e volume si allineano da soli.
+- **Trova con cosa fare il remix**: si dicono gli artisti che si ascoltano, e Claude cerca nelle loro canzoni la riga che riprende la tua, le stesse parole, una rima o lo stesso flow, con tempo e tonalità che ci stanno.
 - **Crea musica da zero**: beat, o parti nuove che seguono gli accordi della canzone.
 - **Legge il testo**: si può chiedere dove viene cantata una frase, o tagliare proprio su una parola.
 - **Mostra lo spartito**: mano destra e sinistra per il pianoforte, da stampare o aprire in MuseScore.
@@ -79,7 +80,7 @@ I modelli che dividono e analizzano la canzone girano sulla GPU del Mac con [MLX
 ## Da sapere
 
 - L'interfaccia parte in inglese: per averla in italiano, `···` → Language, oppure `plak language it`. Claude risponde nella lingua in cui gli si scrive.
-- La chat usa il proprio abbonamento Claude. L'audio resta sul Mac.
+- La chat usa il proprio abbonamento Claude. L'audio resta sul Mac. Quando Claude cerca canzoni escono solo nomi di artisti e titoli, verso Deezer e [LRCLIB](https://lrclib.net).
 - `···` → Spazio su disco mostra quanto occupa Plak, a che punto sono i download, e permette di togliere i modelli.
 - Per usarlo anche da Claude Code: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Va usato con musica di cui si hanno i diritti.

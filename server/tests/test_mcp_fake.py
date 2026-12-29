@@ -439,8 +439,8 @@ def test_strumenti_dichiarati_e_leggeri():
             "mix_tracks", "set_effect", "set_tempo_and_key", "edit_clips", "find_instruments", "write_part", "write_drums",
             "create_beat", "add_accompaniment", "convert_track", "generate_audio", "listen_back", "control_playback", "export_song", "undo_changes",
             "wait_for_job", "read_guide", "remix_songs", "manage_saved", "manage_forks", "read_lyrics", "ask_user",
-            "custom_tools", "run_code", "dissolve_beats", "join_phrases", "check_request"} <= names
-    assert len(found) <= 39
+            "custom_tools", "run_code", "dissolve_beats", "join_phrases", "check_request", "find_songs"} <= names
+    assert len(found) <= 40
     assert all(re.fullmatch(r"[a-z]+(_[a-z]+)+", n) for n in names)      # in inglese, con «_» fra le parole
     assert all(t.description and len(t.description) <= 2048 for t in found)  # Claude Code taglia a 2 KB
     assert all(t.output_schema is None for t in found)

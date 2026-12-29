@@ -18,6 +18,7 @@ You don't need to know how to use a studio. You say what you want to hear and Cl
 - **Edits**: cut, move, repeat, fade, change volume in one spot only, add reverb, echo and other effects, change tempo or key.
 - **Changes instruments**: a track becomes notes, and another instrument plays them.
 - **Remixes two songs**: the vocals of one over the beat of the other, a transition between the two, or a mix of both. Tempo, key and volume line up by themselves.
+- **Finds what to remix with**: name the artists you listen to, and Claude looks through their songs for the line that picks up yours, the same words, a rhyme or the same flow, in a tempo and key that fit.
 - **Makes music from scratch**: beats, or new parts that follow the chords of the song.
 - **Reads the lyrics**: ask where a line is sung, or cut right on a word.
 - **Shows sheet music**: right and left hand for the piano, to print or open in MuseScore.
@@ -80,7 +81,7 @@ The models that split and analyze the song run on the Mac's GPU with [MLX](https
 ## Good to know
 
 - The interface is in English or Italian: `···` → Language. Claude answers in the language you write in.
-- The chat uses your own Claude subscription. The audio stays on your Mac.
+- The chat uses your own Claude subscription. The audio stays on your Mac. When Claude looks for songs, only artist names and titles go out, to Deezer and [LRCLIB](https://lrclib.net).
 - `···` → Disk space shows what Plak takes, how far the downloads are, and lets you remove the models.
 - To drive it from Claude Code too: `claude mcp add -s user plak -- "$PWD/server/.venv/bin/python" -m plak.mcp.server`
 - Use it with music you have the rights to.

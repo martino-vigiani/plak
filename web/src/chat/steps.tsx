@@ -18,7 +18,7 @@ const ENGLISH = "Checking check,Analyzing analyze,Reading read,Editing edit,Adju
   + "Undoing undo,Duplicating duplicate,Creating create,Cleaning clean,Working work,Comparing compare,Choosing choose,Arranging arrange,Going go,Fixing fix,Trying try,Blending blend,Joining join";
 const VERBS: Record<string, string> = Object.fromEntries((language === "it" ? ITALIAN : ENGLISH).split(",").map((p) => p.split(" ") as [string, string]));
 /** Quoted names, in the Italian quotes and in the English ones. */
-const QUOTED = /«[^»]*»|“[^”]*”/g, QUOTES = /(?:«[^»]*»|“[^”]*”)(?:, (?:«[^»]*»|“[^”]*”))*/, WEB = new Set(["search_web", "read_web_page", "search_youtube"]), OWN = new Set(["custom_tools", "ask_user", ...WEB]);
+const QUOTED = /«[^»]*»|“[^”]*”/g, QUOTES = /(?:«[^»]*»|“[^”]*”)(?:, (?:«[^»]*»|“[^”]*”))*/, WEB = new Set(["search_web", "read_web_page", "search_youtube", "find_songs"]), OWN = new Set(["custom_tools", "ask_user", ...WEB]);
 
 /** A tool at work: «Uso level_vocals», "Running level_vocals". */
 const RUNS = /^(?:Uso|Running) /;

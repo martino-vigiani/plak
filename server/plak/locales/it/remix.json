@@ -373,5 +373,15 @@
   "{fault}, right where “{voice}” starts singing": "{fault}, proprio dove comincia a cantare «{voice}»",
   "extend the bass that is ending, or start the other one where it is already playing": "allungare il basso che finisce, o far partire l'altro da un punto in cui suona già",
   "the words are there, but played back they are misread even now: a ✗ later would prove nothing. To protect them use `same` on that voice": "le parole ci sono, ma riascoltate si leggono male già adesso: un ✗ dopo non proverebbe niente. Per proteggerle si usa `same` su quella voce",
-  "at {time} it is sung, but with the voice’s effects it comes across as “{heard}”": "a {time} è cantata, ma con gli effetti della voce si capisce «{heard}»"
+  "at {time} it is sung, but with the voice’s effects it comes across as “{heard}”": "a {time} è cantata, ma con gli effetti della voce si capisce «{heard}»",
+  "The song catalog is not answering. Try again in a few minutes.": "Il catalogo delle canzoni non risponde. Riprova fra qualche minuto.",
+  "No artist called “{name}”": "Nessun artista si chiama «{name}»",
+  "No song called “{name}”": "Nessuna canzone si chiama «{name}»",
+  "Learning the songs of {name}": "Imparo le canzoni di {name}",
+  "Looking for {name}": "Cerco {name}",
+  "Only {n} new artists at a time: ask again for the others": "Solo {n} artisti nuovi per volta: chiedi di nuovo per gli altri",
+  "Comparing the songs": "Confronto le canzoni",
+  "I don't know any songs yet: say which artists to look at": "Non conosco ancora nessuna canzone: di' in quali artisti cercare",
+  "Open a song to match, or say which words to look for": "Apri una canzone da abbinare, o di' quali parole cercare",
+  "Measuring tempo and key": "Misuro tempo e tonalità"
 }
