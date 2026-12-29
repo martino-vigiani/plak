@@ -39,15 +39,15 @@ def _fits(tune: np.ndarray, bed: np.ndarray) -> np.ndarray:
     return out
 
 
-def follow(bed: np.ndarray, m: Map) -> tuple[list[Run], float]:
-    """The melody of `m` for a bed of (bars * SLOTS, 12), and how well it sits (0-1). A path through the song: staying on it is free, leaving it is not."""
+def follow(bed: np.ndarray, m: Map, g: str = "music") -> tuple[list[Run], float]:
+    """The melody of `m` (or its bass, `g`, by the chords it plays under) for a bed of (bars * SLOTS, 12), and how well it sits (0-1). A path through the song: staying on it is free, leaving it is not."""
     if not m.has("music") or "music" not in m.notes:
         return [], 0.0
     bed, first = _halves(bed), max(0, m.song.first)
     tune = _halves(m.chroma(first, m.song.last - first, "music"))
     if not len(bed) or len(tune) < 2:
         return [], 0.0
-    level = np.array([m.loud("music", first + j / 2, 0.5) for j in range(len(tune))])
+    level = np.array([m.loud(g, first + j / 2, 0.5) for j in range(len(tune))])
     plain = np.stack([_fits(np.roll(tune, s, axis=1), bed) for s in MOVES], axis=2)        # (bed, tune, move)
     score = plain - FAITHFUL * np.abs(np.array(MOVES)) - (0.8 * (level < SOFT))[None, :, None]
     t, j = np.arange(len(bed))[:, None], np.arange(len(tune))[None, :]
@@ -74,4 +74,6 @@ def follow(bed: np.ndarray, m: Map) -> tuple[list[Run], float]:
             last.n += 0.5
         else:
             runs.append(Run(first + j0 / 2, 0.5, x / 2, MOVES[s]))
+    if level.max(initial=0) < SOFT:
+        return [], 0.0
     return runs, float(np.mean([plain[x][p] for x, p in enumerate(path)]))

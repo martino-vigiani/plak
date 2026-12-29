@@ -152,10 +152,11 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
     bar = 60 * per / bpm
     durations = _durations(store, sources)
     maps, texts = [], []
+    scales = []     # bars of the remix in a bar of each song
     for i, (p, b) in enumerate(zip(sources, beats)):
         ctx.progress(0.05 + 0.2 * i, lang.t("Listening to “{name}” phrase by phrase", name=short(p.name)))
         m = phrases.listen(p, b, align(p, bar, 0, durations.get, b, guest=i > 0, beats=per), ctx.check)
-        scale = b.bar * m.song.ratio / bar
+        scales.append(scale := b.bar * m.song.ratio / bar)
         verses = lyrics.sheet(p)
         m.words = [(b.bars(w["start"]) * scale, b.bars(w["end"]) * scale) for v in verses for w in v["words"]]
         m.lines = [(b.bars(v["start"]) * scale, b.bars(v["end"]) * scale) for v in verses]
@@ -177,12 +178,12 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
     if mode == "idee":
         found = weave.ideas(maps)
         def spot(i: int, k: int) -> dict[str, Any]:
-            return {"at": round(max(0.0, beats[i].seconds(k * bar / maps[i].song.ratio / beats[i].bar)), 2), "section": maps[i].label(k)}
+            return {"at": round(max(0.0, beats[i].seconds(k / scales[i])), 2), "section": maps[i].label(k)}
         return {"mode": mode, "bpm": round(bpm, 2), "semitones": semitones, "distance": match.fifths(*keys, semitones),
                 "pairs": [{"like": x["like"], "first": spot(0, x["first"]), "second": spot(1, x["second"])} for x in found["pairs"]],
                 "voices": [[{**spot(i, x["bar"]), "sung": x["sung"], "clean": x["clean"]} for x in own] for i, own in enumerate(found["voices"])]}
 
-    plan = weave.read(scenes, maps, lambda i, t: (t - beats[i].first) * maps[i].song.ratio / bar) if scenes else weave.plan(maps)
+    plan = weave.read(scenes, maps, lambda i, t: beats[i].bars(t) * scales[i]) if scenes else weave.plan(maps)
     title = name or f"{short(sources[0].name, 40)} × {short(sources[1].name, 40)}"
     made = store.create(title, bpm=bpm, time_signature=sources[0].time_signature,
                         source={"title": title, "artist": " × ".join(dict.fromkeys(a for p in sources if (a := p.source.artist)))[:120]})
@@ -220,7 +221,7 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         store.delete(made.id)
         raise
     def moment(i: int, k: float) -> float:
-        return beats[i].seconds(k * bar / maps[i].song.ratio / beats[i].bar)
+        return beats[i].seconds(k / scales[i])
 
     def told(x: tuple[int, int] | None) -> dict[str, Any] | None:
         return None if x is None else {"song": x[0] + 1, "at": round(moment(*x), 2), "section": maps[x[0]].label(x[1])}
@@ -238,13 +239,22 @@ def _weave(ctx: JobContext, sources: list[Project], mode: str, scenes: list[dict
         if h := s.get("hook"):
             act["hook"] = {"song": h["song"] + 1, "fit": h["fit"], "pieces": h["pieces"], "moved": h["moved"]}
         elif plain.hook and s["base"]:
-            act["bare"] = True          # asked for, and nothing in the other song sits on these chords
+            act["bare"] = s.get("fades") or 0       # asked for, and nothing in the other song sits on these chords: for so many bars the one before still fades out
+        if s.get("choir"):
+            act["choir"] = True
+        if "bass" in s:
+            act["bassOf"] = 0 if s["bass"] is None else s["bass"] + 1
         if "alone" in s:
             act["drumsOf"] = s["alone"] + 1
-        starts = [("base", s["base"] and act["base"]["at"]), *((f"voice{i + 1}", next((v["at"] for v in act["voices"] if v["song"] == i + 1), None)) for i in (0, 1))]
         want = (scenes or [])[len(acts)] if scenes else {}
-        want = {"base": want.get("baseAt"), **{f"voice{k}": t for k, t in (want.get("voiceAt") or {}).items()}}
-        if moved := [[k, round(float(want[k]), 2), at] for k, at in starts if want.get(k) is not None and (at is None or abs(float(want[k]) - at) > 0.35)]:
+        moved = [["base", round(t, 2), act["base"]["at"], ""]] if s["base"] and want.get("baseAt") is not None and abs((t := float(want["baseAt"])) - act["base"]["at"]) > 0.35 else []
+        for i in (0, 1):
+            if (t := (want.get("voiceAt") or {}).get(str(i + 1))) is not None:
+                at = next((v["at"] for v in act["voices"] if v["song"] == i + 1), None)
+                lost = [w["text"].strip() for w in texts[i] if at is not None and (w["start"] + w["end"]) / 2 > float(t) and w["start"] < at - 0.02]      # asked for, and not sung
+                if at is None or lost or abs(float(t) - at) > 0.35:
+                    moved.append([f"voice{i + 1}", round(float(t), 2), at, " ".join(lost[:6]) + " …" * (len(lost) > 6)])
+        if moved:
             act["asked"] = moved
         acts.append(act)
     heard = _heard(ctx, made.id)
@@ -267,7 +277,8 @@ def _heard(ctx: JobContext, pid: str) -> dict[str, Any]:
         settle(ctx.store, pid, ctx.cancelled)
         p = ctx.store.get(pid)
         hear = (lambda audio, language: lyrics.recognise(audio, language, cancelled=ctx.cancelled)) if lyrics.ready() else None
-        return {"fronts": mixture.fronts(p, mixdown.render), "joints": joints.check(p, joints.find(p, joints.AROUND)[:joints.MOST], joints.AROUND, mixdown.render, hear)}
+        points = joints.find(p, joints.AROUND)
+        return {"fronts": mixture.fronts(p, mixdown.render), "joints": joints.check(p, points[:joints.MOST], joints.AROUND, mixdown.render, hear), "left": points[joints.MOST:]}
     except PlakError:
         return {}
 
@@ -346,7 +357,7 @@ def _halves(p: Project, beat) -> bool:
 
 
 def _bar_at(seconds: float | None, beat, song) -> int | None:
-    return None if seconds is None else round((seconds - beat.first) * song.ratio / song.bar)
+    return None if seconds is None else round(beat.bars(seconds) * beat.bar * song.ratio / song.bar)
 
 
 def _levels(ctx: JobContext, sources, beats, songs, mode: str, roles: set[str]) -> tuple[list[float], np.ndarray]:

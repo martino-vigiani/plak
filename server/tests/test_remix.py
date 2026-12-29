@@ -393,7 +393,7 @@ def test_a_backing_dissolves_even_at_the_end_of_its_song():
     for ends, start in ((48, 40), (45, 41), (42, 42), (30, 30)):        # no room: the last phrases again, on the same bars of the phrase
         w = Weaver([old, old], [])
         w.parts = [Part(0, "music", ends - 16, ends, 24)]
-        w.melt(1, 40, 8, music=True, drums=False)
+        w.melt(1, 40, 8, "music")
         assert [(p.a, p.b, p.at, p.fade_out) for p in w.parts[1:]] == [(start, start + 8, 40, 8.0)]
 
 
@@ -449,3 +449,117 @@ def test_both_songs_weigh_the_same_against_the_voice():
 def test_a_voice_that_has_stopped_does_not_take_a_word_of_the_next_line():
     m = heard_map([0] * 8, [[(0.0, 0.5), (0.5, 1.0)], [(2.02, 2.1), (2.1, 2.4)]])
     assert m.closes(2, 0.6, 0.4)[0] == pytest.approx(1.08) and m.closes(2, 0.6, 0.4)[1]
+
+
+def test_a_stretch_counted_twice_as_fast_is_still_the_same_tempo():
+    steady = [0.75 * i for i in range(240)]
+    double = sorted([*steady, *(t + 0.375 for t in steady[90:139])])     # an odd number of half beats, too
+    for beats in (double, [t for i, t in enumerate(double) if i not in (30, 31, 200)]):
+        b = pulse(Project(name="x", bpm=80, beats=beats, downbeats=steady[::4]))
+        assert b.bpm == pytest.approx(80, abs=0.01) and b.drift < 0.01 and b.bars(120) == pytest.approx(40, abs=0.01)
+
+
+def test_a_point_asked_for_follows_a_tempo_that_changes(store, monkeypatch):
+    from plak.core.workers import workers
+    from plak.remix.handlers import flatten
+
+    monkeypatch.setattr(workers, "call", lambda name, args, **_: flatten(**args))
+    monkeypatch.setattr(stretch, "warp", lambda audio, marks, length: np.stack([np.interp(np.interp(np.arange(int(length * SR)) / SR, *zip(*((b, a) for a, b in marks))), np.arange(len(audio)) / SR, audio[:, c])
+                                                                               for c in (0, 1)], 1).astype(np.float32))
+    a = full(store, "Uno", "C major", [60, 64, 67, 72], bars=40)
+    b = full(store, "Due", "C major", [60, 64, 67, 72], bars=40)
+    beats = list(np.cumsum([0.0, *[0.5] * 70, *[0.6] * 75]))
+    b = store.apply(b.id, [{"op": "project.update", "patch": {"beats": beats, "downbeats": beats[::4]}}], author="sistema")
+    result, _ = run(store, a, b, mode="intreccio", scenes=[{"bars": 4, "base": 2, "drums": 2, "baseAt": beats[t]} for t in (24, 64, 96)])
+    assert [s["base"]["at"] for s in result["scenes"]] == pytest.approx([beats[t] for t in (24, 64, 96)], abs=0.3)
+    assert not any(s.get("asked") for s in result["scenes"])
+
+
+def test_a_backing_shorter_than_the_scene_comes_round_again(store):
+    a = full(store, "Uno", "C major", [60, 64, 67, 72], bars=48)
+    b = full(store, "Due", "C major", [60, 64, 67, 72], bars=8)
+    for pair in ((a, b), (b, a)):
+        _, p = run(store, *pair, mode="intreccio")
+        level = mixdown.render(p, 20, 60, apply_master=False)
+        assert min(float(np.sqrt(np.mean(level[i * SR:(i + 1) * SR] ** 2))) for i in range(40)) > 0.01
+
+
+def drummer(late=0.0, bars=32, every=0.25):
+    m = heard_map([0] * bars * 2)
+    m.song.beats = 4
+    m.lufs["drums"], m.level["drums"] = -16.0, m.level["music"]
+    m.hits = np.array([(k * every + late / m.song.bar, 1.0) for k in range(int(bars / every))])
+    return m
+
+
+def test_two_drum_sets_play_together_only_if_they_land_together():
+    from plak.remix.weave import Scene, Weaver
+
+    rows = [Scene("A", 8, base=0, drums=0, hook=False), Scene("B", 8, base=1, drums=1, hook=False), Scene("C", 8, base=0, drums="insieme", hook=False)]
+    def sets(late):
+        w = Weaver([drummer(), drummer(late)], rows)
+        w.run()
+        return [sorted({p.who for p in w.parts if p.group == "drums" and p.at < s["bar"] + 8 and p.at + p.b - p.a > s["bar"]}) for s in w.told], w.told
+    together, told = sets(0.01)
+    assert together == [[0], [0, 1], [0, 1]] and "alone" not in told[2]        # the old set fades out under the new one
+    apart, told = sets(0.04)
+    assert apart == [[0], [1], [0]] and told[2]["alone"] == 0 and told[1]["fades"] == 8
+
+
+def test_the_word_asked_for_is_sung_even_if_it_comes_before_the_bar():
+    from plak.remix.weave import Scene, Weaver
+
+    m = heard_map([0] * 48, [[(3.75, 3.95), (4.0, 4.9)], [(5.1, 5.9)], [(7.0, 7.9)], [(11.7, 11.9), (12.0, 13.5)]])
+    w = Weaver([m, m], [])
+    first = Scene("A", 8, voice=0, voice_at={0: 3.75})
+    assert w.voices(first, 0) == [(0, 3, 0, 8)] and w.say(0, 3, 8, 0, exact=3.75)[0] == pytest.approx(3.75, abs=0.031) and w.parts[-1].at > 0.7     # nothing before the song: later
+    w = Weaver([m, m], [])
+    assert w.voices(first, 8) == [(0, 4, 0, 8)] and w.say(0, 4, 8, 8, exact=3.75)[0] == pytest.approx(3.75, abs=0.031) and w.parts[-1].at < 8
+    # who sings before leaves room for it
+    full_of = heard_map([0] * 48, [[(k / 2, k / 2 + 0.45)] for k in range(40)])
+    w = Weaver([full_of, m], [Scene("A", 4, base=0, drums=None, voice=0, voice_at={0: 4.0}), Scene("B", 8, base=0, drums=None, voice=1, voice_at={1: 11.7})])
+    w.run()
+    (_, _, end), (_, start, _) = (s["voices"][0] for s in w.told)
+    assert start == pytest.approx(11.7, abs=0.031) and end - 4 <= start - 12 + 4 + 0.01
+
+
+def test_both_voices_and_a_line_asked_for():
+    from plak.remix.weave import Weaver
+
+    said = [[(4.0, 5.5)], [(6.0, 6.9)], [(20.0, 21.0)]]
+    busy = heard_map([0] * 48, [[(0.0, 3.9)]])
+    w = Weaver([busy, heard_map([0] * 48, said)], [])
+    assert w.answer(1, 4, 8, 0, (0, 0, 8), 4.0)[0] == (pytest.approx(4.0, abs=0.031), 5.5) and w.parts[0].at == pytest.approx(4, abs=0.05) and not w.choir       # four bars later, where the first rests
+    w = Weaver([heard_map([0] * 48, [[(0.0, 16.0)]]), heard_map([0] * 48, said)], [])
+    assert [b for _, b in w.answer(1, 4, 8, 0, (0, 0, 16), 4.0)] == [5.5, 6.9] and w.choir        # never: on top, and not another verse
+
+
+def test_a_verse_sung_softly_still_stands_in_front():
+    from plak.remix.weave import Part, Weaver
+
+    m = heard_map([0] * 32)
+    m.level["vocals"][:] = 1.0
+    m.level["vocals"][:8 * 32] = 0.3
+    w = Weaver([m, m], [])
+    w.parts = [Part(0, "vocals", 0, 8, 0), Part(1, "music", 0, 8, 0, gain=8.0), Part(0, "vocals", 8, 16, 8), Part(1, "music", 8, 16, 8, gain=8.0)]
+    w.ride()
+    for at in (0, 8):
+        assert w.loudness(None, at, at + 8, "vocals") - w.loudness(None, at, at + 8, "music") >= 1.4
+
+
+def test_a_song_without_bass_borrows_the_other_ones():
+    from plak.mcp.t_remix import _scene
+    from plak.remix.weave import Scene, Weaver
+
+    low, dry = heard_map([0, 0, 5, 7] * 16), heard_map([0, 0, 5, 7] * 16)
+    low.lufs["bass"], low.level["bass"] = -14.0, low.level["music"].copy()
+    low.level["bass"][:16 * 32] = 0         # it only comes in later
+    w = Weaver([low, dry], [Scene("A", 8, base=1, drums=None)])
+    w.run()
+    bass = [p for p in w.parts if p.group == "bass"]
+    assert w.told[0]["bass"] == 0 and sum(p.b - p.a for p in bass) == pytest.approx(8, abs=0.1) and all(p.who == 0 and p.a >= 16 for p in bass)
+    row = {"start": 0, "name": "A", "bars": 8, "base": {"song": 2, "at": 0}, "voices": []}
+    assert "the one of 1 follows its chords" in _scene({**row, "bassOf": 1}, {}, 2) and "none here" in _scene({**row, "bassOf": 0}, {}, 2)
+    assert "fades out under the first 8 bars" in _scene({**row, "bare": 8}, {}, 2) and "fades" not in _scene({**row, "bare": 0}, {}, 2)
+    said = _scene({**row, "asked": [["voice1", 70.0, 72.5, "two words"], ["voice2", 9.0, 9.6, ""], ["base", 5.0, 6.0, ""]]}, {}, 2)
+    assert "WITHOUT “two words”" in said and said.count("WITHOUT") == 1 and "where the word does" not in said and "nearest bar" in said

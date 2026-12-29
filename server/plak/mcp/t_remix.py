@@ -219,6 +219,7 @@ def _ideas(a: dict[str, Any], b: dict[str, Any], r: dict[str, Any]) -> str:
     return "\n".join(lines) + "\nThen: `remix_songs` type “weave” (also with your own `scenes`), or “previews” to let the user hear several transitions."
 
 
+UNDER = -3              # dB against the backing: a voice that stays there is not understood
 CLOSE, FAR = 12, 4       # % of tempo change that still sounds natural; semitones a voice can move
 
 
@@ -313,7 +314,10 @@ def _made(result: dict[str, Any]) -> str:
         who = ", ".join(f"{i} = {fmt.quote(n, 30)}" for i, n in enumerate(result.get("songs") or [], 1)) or "1 and 2 = the two songs"
         heard = {round(f["start"], 1): f for f in result.get("fronts") or []}
         shown = "\n".join(_scene(x, heard.get(round(x["start"], 1), {}), 240 / result["bpm"]) for x in acts)
-        checked = "\n" + told(project, result["joints"]) if result.get("joints") else ""
+        checked = "\n" + told(project, result["joints"], result.get("left")) if result.get("joints") else ""
+        buried = [x for x in acts if x["voices"] and heard.get(round(x["start"], 1), {}).get("voice", 0) <= UNDER]
+        checked += "".join(f"\n- [medium] {stamp(x['start'])}: for the whole scene the voice stays {-heard[round(x['start'], 1)]['voice']:.0f} dB under the backing. "
+                           "Fix: another verse with `scenes`, or `mix_tracks` with the backing lower there." for x in buried)
         return (f"{head} Running order ({who}; times after “from” are in their own song):\n{shown}{notes}{checked}\n"
                 "All of this is already measured and listened to: don't do it again. To touch it up: volumes `mix_tracks`, a voice `join_phrases` or `edit_clips`, then `check_transition` on that point. "
                 f"Redo it with `scenes` only to change who does what.\n{rows}")
@@ -332,16 +336,21 @@ def _scene(s: dict[str, Any], heard: dict[str, Any], bar: float) -> str:
     if hook:
         moved = f", moved by {', '.join(f'{x:+d}' for x in hook['moved'])} semitones in places" if hook["moved"] else ""
         said += f" + melody of {hook['song']}, fitted to its chords ({round(hook['fit'] * 100)}%{moved})"
-    elif s.get("bare"):
-        said += " alone: no part of the other melody sits on these chords"
+    elif "bare" in s:
+        said += " alone: no part of the other melody sits on these chords" + (f" (the one before fades out under the first {fmt.num(s['bare'])} bars)" if s["bare"] else "")
+    if "bassOf" in s:
+        said += f"; its song has no bass: {f'the one of {s['bassOf']} follows its chords' if s['bassOf'] else 'none here, no part of the other one follows its chords'}"
     if s.get("drumsOf"):
         said += f"; drums of {s['drumsOf']} only, the two sets do not land together"
     voices = s["voices"][:6]
     said += "; " + " / ".join(f"{v['song']} sings {fmt.quote(v['words'], 120)} from {stamp(v['at'])}" for v in voices) if voices else "; no voice"
+    if s.get("choir"):
+        said += " (at the same time: the pauses of 1 have no room for the line you asked of 2)"
     if voices and "voice" in heard:
         said += f"; voice {heard['voice']:+.0f} dB over the backing" + (f", {heard['worst']:+.0f} at {stamp(heard['worstAt'])}" if heard["worst"] < min(-5, heard["voice"] - 2) and heard["worstAt"] < s["start"] + (s["bars"] - 1) * bar else "")
-    for what, want, got in s.get("asked") or []:
-        said += f"; you asked {what} from {stamp(want)}: " + (f"it starts at {stamp(got)}, where the {'bar' if what == 'base' else 'word'} does" if got is not None else "it found no room")
+    for what, want, got, lost in s.get("asked") or []:
+        said += f"; you asked {what} from {stamp(want)}: " + (
+            "it found no room" if got is None else f"it starts at {stamp(got)}" + (f", WITHOUT {fmt.quote(lost, 80)}: no room for it here" if lost else ", the nearest bar it can start from" if what == "base" else ""))
     return said + "."
 
 

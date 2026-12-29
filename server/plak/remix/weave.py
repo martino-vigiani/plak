@@ -17,7 +17,7 @@ from plak.core.names import fold
 
 from .align import RemixError, is_chorus, short, slide, window
 from .follow import follow
-from .phrases import GROUPS, PHRASE, SLOTS, Map, alike, group, sits, twins
+from .phrases import GROUPS, PHRASE, SLOTS, Map, alike, group, lands, sits, twins
 
 BEAT = 0.25
 CLOSE = 0.45            # how well the other melody has to sit on these chords to be played
@@ -25,6 +25,8 @@ LEVELS = {"hook": 0.5, "drums": -4.0}       # against the same part of the song 
 LOUD = -14.0            # LUFS, at most: where songs are kept here
 TUNE = 6.0              # LUFS under the voice: a melody is not left further down than this while they sing
 ROOM = {"bass": 0.0, "drums": -1.0}      # LUFS against the voice, at most
+PICKUP = 0.35           # bars before its own that a voice can start
+LIFT = 12.0             # dB a verse can be raised by, before the separation is heard behind it
 OVERLAP = 0.004         # bars: two pieces of a melody cross instead of leaving a hole
 OPEN_LP, OPEN_HP = 21000.0, 20.0
 
@@ -129,6 +131,7 @@ class Weaver:
         self.hits: list[float] = []
         self.quiet = 0.0                                                               # until when somebody sings, so far
         self.singer: int | None = None                                                 # who sang last
+        self.choir = False                                                             # the last answer is sung over the other's words
 
     # --- scelte ---
 
@@ -181,26 +184,42 @@ class Weaver:
         self.parts.append(Part(who, g, a, a + n, at, **how))
         self.maps[who].spend(g, a, n)
 
-    def say(self, who: int, k: int, n: float, at: float, *, exact: float | None = None, after: bool = True) -> tuple[float, float]:
+    def room(self, at: float) -> float:
+        """How many bars before `at` a voice can start: nobody is singing there, and the song has begun."""
+        return min(at, max(0.1, min(PICKUP, at - self.quiet)))
+
+    def say(self, who: int, k: int, n: float, at: float, *, exact: float | None = None, after: bool = True, lead: float = 0.0) -> tuple[float, float]:
         """`n` bars of a voice from `k`, on its own beats: cut at the starts and ends of its lines, or in a breath. `exact`: from that very word.
-        `after`: somebody else sings next, so it does not run over."""
-        m = self.maps[who]
-        room = max(0.1, min(0.35, at - self.quiet))
+        `after`: somebody else sings next, so it does not run over; `lead`: and starts that much before its bar."""
+        m, room = self.maps[who], self.room(at)
         last = next((p for p in reversed(self.parts) if p.who == who and p.group == "vocals"), None)
         if last and abs((last.at - last.a) - (at - k)) < 0.01 and at - last.at - last.b + last.a < 1.5:
             a = last.b                  # the same verse going on: no cut
         else:
-            a = max(m.word(exact), k - room) if exact is not None else m.opens(k, room, min(1.0, n / 4))[0]
-        b, clean = m.closes(k + n, min(1.2, n / 3), 0.05 if after else 0.4)
+            a = max(m.word(exact), k - room) if exact is not None else m.opens(k, max(room, 0.03), min(1.0, n / 4))[0]
+        b, clean = m.closes(k + n - lead, min(1.2, n / 3), 0.0 if lead else 0.05 if after else 0.4)
         b = max(b, a + 0.5)
         self.put(who, "vocals", a, b - a, at + a - k, fade_in=0.0 if clean else 0.003 if m.words else 0.02, fade_out=0.03 if clean else 0.01 if m.words else 0.08)       # a fade eats the word it is on
         self.throws[who].append(at + b - k)
         self.quiet = max(self.quiet, at + b - k)
         return a, b
 
-    def answer(self, who: int, k: int, n: int, at: int, lead: tuple[int, int, float]) -> list[tuple[float, float]]:
-        """The lines of `who` that fall where the other one rests: two people talking at once are not understood. `lead`: (who, its bar, where it ends)."""
+    def answer(self, who: int, k: int, n: int, at: int, lead: tuple[int, int, float], exact: float | None = None) -> list[tuple[float, float]]:
+        """The lines of `who` that fall where the other one rests: two people talking at once are not understood. `lead`: (who, its bar, where it ends).
+        `exact`: from that word, which is sung whatever happens: some phrases later if it has room there, or on top of the other."""
         m, busy = self.maps[who], [(a - lead[1], b - lead[1]) for a, b in self.maps[lead[0]].words if a < lead[2]]
+        if exact is not None:
+            lines = [(max(a, m.word(exact)), b) for a, b in m.lines if b > exact + 0.05 and a < k + n]
+
+            def rests(x: int) -> list[tuple[float, float]]:
+                return [(a, b) for a, b in lines if b <= k + n - x and sum(max(0.0, min(b - k + x, d) - max(a - k + x, c)) for c, d in busy) < 0.15 * (b - a) + 0.02]
+            late = next((x for x in range(0, n, PHRASE) if rests(x)[:1] == lines[:1]), None)
+            self.choir = late is None
+            out, late = (rests(late), late) if late is not None else ([(a, b if b <= k + n else max(a + 0.1, m.closes(k + n, 2, 0.05)[0])) for a, b in lines], 0)
+            for a, b in out:
+                self.put(who, "vocals", a - 0.01, b - a + 0.03, at + late + a - k - 0.01, fade_in=0.01, fade_out=0.03)
+                self.quiet = max(self.quiet, at + late + b - k)
+            return out
 
         def free(k: int) -> list[tuple[float, float]]:
             return [(a, b) for a, b in m.lines if a >= k and b <= k + n and sum(max(0.0, min(b - k, d) - max(a - k, c)) for c, d in busy) < 0.15 * (b - a) + 0.02]
@@ -227,14 +246,19 @@ class Weaver:
         self.length = at
         self.ride()
 
-    def voices(self, s: Scene) -> list[tuple[int, int, int, int]]:
+    def lead(self, who: int, exact: float | None) -> float:
+        """How many bars before its own bar that word starts, if it is a pick-up."""
+        return 0.0 if exact is None else max(0.0, float(np.floor(exact + PICKUP)) - self.maps[who].word(exact))
+
+    def voices(self, s: Scene, at: float = 0) -> list[tuple[int, int, int, int]]:
         """Chi canta, da dove, a che battuta della scena e per quanto. Le strofe di ciascuno vanno avanti, non ricominciano."""
         n, chorus = s.bars, is_chorus(s.name) or fold(s.name).startswith(("finale", "tutti", "all together"))  # it
         if s.voice is None:
             return []
-        def bar(who: int, size: int, bed: np.ndarray | None = None) -> int | None:
+        def bar(who: int, size: int, bed: np.ndarray | None = None, start: int = 0) -> int | None:
             if (exact := s.voice_at.get(who)) is not None:
-                return int(np.floor(exact + 0.35))          # a pick-up belongs to the bar it leads to
+                k = int(np.floor(exact + PICKUP))          # a pick-up belongs to the bar it leads to
+                return k - (k - exact - self.room(at + start) > 0.08 / self.maps[who].song.bar)         # with no room before the scene, it is sung inside it
             return self.verse(who, size, chorus=chorus, bed=bed)
         if s.voice in (0, 1):
             k = bar(int(s.voice), n)
@@ -245,7 +269,7 @@ class Weaver:
             return [(w, k, 0, n) for w, k in enumerate((one, two)) if k is not None]
         turn = max(1, min(s.turn, n // 2))
         each = (n + turn) // (2 * turn) * turn
-        first = [bar(w, each) for w in (0, 1)]
+        first = [bar(w, each, start=w * turn) for w in (0, 1)]
         out, used = [], [0, 0]
         for i, start in enumerate(range(0, n, turn)):
             who = i % 2
@@ -258,7 +282,7 @@ class Weaver:
     def scene(self, s: Scene, at: int, then: Scene | None) -> None:
         n, maps = s.bars, self.maps
         base = s.base if s.base is None or maps[s.base].has("music") or maps[s.base].has("bass") else 1 - s.base
-        lines = self.voices(s)
+        lines = self.voices(s, at)
         sung = np.zeros((n * SLOTS, 12), np.float32)
         for who, k, start, size in lines:
             sung[start * SLOTS:(start + size) * SLOTS] += maps[who].chroma(k, size, "vocals")
@@ -281,28 +305,44 @@ class Weaver:
         stop = n - BEAT if build and then else n        # un respiro di silenzio prima del colpo
         if base is not None and k is not None:
             enters = at > 0 and any(x[0] != self.singer for x in lines[:1])      # when a voice comes in, the bass stays
-            self.lay(base, k, at, stop, s, bass=n if enters or not s.effect else n - 1 if build else 0)       # a build loses it for its last bar only
+            bass = n if enters or not s.effect else n - 1 if build else 0        # a build loses it for its last bar only
+            self.lay(base, k, at, stop, s, bass=bass)
             if s.hook:
                 told["hook"] = self.along(1 - base, base, at, n)        # before a hit it hangs alone for a beat
-            if at and not self.rises_to(at) and s.effect != "salita":
-                self.melt(base, at, min(8, n), music=not told.get("hook"), drums=s.drums == base)
+            if bass and not maps[base].has("bass") and maps[1 - base].has("bass"):
+                told["bass"] = self.lend(1 - base, base, at, stop)
+            melts = at and not self.rises_to(at) and s.effect != "salita"
+            if melts and not told.get("hook"):
+                told["fades"] = self.melt(base, at, min(8, n), "music")
         if s.drums is not None:
             d = 0 if s.drums == "insieme" else int(s.drums)
             d = base if s.drums == "insieme" and base is not None and maps[base].has("drums") else d if maps[d].has("drums") else 1 - d
             if maps[d].has("drums"):
                 self.roll(d, at, n) if build else self.beat(d, base, k, at, n)
+                laid = len(self.parts)
                 if s.drums == "insieme" and not build:
-                    if maps[1 - d].has("drums") and all(m.straight() for m in maps):
+                    if maps[1 - d].has("drums"):
                         self.beat(1 - d, None, None, at, n, gain=LEVELS["drums"])
+                    if self.landing(laid, at, n):
                         self.shade(1 - d, "drums", at, at + n, (300, 300))      # one kick at a time
                     else:
                         told["alone"] = d
+                elif d == base and k is not None and melts:
+                    self.melt(base, at, min(8, n), "drums")
+                    self.landing(laid, at, n)
         for i, (w, v, start, size) in enumerate(lines):
-            if s.voice == "insieme" and i:
-                told["voices"] += [(w, a, b) for a, b in self.answer(w, v, size, at, (lines[0][0], lines[0][1], told["voices"][0][2]))]
+            if s.voice == "insieme" and i and (maps[w].lines or w not in s.voice_at):
+                told["voices"] += [(w, a, b) for a, b in self.answer(w, v, size, at, (lines[0][0], lines[0][1], told["voices"][0][2]), s.voice_at.get(w))]
+                if self.choir and w in s.voice_at:
+                    told["choir"] = True
                 continue
             first = all(x[0] != w for x in lines[:i])
-            told["voices"].append((w, *self.say(w, v, size, at + start, exact=s.voice_at.get(w) if first else None,
+            if s.voice == "alterna" and i + 1 < len(lines):
+                near, word = lines[i + 1][0], s.voice_at.get(lines[i + 1][0]) if i == 0 else None
+            else:
+                near = then.voice if then is not None and then.voice in (0, 1) else 0
+                word = then.voice_at.get(near) if then is not None and then.voice is not None else None
+            told["voices"].append((w, *self.say(w, v, size, at + start, exact=s.voice_at.get(w) if first else None, lead=self.lead(near, word),
                                                 after=s.voice == "alterna" or then is not None and then.voice not in (None, s.voice))))
         self.singer = lines[-1][0] if lines else self.singer
         if build:
@@ -335,7 +375,7 @@ class Weaver:
         return out
 
     def along(self, who: int, base: int, at: int, n: float) -> dict[str, Any] | None:
-        """The melody of `who` under the whole scene, made of the pieces that follow the chords of the backing, as loud as it there."""
+        """The melody of `who` under the whole scene, made of the pieces that follow the chords of the backing, as loud as it is there."""
         m, own = self.maps[who], self.maps[base]
         runs, fit = follow(self.playing(base, at, n), m)
         if not runs or fit < CLOSE:
@@ -348,6 +388,30 @@ class Weaver:
             last = r is runs[-1]
             self.put(who, "music", r.a, size + (0 if last else OVERLAP), at + r.at, gain=round(min(10.0, max(-10.0, gain)), 1), fade_out=0.0 if last else OVERLAP, shift=r.shift)
         return {"fit": round(fit, 2), "song": who, "pieces": len(runs), "moved": sorted({r.shift for r in runs if r.shift})}
+
+    def lend(self, who: int, base: int, at: int, n: float) -> int | None:
+        """The backing's song has no bass: the other one's, from the pieces that follow its chords. Who plays it, or None if nothing does."""
+        runs, fit = follow(self.playing(base, at, n), self.maps[who], "bass")
+        if fit < CLOSE:
+            return None
+        for r in runs:
+            self.put(who, "bass", r.a, min(r.n, n - r.at), at + r.at, shift=r.shift)
+        return who
+
+    def landing(self, laid: int, at: float, n: float) -> bool:
+        """Whether the drums laid from the part `laid` on land with the ones that were there. If they don't, or there are none, they are taken away again."""
+        def hits(parts: list[Part]) -> np.ndarray:
+            rows = [np.zeros((0, 2))]
+            for p in parts:
+                h = self.maps[p.who].hits
+                h = h[(h[:, 0] >= p.a) & (h[:, 0] < p.b)]
+                rows.append(np.c_[h[:, 0] - p.a + p.at, h[:, 1]])
+            return np.concatenate(rows)
+        new, song = self.parts[laid:], self.maps[0].song
+        if not new or not lands(hits([p for p in self.parts[:laid] if p.group == "drums" and p.at < at + n and p.at + p.b - p.a > at]), hits(new), song.bar, song.beats):
+            del self.parts[laid:]
+            return False
+        return True
 
     def loudness(self, who: int | None, a: float, b: float, *groups: str) -> float:
         """About how loud what was laid from bar `a` to `b` is, in LUFS. `who` None: both songs."""
@@ -368,27 +432,34 @@ class Weaver:
             under = self.loudness(None, p.at, p.at + p.b - p.a, "drums", "bass", "music")
             now = self.maps[p.who].lufs_at("vocals", p.a, p.b - p.a) + level(self.maps, "vocals", p.who)
             usual = next(m.lufs["vocals"] for m in self.maps if m.has("vocals"))
-            p.gain = round(p.gain + min(7.0, max(-3.0, max(usual, under + goal) - now)), 1)
+            want = max(-3.0, max(usual, under + goal) - now)
+            p.gain = round(p.gain + min(LIFT, want), 1)
+            if want > LIFT:         # sung too softly to be raised that much: what plays under it makes room, both melodies alike
+                for q in self.parts:
+                    if q.group in ("bass", "music", "drums") and p.at - 0.5 <= q.at < p.at + p.b - p.a - 0.5:
+                        q.gain = round(q.gain - min(4.0, want - LIFT), 1)
 
     def master(self) -> float:
         """The volume that leaves the song at `LOUD`, or where the louder of the two was: the limiter has only peaks to catch."""
         usual = max(10 * np.log10(sum(10 ** (x / 10) for x in m.lufs.values())) for m in self.maps)
         return round(min(0.0, min(float(usual), LOUD) - self.loudness(None, 0, self.length, *GROUPS)), 1)
 
-    def melt(self, base: int, at: int, n: int, *, music: bool, drums: bool) -> None:
-        """The backing that was playing goes on under the new one and fades away, instead of stopping dead: all of it but the bass, since two together turn to mud."""
+    def melt(self, base: int, at: int, n: int, g: str) -> float:
+        """The backing that was playing goes on under the new one and fades away, instead of stopping dead: its melody or its drums, not the bass, since two together
+        turn to mud. For how many bars."""
         old = self.maps[1 - base]
-        for g in [g for g, on in (("music", music), ("drums", drums)) if on]:
-            last = next((p for p in reversed(self.parts) if p.who == 1 - base and p.group == g and abs(p.at + p.b - p.a - at) < 0.02 and not p.shift), None)
-            if not last:
-                continue
-            room = old.song.last - last.b
-            back = max(0, int(np.ceil((n - room) / PHRASE))) * PHRASE      # the song ends too soon: its last phrases come round again
-            start, size = (last.b - back, n) if last.b - back >= old.song.first else (last.b, min(n, room))
-            if size >= 2:
-                self.put(1 - base, g, start, size, at, gain=last.gain, fade_out=float(size))
-                if g == "music":
-                    self.shade(1 - base, g, at, at + size, (OPEN_HP, 500))
+        last = next((p for p in reversed(self.parts) if p.who == 1 - base and p.group == g and abs(p.at + p.b - p.a - at) < 0.02 and not p.shift), None)
+        if not last:
+            return 0
+        room = old.song.last - last.b
+        back = max(0, int(np.ceil((n - room) / PHRASE))) * PHRASE      # the song ends too soon: its last phrases come round again
+        start, size = (last.b - back, n) if last.b - back >= old.song.first else (last.b, min(n, room))
+        if size < 2:
+            return 0
+        self.put(1 - base, g, start, size, at, gain=last.gain, fade_out=float(size))
+        if g == "music":
+            self.shade(1 - base, g, at, at + size, (OPEN_HP, 500))
+        return size
 
     def lay(self, who: int, k: int, at: int, n: float, s: Scene, *, bass: int) -> None:
         m = self.maps[who]
